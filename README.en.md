@@ -71,8 +71,8 @@ Use Chrome or Edge and open [Mahjong Soul](https://game.maj-soul.com/). Only `ga
 
 ### 1. Install the extension
 
-1. Download and extract the **full Agent extension** above.
-2. Open `chrome://extensions` in Chrome or `edge://extensions` in Edge, then enable Developer mode.
+1. Download and extract the **full Agent extension** above to a permanent folder (avoid temporary folders; keep the extracted folder after installation, as moving or deleting it will break the extension).
+2. Copy and paste `chrome://extensions` (Chrome) or `edge://extensions` (Edge) into the browser's top address bar and press Enter, then enable **Developer mode** (top right in Chrome; left sidebar in Edge, or inside the top-left menu in narrow windows).
 3. Choose **Load unpacked** and select the folder directly containing `manifest.json`.
 4. Refresh Mahjong Soul before entering a game so collection starts before the game connection is established.
 
