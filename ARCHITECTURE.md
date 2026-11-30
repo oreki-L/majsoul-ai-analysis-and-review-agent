@@ -11,6 +11,9 @@
 | 文件 / 目录 | 职责 | 运行位置 |
 | --- | --- | --- |
 | `extension/manifest.json` | 加载顺序、执行世界、可选主机授权、后台与设置入口 | 浏览器 |
+| `extension/browser-api.js` | 跨浏览器 WebExtensions API 轻量适配（优先 `browser` 回退 `chrome`、兼容 `moz-extension:` origin 与可选 `setAccessLevel`），零 `MJ*` 依赖 | ISOLATED / 后台 / 设置页 |
+| `extension/update-checker.js` | 纯核心版本比较、GitHub Release 资产筛选与更新状态转换，零外部与浏览器全局依赖 | 后台 / Node |
+| `extension/update-worker.js` | 注入 storage / permissions / fetch 的扩展内更新检查服务，仅依赖 `update-checker.js`，属 Agent-only 模块 | 后台 / Node |
 | `extension/protocol.js` | 最小 Protobuf reader、Liqi 帧与牌局消息归一化 | MAIN / Node 测试 |
 | `extension/capture.js` | WebSocket、既有牌谱下载的旁路观察，过滤非牌局数据 | 游戏 MAIN 世界 |
 | `extension/state.js` | 纯状态转换、座风、手牌布局、宝牌和立直推导 | ISOLATED / Node 测试 |
@@ -50,7 +53,7 @@
 | `agent/mjai-process.cjs` / `mjai-python-wrapper.py` | 可信用户进程的单次 JSONL 调用；Python 包装用户 Bot，不包含模型 | 本机 Node / Python |
 | `agent/engine-server.cjs` / `engine-review.cjs` | 可选本机 HTTP 桥接与导出事件协议复盘 | Node CLI |
 | `scripts/check-boundaries.mjs` | 静态依赖白名单及纯核心能力边界检查 | Node |
-| `scripts/build-extensions.mjs` | 按profiles追踪资源闭包、验证加载顺序、复制安装目录 | Node |
+| `scripts/build-extensions.mjs` | 按 profiles 与目标（Chromium / Firefox 128+）追踪资源闭包、验证加载顺序并生成安装目录 | Node |
 | `extension/options.html/js/css` | 命名配置草稿、手动切换、Magpie／CC Switch 可选预设；保存与手动诊断／发现的主机权限申请，目录身份隔离与过期结果丢弃 | 扩展设置页 |
 | `extension/tiles/` | 本地牌面资源 | 扩展静态资源 |
 | `tests/` | Node 协议、采集、状态、分析测试与离线浏览器预览 | 本地 |
@@ -160,3 +163,9 @@ LLM 分析与解释保持主要定位，默认 `chat` 且分析关闭。设置�
 ## 实时事实投影（0.13.0）
 
 `xf-context.js` 是依赖 snapshot 合同与 analysis 的纯模块，按原冻结 X-S + 阶段三事实目录构造 X-F。`agent.js` 仅在完整四麻自动综合弃牌点使用它，其他任务回退原 NED；全局与追问继续走完整上下文。`round-context.js` 从已有基线/增量返回全部 capturedStates，界面的检查点导航仍有界。生成输入只压缩授权旧事实，不发送旧意见；原严格结果校验、工具、运行预算与 collector 能力边界保持。详见 [输入合同](docs/guides/XF_CONTEXT.md)。
+
+## 多目标构建与扩展内更新检查边界
+
+- **跨浏览器适配（`browser-api.js`）**：统一封装 `browser` / `chrome` 命名空间读取、`options.html` 来源校验（兼容 `chrome-extension:` 与 `moz-extension:`）以及条件调用 `storage.local.setAccessLevel`（Firefox 未提供时安全降级）。该模块允许扩展边界层（含 Collector、Chat、设置页与后台入口）引用，自身禁止依赖任何 `MJ*` 模块。
+- **双目标构建（Chromium + Firefox 128+）**：`scripts/build-extensions.mjs` 支持 `--target chromium|firefox|all`（CLI 默认 `all`，编程 API 默认 `chromium` 以保持向后兼容）。Chromium 目标保持 MV3 `background.service_worker`；Firefox 128+ 目标将 `background.service_worker` 按 `importScripts` 拓扑顺序去重展开为 MV3 Event Page `background.scripts`，并注入固定 `browser_specific_settings.gecko`（`strict_min_version: "128.0"`），保持 `content_scripts`（含 `world: "MAIN"` / `"ISOLATED"`）、权限与 Collector 闭包隔离一致。`scripts/check.mjs` 同时校验 Chromium 与 Firefox 全部 6 个 profile；`scripts/package-public.py` 在多目标仓库下打包全部 6 个扩展 ZIP 及校验文件，同时兼容 `--base-ref` 旧版单目标快照。
+- **更新检查模块隔离（`update-checker.js` / `update-worker.js`）**：`update-checker.js` 为零依赖纯核心，`update-worker.js` 为仅依赖 `update-checker.js` 的纯注入服务，两者均禁止访问浏览器全局能力并登记在 `agentOnlyModules` 中，静态边界检查与构建闭包检查共同确保它们不会进入 Collector 安装包。实际网络请求仅在 Agent 后台通过注入端口触发，默认手动检查（可选每日提醒），只访问 GitHub Releases API 且不自动下载安装。

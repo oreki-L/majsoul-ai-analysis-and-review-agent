@@ -2,6 +2,7 @@
   'use strict';
   const busy = new Set();
   const actions = new WeakMap();
+  const ext = () => root.MJBrowserApi?.get?.(root) || (root.browser?.runtime ? root.browser : root.chrome);
   function action(anchor, label, message, report, failure) {
     if (!anchor) return;
     let button = actions.get(anchor);
@@ -17,7 +18,7 @@
       busy.add(message.type);
       button.disabled = true;
       try {
-        const response = await chrome.runtime.sendMessage(message).catch(() => null);
+        const response = await Promise.resolve(ext()?.runtime?.sendMessage(message)).catch(() => null);
         if (!response?.ok && button.isConnected) report(response?.code === 'disabled'
           ? '请先在扩展设置的“聊天分享”中开启发送。' : failure(response));
       } finally {

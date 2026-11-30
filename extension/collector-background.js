@@ -1,3 +1,5 @@
 'use strict';
-importScripts('history.js', 'history-storage.js');
-chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+if (typeof importScripts === 'function') {
+  importScripts('browser-api.js', 'history.js', 'history-storage.js');
+}
+MJBrowserApi.lockTrustedStorage(MJBrowserApi.get()?.storage?.local);

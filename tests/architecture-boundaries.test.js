@@ -173,3 +173,62 @@ test('summary and completion ports belong to the optional host, not chat, collec
   const host = 'MJReviewSummary.create({ listDiscussions, readHistory }); MJHistoryStorage.enableCompletionInbox(MJMatchCompletionInbox);';
   assert.deepEqual(checkSourceBoundary('background-chat.js', host), ['review-summary.js', 'history-storage.js', 'match-completion-inbox.js']);
 });
+
+test('update modules stay pure and excluded from collector while browser-api stays zero-MJ dependency', async () => {
+  const { checkSourceBoundary } = await import('../scripts/check-boundaries.mjs');
+  for (const file of ['update-checker.js', 'update-worker.js']) {
+    for (const source of [
+      'chrome.storage.local.get()',
+      'fetch("https://api.github.com/repos/example/repo/releases/latest")',
+      'document.createElement("div")',
+      'window.location.href',
+      'localStorage.getItem("k")',
+      "globalThis['chrome'].runtime",
+      'eval("1")',
+      'root.MJCollectorController.create()',
+      "require('./collector/controller.js')",
+      'root.MJBrowserApi.get()',
+      'root.MJAgent.run()'
+    ]) {
+      assert.throws(() => checkSourceBoundary(file, source), /forbidden/, `${file}: ${source}`);
+    }
+  }
+  assert.throws(() => checkSourceBoundary('update-checker.js', 'root.MJUpdateWorker.create()'), /forbidden dependency/);
+  assert.deepEqual(checkSourceBoundary('update-worker.js', 'MJUpdateChecker.compareVersions("0.1.0", "0.2.0");'), ['update-checker.js']);
+  for (const file of ['collector/controller.js', 'collector/browser-adapter.js', 'overlay.js']) {
+    assert.throws(() => checkSourceBoundary(file, 'root.MJUpdateChecker.compareVersions("0.1.0", "0.2.0")'), /collector/);
+    assert.throws(() => checkSourceBoundary(file, 'root.MJUpdateWorker.create()'), /collector/);
+  }
+  assert.throws(() => checkSourceBoundary('browser-api.js', 'root.MJHistory.merge()'), /forbidden dependency/);
+  assert.deepEqual(checkSourceBoundary('browser-api.js', 'const ext = globalThis.browser || globalThis.chrome; new URL("https://example.com");'), []);
+  assert.deepEqual(checkSourceBoundary('chat/panel.js', 'const ext = MJBrowserApi.get();'), ['browser-api.js']);
+  assert.deepEqual(checkSourceBoundary('chat/options.js', 'const ext = MJBrowserApi.get();'), ['browser-api.js']);
+  assert.throws(() => checkSourceBoundary('chat/panel.js', 'root.MJHistory.merge()'), /forbidden dependency/);
+});
+
+test('validateProfile enforces Firefox background.scripts dependency order and exclusivity', async () => {
+  const { validateProfile } = await import('../scripts/build-extensions.mjs');
+  const temporary = mkdtempSync(join(tmpdir(), 'majsoul-firefox-order-'));
+  const baseManifest = { content_scripts: [{ js: ['history.js', 'history-storage.js'] }], web_accessible_resources: [] };
+  try {
+    writeFileSync(join(temporary, 'history.js'), 'globalThis.MJHistory = {};');
+    writeFileSync(join(temporary, 'history-storage.js'), 'MJHistory.merge();');
+    writeFileSync(join(temporary, 'worker.js'), "importScripts('history.js', 'history-storage.js');");
+    assert.throws(
+      () => validateProfile(temporary, { ...baseManifest, background: { scripts: ['history-storage.js', 'history.js'] } }),
+      /background\.scripts: history-storage\.js requires history\.js before it/
+    );
+    assert.throws(
+      () => validateProfile(temporary, { ...baseManifest, background: { scripts: [] } }),
+      /must not be empty/
+    );
+    assert.throws(
+      () => validateProfile(temporary, { ...baseManifest, background: { service_worker: 'worker.js', scripts: ['history.js'] } }),
+      /must not declare both/
+    );
+    assert.deepEqual(
+      validateProfile(temporary, { ...baseManifest, background: { scripts: ['history.js', 'history-storage.js'] } }),
+      ['history-storage.js', 'history.js']
+    );
+  } finally { rmSync(temporary, { recursive: true, force: true }); }
+});

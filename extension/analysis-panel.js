@@ -1,6 +1,7 @@
 (function () {
   'use strict';
-  const available = typeof chrome !== 'undefined' && !!chrome.runtime?.id;
+  const ext = globalThis.MJBrowserApi?.get?.() || (globalThis.browser?.runtime ? globalThis.browser : globalThis.chrome);
+  const available = !!ext?.runtime?.id;
   const selection = { game: true, rivers: 'all', hand: true };
   const defaults = () => ({ danger: true, efficiency: true, strategy: true, automatic: false, useModel: false, modelFromTurn: 1, interval: 8, limit: 20 });
   let previousDiscards = 0;
@@ -393,7 +394,7 @@
   let focusTile = null, hooks = {}, detailsState = {}, current, context, repaint, requestId = 0, lifecycle = 0, statusRequestId = 0, connected = false;
   let focusExpanded = false, focusResizeObserver = null;
   let interruptedRound = null;
-  const send = message => chrome.runtime.sendMessage(message);
+  const send = message => ext.runtime.sendMessage(message);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function failureHtml(message, scope) {
     if (!message) return '';
@@ -402,8 +403,8 @@
     const expanded = inspectable && modelFailureExpanded[scope];
     return `<p class="warn" role="status">${escape(message)}${inspectable ? ` <button id="model-failure-${scope}" aria-expanded="${!!expanded}" aria-controls="model-raw-${scope}">${expanded ? '收起' : '查看'}</button>` : ''}</p>${expanded ? `<div id="model-raw-${scope}"><p class="analysis-meta muted">${escape(diagnostic.model)} · ${escape(diagnostic.capturedAt)}${diagnostic.validation ? ` · ${escape(diagnostic.validation.path)} · ${escape(diagnostic.validation.code)}` : ''}${diagnostic.finishReason ? ` · ${escape(diagnostic.finishReason)}` : ''}</p>${diagnostic.truncated ? '<p class="muted">仅保留原文前 32000 字符。</p>' : ''}<pre tabindex="0" aria-label="模型失败原始结果">${escape(diagnostic.content)}</pre></div>` : ''}`;
   }
-  const tileBase = available ? chrome.runtime.getURL('tiles/') : new URL('tiles/', document.currentScript?.src || new URL('../extension/analysis-panel.js', location.href)).href;
-  const styleUrl = available ? chrome.runtime.getURL('analysis-panel.css') : new URL('analysis-panel.css', document.currentScript?.src || new URL('../extension/analysis-panel.js', location.href)).href;
+  const tileBase = available ? ext.runtime.getURL('tiles/') : new URL('tiles/', document.currentScript?.src || new URL('../extension/analysis-panel.js', location.href)).href;
+  const styleUrl = available ? ext.runtime.getURL('analysis-panel.css') : new URL('analysis-panel.css', document.currentScript?.src || new URL('../extension/analysis-panel.js', location.href)).href;
   const rendered = new WeakMap();
   const face = t => /^(?:[0-9][mps]|[1-7]z)$/.test(t) ? `<img class="analysis-tile" src="${escape(tileBase + t + '.svg')}" alt="${escape(MJSnapshotContract.label(t))}" title="${escape(MJSnapshotContract.label(t))}">` : escape(t);
   const joinReasons = values => (values || []).map(value => String(value ?? '').trim().replace(/[；;]+$/u, '')).filter(Boolean)
@@ -487,7 +488,7 @@
     repaint?.();
   }
   function configChanged(message, sender) {
-    if (message?.type === 'model:stage' && sender?.id === chrome.runtime.id && !sender.tab) {
+    if (message?.type === 'model:stage' && sender?.id === ext.runtime.id && !sender.tab) {
       const capture = pendingCapture;
       if (!capture || message.clientRunId !== String(capture.id) || capture.id !== requestId || capture.generation !== lifecycle || (capture.automatic && capture.captured !== fingerprint()) || !enabled || !preferences.useModel) return;
       const completed = { ...message.analysis, actualProvider: capture.actualProvider, seatLabels: capture.seatLabels, positionPhase: capture.data.phase,
@@ -497,7 +498,7 @@
       if (capture.automatic) result = completed; else globalResult = completed;
       repaint?.(); return;
     }
-    if (message?.type !== 'model:config-changed' || sender?.id !== chrome.runtime.id || sender.tab) return;
+    if (message?.type !== 'model:config-changed' || sender?.id !== ext.runtime.id || sender.tab) return;
     lifecycle++; cancelWork(); result = null; failure = ''; lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
     officialReport = null; officialError = '';
     hooks.onHints?.(null); globalResult = null; discussionRecords = []; currentDiscussionId = null; selectedDecisionId = null; discussionLoaded = false;
@@ -509,7 +510,7 @@
     if (!available) { preferencesLoaded = true; return; }
     if (connected) return;
     connected = true;
-    chrome.runtime.onMessage.addListener(configChanged);
+    ext.runtime.onMessage.addListener(configChanged);
     window.addEventListener('focus', refresh);
     refresh(); loadDiscussions();
   }
@@ -519,7 +520,7 @@
     focusExpanded = false; focusResizeObserver?.disconnect(); focusResizeObserver = null;
     lifecycle++; requestId++; officialReport = null; officialError = ''; officialShare = '';
     if (available && connected) {
-      chrome.runtime.onMessage.removeListener(configChanged);
+      ext.runtime.onMessage.removeListener(configChanged);
       window.removeEventListener('focus', refresh);
       if (busy) send({ type: 'model:cancel' }).catch(() => {});
     }

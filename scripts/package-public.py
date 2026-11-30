@@ -184,12 +184,24 @@ def main(output=None):
     write_zip(source, [(path, project + '/' + path.relative_to(ROOT).as_posix()) for path in files])
     archives = [source]
     if agent_project:
-        subprocess.run(['node', str(ROOT / 'scripts/build-extensions.mjs'), str(output)], check=True)
+        multi_target = (ROOT / 'extension/browser-api.js').is_file()
+        build_cmd = ['node', str(ROOT / 'scripts/build-extensions.mjs'), str(output)]
+        if multi_target:
+            build_cmd += ['--target', 'all']
+        subprocess.run(build_cmd, check=True)
         profiles = [project, 'majsoul-collector']
         if (ROOT / 'extension/background-chat.js').is_file():
             profiles.append('majsoul-agent-chat')
+        targets = []
         for profile in profiles:
-            directory = output / (profile + '-' + version)
+            targets.append(profile + '-' + version)
+            firefox_name = profile + '-firefox-' + version
+            if multi_target or (output / firefox_name).is_dir():
+                targets.append(firefox_name)
+        for name in targets:
+            directory = output / name
+            if not directory.is_dir():
+                raise ValueError('Missing built extension directory: ' + name)
             archive = Path(str(directory) + '.zip')
             write_zip(archive, [(path, path.relative_to(directory).as_posix()) for path in directory.rglob('*') if path.is_file()])
             archives.append(archive)

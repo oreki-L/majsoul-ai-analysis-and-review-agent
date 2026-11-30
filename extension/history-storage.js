@@ -2,7 +2,8 @@
 (function (root) {
   'use strict';
   const HISTORY = 'roundHistoryV1';
-  const storage = chrome.storage.local;
+  const ext = root.MJBrowserApi?.get?.(root) || (root.browser?.runtime ? root.browser : root.chrome);
+  const storage = ext.storage.local;
   const readHistory = async () => (await storage.get(HISTORY))[HISTORY] ?? [];
   const publicHistory = matches => matches.map(({ completionEventId, ...match }) => match);
   let historyWrites = Promise.resolve(), inbox;
@@ -69,12 +70,12 @@
   }
 
   root.MJHistoryStorage = Object.freeze({ enableCompletionInbox });
-  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  ext.runtime.onMessage.addListener((message, sender, respond) => {
     if (!['history:load', 'history:save'].includes(message?.type)) return;
     let game = false;
     try {
       const origin = new URL(sender.url).origin;
-      game = sender.id === chrome.runtime.id && !!sender.tab && sender.frameId === 0 && origin === 'https://game.maj-soul.com' &&
+      game = sender.id === ext.runtime.id && !!sender.tab && sender.frameId === 0 && origin === 'https://game.maj-soul.com' &&
         (!sender.origin || sender.origin === origin);
     } catch (_) {}
     if (!game) return;

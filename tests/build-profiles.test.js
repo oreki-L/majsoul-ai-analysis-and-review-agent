@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { mkdtempSync, readFileSync, existsSync, readdirSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
-const { join } = require('node:path');
+const { join, basename } = require('node:path');
 const vm = require('node:vm');
 
 test('collector installs without model files, optional model hosts or settings; full Agent keeps them', async () => {
@@ -83,4 +83,104 @@ test('optional profile rejects misplaced frontend, web-exposed worker files and 
   for (const file of ['match-completion-inbox.js', 'review-summary.js']) {
     assert.throws(() => validateProfile(source, manifest, { ...generated, 'background-chat.js': worker.replace(`'${file}', `, '') }), /worker dependency|worker resources/);
   }
+});
+
+test('firefox target emits Event Page background.scripts with gecko settings and runs collector without chrome/importScripts', async () => {
+  const { buildExtensions, validateProfile } = await import('../scripts/build-extensions.mjs');
+  const pkg = JSON.parse(readFileSync(join(__dirname, '../package.json'), 'utf8'));
+  const temporary = mkdtempSync(join(tmpdir(), 'majsoul-firefox-profiles-'));
+  try {
+    const outputs = buildExtensions(temporary, { target: 'firefox' });
+    assert.equal(outputs.length, 3);
+    const [agent, collector, chat] = outputs;
+    assert.deepEqual(outputs.map(dir => basename(dir)), [
+      `${pkg.name}-firefox-${pkg.version}`,
+      `majsoul-collector-firefox-${pkg.version}`,
+      `majsoul-agent-chat-firefox-${pkg.version}`,
+    ]);
+    const expectedGecko = new Map([
+      [agent, { id: 'majsoul-agent@oreki-l.github.io', strict_min_version: '128.0' }],
+      [collector, { id: 'majsoul-collector@oreki-l.github.io', strict_min_version: '128.0' }],
+      [chat, { id: 'majsoul-agent-chat@oreki-l.github.io', strict_min_version: '128.0' }],
+    ]);
+    for (const directory of outputs) {
+      const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
+      assert.equal('service_worker' in manifest.background, false);
+      assert.ok(Array.isArray(manifest.background.scripts) && manifest.background.scripts.length > 0);
+      assert.deepEqual(manifest.browser_specific_settings?.gecko, expectedGecko.get(directory));
+      for (const group of manifest.content_scripts) for (const script of group.js) assert.ok(existsSync(join(directory, script)), script);
+      for (const script of manifest.background.scripts) assert.ok(existsSync(join(directory, script)), script);
+      assert.doesNotThrow(() => validateProfile(directory, manifest));
+    }
+    const agentManifest = JSON.parse(readFileSync(join(agent, 'manifest.json'), 'utf8'));
+    const collectorManifest = JSON.parse(readFileSync(join(collector, 'manifest.json'), 'utf8'));
+    const chatManifest = JSON.parse(readFileSync(join(chat, 'manifest.json'), 'utf8'));
+    assert.equal(agentManifest.background.scripts.at(-1), 'background.js');
+    assert.equal(chatManifest.background.scripts.at(-1), 'background-chat.js');
+    assert.ok(chatManifest.background.scripts.indexOf('background.js') < chatManifest.background.scripts.indexOf('background-chat.js'));
+    assert.deepEqual(chatManifest.permissions, ['storage', 'alarms']);
+    assert.equal('options_ui' in collectorManifest, false);
+    assert.equal('optional_host_permissions' in collectorManifest, false);
+    assert.deepEqual(collectorManifest.permissions, ['storage']);
+    assert.deepEqual(collectorManifest.background.scripts, ['browser-api.js', 'history.js', 'history-storage.js', 'collector-background.js']);
+    for (const excluded of ['chat', 'background-chat.js', 'update-checker.js', 'update-worker.js', 'pi-runtime.js', 'agent.js', 'analysis.js', 'model-config-store.js', 'model-analysis-worker.js', 'options.html', 'apps/agent-app.js']) {
+      assert.equal(existsSync(join(collector, excluded)), false, 'firefox collector excludes ' + excluded);
+    }
+    // Simulate a Firefox Event Page: no importScripts, no chrome global, no storage.local.setAccessLevel.
+    const listeners = [];
+    const sandbox = vm.createContext({
+      URL,
+      browser: {
+        runtime: {
+          id: 'majsoul-collector@oreki-l.github.io',
+          getURL: path => 'moz-extension://collector-test/' + path,
+          onMessage: { addListener: fn => listeners.push(fn) },
+        },
+        storage: { local: { get: async () => ({}), set: async () => {} } },
+      },
+    });
+    for (const script of collectorManifest.background.scripts) {
+      vm.runInContext(readFileSync(join(collector, script), 'utf8'), sandbox, { filename: script });
+    }
+    assert.equal(listeners.length, 1);
+    assert.equal(
+      listeners[0]({ type: 'model:analyze' }, { id: 'majsoul-collector@oreki-l.github.io' }, () => { throw new Error('Unexpected model response'); }),
+      undefined
+    );
+  } finally { rmSync(temporary, { recursive: true, force: true }); }
+});
+
+test('all target builds all 6 Chromium and Firefox directories and CLI defaults to all', async () => {
+  const { buildExtensions, parseBuildArgs } = await import('../scripts/build-extensions.mjs');
+  const pkg = JSON.parse(readFileSync(join(__dirname, '../package.json'), 'utf8'));
+  assert.deepEqual(parseBuildArgs([]), { destination: undefined, target: 'all' });
+  assert.deepEqual(parseBuildArgs(['out', '--target', 'firefox']), { destination: 'out', target: 'firefox' });
+  assert.deepEqual(parseBuildArgs(['--target=chromium', 'out']), { destination: 'out', target: 'chromium' });
+  assert.throws(() => parseBuildArgs(['--target', 'safari']), /Unsupported build target/);
+  assert.throws(() => parseBuildArgs(['--unknown']), /Unknown option/);
+  const temporary = mkdtempSync(join(tmpdir(), 'majsoul-all-profiles-'));
+  try {
+    const outputs = buildExtensions(temporary, { target: 'all' });
+    assert.equal(outputs.length, 6);
+    assert.deepEqual(outputs.map(dir => basename(dir)), [
+      `${pkg.name}-${pkg.version}`,
+      `majsoul-collector-${pkg.version}`,
+      `majsoul-agent-chat-${pkg.version}`,
+      `${pkg.name}-firefox-${pkg.version}`,
+      `majsoul-collector-firefox-${pkg.version}`,
+      `majsoul-agent-chat-firefox-${pkg.version}`,
+    ]);
+    for (const directory of outputs.slice(0, 3)) {
+      const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
+      assert.equal(typeof manifest.background.service_worker, 'string');
+      assert.equal('scripts' in manifest.background, false);
+      assert.equal('browser_specific_settings' in manifest, false);
+    }
+    for (const directory of outputs.slice(3)) {
+      const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
+      assert.ok(Array.isArray(manifest.background.scripts));
+      assert.equal('service_worker' in manifest.background, false);
+      assert.equal(manifest.browser_specific_settings?.gecko?.strict_min_version, '128.0');
+    }
+  } finally { rmSync(temporary, { recursive: true, force: true }); }
 });

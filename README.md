@@ -57,24 +57,37 @@
 
 | 下载内容 | 适合谁 |
 | --- | --- |
-| [**标准 Agent 扩展**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.18/majsoul-ai-analysis-and-review-agent-0.16.18.zip) | 推荐入口，包含本地计算、模型分析、追问、历史与设置，不含聊天模块 |
+| [**标准 Agent 扩展**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.18/majsoul-ai-analysis-and-review-agent-0.16.18.zip) | 推荐入口，适用于 Chrome、Edge、Brave、Vivaldi、Opera、Arc 等 Chromium 系浏览器；包含本地计算、模型分析、追问、历史与设置，不含聊天模块 |
 | [可选 Agent 聊天版](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.18/majsoul-agent-chat-0.16.18.zip) | 替代安装包，支持手动摘要、整场结算推送、飞书群和签名 HTTPS Webhook；默认不发送。见[使用指引](docs/guides/CHAT_INTEGRATIONS.md) |
 | [可选本地模型运行包 · Windows x64](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.10/majsoul-model-manager-windows-x64-0.16.10.zip) | 想在本机运行 Mortal / Akagi 时再下载，自带管理所需的 Node |
 | [独立 Collector](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.18/majsoul-collector-0.16.18.zip) | 只采集、展示与导出，不需要 AI 分析 |
 | [源码包](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.18/majsoul-ai-analysis-and-review-agent-source-0.16.18.zip) | 开发、构建与离线复盘 |
 
-[全部发布文件与 SHA-256 校验](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.16.18)。扩展包不含模型权重；同一浏览器配置只启用一种扩展。本次未重发模型管理工具包，沿用上表的 `v0.16.10` 资产及其原校验。
+[全部发布文件与 SHA-256 校验](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.16.18)。扩展包不含模型权重；同一浏览器配置只启用一种扩展。Firefox 128+ 请使用同版本或自行构建生成的 `*-firefox-*.zip` 专用包（`npm run build` 会同时生成 Chromium 与 Firefox 两套产物）。本次未重发模型管理工具包，沿用上表的 `v0.16.10` 资产及其原校验。
 
 ## 快速开始
 
-准备 Chrome 或 Edge，打开[雀魂网页版](https://game.maj-soul.com/)。当前仅适配 `game.maj-soul.com`，扩展界面为简体中文。
+准备 Chromium 系浏览器（Chrome、Edge、Brave、Vivaldi、Opera、Arc）或 Firefox 128+，打开[雀魂网页版](https://game.maj-soul.com/)。当前仅适配 `game.maj-soul.com`，扩展界面为简体中文。
 
 ### 1. 安装扩展
 
-1. 下载并解压上方的**完整 Agent 扩展**到固定文件夹（不要放在临时目录；安装后请保留该文件夹，移动或删除会导致扩展失效）。
-2. 手动复制并在浏览器顶部地址栏粘贴打开 `chrome://extensions`（Chrome）或 `edge://extensions`（Edge）后按回车，再开启“开发者模式”（Chrome 在页面右上角，Edge 在左侧栏，窄窗口下可能折叠在左上角菜单中）。
+**Chromium 系浏览器（Chrome / Edge / Brave / Vivaldi / Opera / Arc）**：
+
+1. 下载并解压上方的**标准 Agent 扩展**到固定文件夹（不要放在临时目录；安装后请保留该文件夹，移动或删除会导致扩展失效）。
+2. 手动复制并在浏览器顶部地址栏粘贴打开扩展管理页（如 `chrome://extensions`、`edge://extensions`、`brave://extensions`、`vivaldi://extensions`、`opera://extensions`）后按回车，开启“开发者模式”。
 3. 点击“加载已解压的扩展程序”（Edge 中为“加载解压缩的扩展”），选择**直接包含 `manifest.json` 的文件夹**。
 4. 刷新雀魂网页，再进入牌局，让扩展从游戏连接建立前开始采集。
+
+**Firefox 128+（专用包）**：
+
+1. 下载或通过 `npm run build` 生成对应版本的 `*-firefox-*.zip` 专用包并解压（内含 `background.scripts` 与 `browser_specific_settings.gecko`）。
+2. 在地址栏打开 `about:debugging#/runtime/this-firefox`，点击“临时载入附加组件”，选择解压目录中的 `manifest.json`。未签名临时载入在 Firefox 重启后需重新载入；真实雀魂页面的 Firefox 端到端实战仍待进一步验证。
+3. 刷新雀魂网页，再进入牌局。
+
+**扩展内检查更新与升级**：
+
+- 在设置页中可点击“检查更新”，通过 GitHub Releases API 对比最新版本，默认仅手动触发，也支持按需开启每日提醒；不会自动下载或静默安装。
+- 升级时下载新版本压缩包，直接解压覆盖原扩展目录，再到浏览器扩展页点击重载即可，本机已保存的模型配置、历史记录与讨论都会保留。
 
 ### 2. 先体验本地分析，无需 API Key
 
@@ -161,7 +174,7 @@
 
 **模型下载或连接失败怎么办？** 先确认运行窗口未关闭、模型已安装并启动、扩展选择了同一个模型、管理页已批准连接。社区 v4 权重下载依赖 Hugging Face 网络；失败时按[模型管理指南](docs/guides/MODEL_MANAGER.md)排查。
 
-**支持其他服务器或桌面客户端吗？** 当前未适配其他地区域名、Firefox、Safari 或 Steam 桌面端。英文、日文 README 不代表相应游戏服已受支持。
+**支持其他服务器或桌面客户端吗？** Chromium 全系（Chrome、Edge、Brave、Vivaldi、Opera、Arc）通用标准包，Firefox 128+ 提供专用构建包；Safari、Steam 桌面端与其他地区游戏域名仍未适配。英文、日文 README 不代表相应游戏服已受支持。
 
 ## 数据与当前支持范围
 

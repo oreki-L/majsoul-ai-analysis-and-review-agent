@@ -10,12 +10,47 @@ const chatWorker = ['background-chat.js', 'chat/delivery.js', 'chat/integrations
 const chatOptionsResources = ['chat/options.css', 'chat/options.js'];
 const chatResources = [...chatContent, ...chatWorker, ...chatOptionsResources].sort();
 const isChatResource = file => file.startsWith('chat/') || chatResources.includes(file);
+const geckoSettings = {
+  agent: { id: 'majsoul-agent@oreki-l.github.io', strict_min_version: '128.0' },
+  collector: { id: 'majsoul-collector@oreki-l.github.io', strict_min_version: '128.0' },
+  chat: { id: 'majsoul-agent-chat@oreki-l.github.io', strict_min_version: '128.0' },
+};
+function normalizeTargets(target = 'chromium') {
+  if (target === 'all') return ['chromium', 'firefox'];
+  if (target === 'chromium' || target === 'firefox') return [target];
+  throw new Error('Unsupported build target: ' + target);
+}
 function safePath(file) {
   if (file.includes('\\') || file.startsWith('/') || file.includes(':') || file.split('/').includes('..')) throw new Error('Unsafe extension resource: ' + file);
   return file;
 }
 function htmlScripts(text) { return [...text.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)].map(m => m[1]); }
 function htmlResources(text) { return [...text.matchAll(/\b(?:src|href)=["']([^"']+)["']/gi)].map(m => m[1]); }
+function expandWorkerScripts(source, entry, generated = {}) {
+  const ordered = [], seen = new Set(), visiting = new Set();
+  const read = file => generated[file] ?? readFileSync(join(source, safePath(file)), 'utf8');
+  const visit = file => {
+    safePath(file);
+    if (seen.has(file)) return;
+    if (visiting.has(file)) throw new Error('Circular worker import: ' + file);
+    visiting.add(file);
+    const text = read(file);
+    for (const imported of workerImports(text)) visit(posix.join(posix.dirname(file), imported));
+    visiting.delete(file);
+    seen.add(file);
+    ordered.push(file);
+  };
+  visit(entry);
+  return ordered;
+}
+function toFirefoxManifest(source, name, chromiumManifest, generated = {}) {
+  const manifest = structuredClone(chromiumManifest);
+  const entry = manifest.background?.service_worker;
+  if (!entry) throw new Error('Missing background.service_worker for Firefox profile: ' + name);
+  manifest.background = { scripts: expandWorkerScripts(source, entry, generated) };
+  manifest.browser_specific_settings = { gecko: { ...geckoSettings[name] } };
+  return manifest;
+}
 export function validateProfile(source, manifest, generated = {}) {
   const files = new Set(), read = file => generated[file] ?? readFileSync(join(source, safePath(file)), 'utf8');
   const exposed = new Set();
@@ -39,7 +74,11 @@ export function validateProfile(source, manifest, generated = {}) {
       loaded.add(file);
     }
   };
-  const hasChat = manifest.background?.service_worker === 'background-chat.js';
+  if (manifest.background?.service_worker && manifest.background?.scripts) {
+    throw new Error('Background manifest must not declare both service_worker and scripts');
+  }
+  const hasChat = manifest.background?.service_worker === 'background-chat.js' ||
+    (Array.isArray(manifest.background?.scripts) && manifest.background.scripts.includes('background-chat.js'));
   let chatContentGroups = 0;
   for (const [i, group] of manifest.content_scripts.entries()) {
     const optional = [...group.js, ...(group.css || [])].filter(isChatResource);
@@ -57,6 +96,7 @@ export function validateProfile(source, manifest, generated = {}) {
   }
   if (hasChat && chatContentGroups !== 1) throw new Error('Expected one ISOLATED chat frontend');
   // Classic workers execute each literal importScripts call synchronously, in listed order.
+  // Firefox MV3 Event Pages load manifest.background.scripts in declared array order.
   const loaded = new Set();
   const visitWorker = file => {
     if (loaded.has(file)) return;
@@ -66,7 +106,13 @@ export function validateProfile(source, manifest, generated = {}) {
     for (const dep of dependencies(file, text)) if (!loaded.has(dep)) throw new Error(`${file}: worker dependency ${dep} must be imported first`);
     loaded.add(file);
   };
-  if (manifest.background?.service_worker) visitWorker(manifest.background.service_worker);
+  if (manifest.background?.service_worker) {
+    visitWorker(manifest.background.service_worker);
+  } else if (Array.isArray(manifest.background?.scripts)) {
+    if (!manifest.background.scripts.length) throw new Error('background.scripts must not be empty');
+    verifyOrder(manifest.background.scripts, 'background.scripts');
+    for (const file of manifest.background.scripts) loaded.add(file);
+  }
   if (!isDeepStrictEqual([...loaded].filter(isChatResource).sort(), hasChat ? chatWorker : [])) throw new Error('Unexpected optional chat worker resources');
   let optionalOptions = [];
   if (manifest.options_ui) {
@@ -86,17 +132,18 @@ export function validateProfile(source, manifest, generated = {}) {
   }
   return [...files].sort();
 }
-export function checkProfiles(source = join(root, 'extension')) {
+export function checkProfiles(source = join(root, 'extension'), options = {}) {
+  const targets = normalizeTargets(options.target ?? 'chromium');
   checkBoundaries(source);
-  const profiles = ['agent', 'collector'].map(name => ({ name, manifest: json(join(source, 'profiles', name + '.json')) }));
-  if (!isDeepStrictEqual(json(join(source, 'manifest.json')), profiles[0].manifest)) throw new Error('Default manifest differs from explicit agent profile');
-  const chat = structuredClone(profiles[0].manifest);
+  const baseProfiles = ['agent', 'collector'].map(name => ({ name, manifest: json(join(source, 'profiles', name + '.json')) }));
+  if (!isDeepStrictEqual(json(join(source, 'manifest.json')), baseProfiles[0].manifest)) throw new Error('Default manifest differs from explicit agent profile');
+  const chat = structuredClone(baseProfiles[0].manifest);
   chat.name += ' (Chat)';
   chat.permissions.push('alarms');
   chat.background.service_worker = 'background-chat.js';
   const isolated = chat.content_scripts.find(group => group.js.includes('apps/agent-app.js'));
   isolated.js.splice(isolated.js.indexOf('apps/agent-app.js'), 0, ...chatContent);
-  const options = readFileSync(join(source, 'options.html'), 'utf8');
+  const optionsHtml = readFileSync(join(source, 'options.html'), 'utf8');
   const fragment = readFileSync(join(source, 'chat/options-fragment.html'), 'utf8');
   const slots = [
     ['</head>', '<link rel="stylesheet" href="chat/options.css"></head>'],
@@ -107,8 +154,19 @@ export function checkProfiles(source = join(root, 'extension')) {
   const chatOptions = slots.reduce((html, [slot, markup]) => {
     if (html.split(slot).length !== 2) throw new Error('Expected one chat options slot: ' + slot);
     return html.replace(slot, () => markup);
-  }, options);
-  profiles.push({ name: 'chat', manifest: chat, generated: { 'options.html': chatOptions } });
+  }, optionsHtml);
+  baseProfiles.push({ name: 'chat', manifest: chat, generated: { 'options.html': chatOptions } });
+  const profiles = [];
+  for (const target of targets) {
+    for (const base of baseProfiles) {
+      const manifest = target === 'firefox'
+        ? toFirefoxManifest(source, base.name, base.manifest, base.generated)
+        : structuredClone(base.manifest);
+      const profile = { target, name: base.name, manifest };
+      if (base.generated) profile.generated = { ...base.generated };
+      profiles.push(profile);
+    }
+  }
   const version = json(join(root, 'package.json')).version;
   for (const profile of profiles) {
     if (profile.manifest.version !== version) throw new Error('Profile version differs: ' + profile.name);
@@ -121,13 +179,15 @@ export function checkProfiles(source = join(root, 'extension')) {
   }
   return profiles;
 }
-export function buildExtensions(destination = join(root, 'dist')) {
-  const source = join(root, 'extension'), profiles = checkProfiles(source), outputs = [];
+export function buildExtensions(destination = join(root, 'dist'), options = {}) {
+  const source = options.source ?? join(root, 'extension');
+  const profiles = checkProfiles(source, { target: options.target ?? 'chromium' }), outputs = [];
   mkdirSync(destination, { recursive: true });
   const project = json(join(root, 'package.json')).name;
   const names = { agent: project, collector: 'majsoul-collector', chat: 'majsoul-agent-chat' };
-  for (const { name, manifest, files, generated = {} } of profiles) {
-    const directory = join(destination, `${names[name]}-${manifest.version}`);
+  for (const { target: profileTarget, name, manifest, files, generated = {} } of profiles) {
+    const suffix = profileTarget === 'firefox' ? '-firefox' : '';
+    const directory = join(destination, `${names[name]}${suffix}-${manifest.version}`);
     if (existsSync(directory)) renameSync(directory, directory + '.previous-' + Date.now());
     mkdirSync(directory);
     for (const file of files) {
@@ -137,15 +197,36 @@ export function buildExtensions(destination = join(root, 'dist')) {
       else cpSync(join(source, file), target);
     }
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
-    for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) cpSync(join(root, name), join(directory, name));
+    for (const notice of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) cpSync(join(root, notice), join(directory, notice));
     cpSync(join(root, 'licenses'), join(directory, 'licenses'), { recursive: true });
     validateProfile(directory, manifest);
     outputs.push(directory);
   }
   return outputs;
 }
+export function parseBuildArgs(argv) {
+  let destination, target = 'all';
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--target') {
+      if (i + 1 >= argv.length) throw new Error('Missing value for --target');
+      target = argv[++i];
+    } else if (arg.startsWith('--target=')) {
+      target = arg.slice('--target='.length);
+    } else if (arg.startsWith('-')) {
+      throw new Error('Unknown option: ' + arg);
+    } else if (destination === undefined) {
+      destination = arg;
+    } else {
+      throw new Error('Unexpected argument: ' + arg);
+    }
+  }
+  normalizeTargets(target);
+  return { destination, target };
+}
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  const { destination, target } = parseBuildArgs(process.argv.slice(2));
   const { bundlePiRuntime } = await import('./bundle-pi-runtime.mjs');
   await bundlePiRuntime();
-  for (const path of buildExtensions(process.argv[2])) console.log(path);
+  for (const path of buildExtensions(destination, { target })) console.log(path);
 }

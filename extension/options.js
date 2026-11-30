@@ -1,4 +1,10 @@
 'use strict';
+const root = typeof globalThis !== 'undefined' ? globalThis : this;
+const ext = root.MJBrowserApi?.get?.() || (typeof browser !== 'undefined' && browser?.runtime ? browser : typeof chrome !== 'undefined' ? chrome : null);
+const DEFAULT_RUNTIME_DOWNLOAD_URL = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.10/majsoul-model-manager-windows-x64-0.16.10.zip';
+const DEFAULT_RELEASES_PAGE_URL = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases';
+const UPDATE_PERMISSION_ORIGIN = 'https://api.github.com/*';
+let runtimeDownloadUrl = DEFAULT_RUNTIME_DOWNLOAD_URL;
 const $ = id => document.getElementById(id);
 const status = text => { $('status').textContent = text; };
 const providerOf = c => c?.provider === 'mjai' ? 'mjai' : 'chat';
@@ -22,7 +28,7 @@ function syncModelDirectory() {
 function cancelDiagnostic() {
   cancelPairing();
   diagnosticGeneration++;
-  if (diagnosticRequestId) chrome.runtime.sendMessage({ type: 'model:cancel', requestId: diagnosticRequestId }).catch(() => {});
+  if (diagnosticRequestId) ext?.runtime?.sendMessage?.({ type: 'model:cancel', requestId: diagnosticRequestId }).catch(() => {});
   diagnosticRequestId = null;
   $('diagnosticStatus').textContent = '';
 }
@@ -35,7 +41,7 @@ function captureProfile() {
   if (currentProvider === 'chat') profiles = MJModelProfiles.upsert(profiles, { id: profiles.activeId, name: $('profileName').value, config: { ...MJModelProfiles.active(profiles).config, ...fields('chat') } });
 }
 
-const configStore = MJModelConfigStore.create({ storage: chrome.storage.local, clearAgentData: () => chrome.runtime?.sendMessage?.({ type: 'agent:clear-data' }) });
+const configStore = MJModelConfigStore.create({ storage: ext.storage.local, clearAgentData: () => ext?.runtime?.sendMessage?.({ type: 'agent:clear-data' }) });
 const defaults = MJModelConfigStore.defaults;
 const priceFields = { input: 'priceInput', output: 'priceOutput', cacheRead: 'priceCacheRead', cacheWrite: 'priceCacheWrite' };
 function pricingFields() {
@@ -69,7 +75,7 @@ function show(provider) {
   engineSelect.value = engineProfiles?.activeId || 'custom';
   $('engineGuide').href = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/blob/main/docs/guides/MJAI.md';
   $('modelManager').href = 'http://127.0.0.1:17343/';
-  if ($('runtimeDownload')) $('runtimeDownload').href = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.2/majsoul-model-manager-windows-x64-0.16.2.zip';
+  if ($('runtimeDownload')) $('runtimeDownload').href = runtimeDownloadUrl;
   $('provider').value = provider; $('enabled').checked = !!c.enabled;
   $('endpoint').value = c.endpoint || ''; $('endpoint').placeholder = engine ? 'http://127.0.0.1:17341/analyze' : 'https://api.openai.com/v1';
   $('endpointHint').textContent = engine ? '仅支持 localhost / 127.0.0.1 的 HTTP /analyze 接口。' : '自动补全 /chat/completions，也可填写完整接口地址。';
@@ -146,7 +152,7 @@ $('config').onsubmit = async event => {
       MJModelEndpoint.outputOptions(llm);
       origins.push(MJModelEndpoint.permissionOrigin(MJModelEndpoint.endpoint(llm.endpoint).href));
     }
-    const allowed = await chrome.permissions.request({ origins });
+    const allowed = await ext.permissions.request({ origins });
     if (generation !== configStore.generation) return;
     if (!allowed) throw new Error('未授予接口访问权限，设置尚未保存。');
     c.endpoint = url.href;
@@ -190,7 +196,7 @@ $('clear').onclick = async () => {
 $('clearAgentData').onclick = async () => {
   const button = $('clearAgentData'); button.disabled = true;
   try {
-    const result = await configStore.enqueue(() => chrome.runtime.sendMessage({ type: 'agent:clear-data' }));
+    const result = await configStore.enqueue(() => ext.runtime.sendMessage({ type: 'agent:clear-data' }));
     if (result?.ok === false) throw new Error(result.error || '清除失败，请重试。');
     status('已清除本地会话和运行用量。');
   } catch (error) { status(error.message || '清除失败，请重试。'); }
@@ -199,7 +205,7 @@ $('clearAgentData').onclick = async () => {
 $('exportUsage').onclick = async () => {
   const button = $('exportUsage'); button.disabled = true;
   try {
-    const response = await configStore.enqueue(() => chrome.runtime.sendMessage({ type: 'agent:usage' }));
+    const response = await configStore.enqueue(() => ext.runtime.sendMessage({ type: 'agent:usage' }));
     if (response?.ok !== true || !Array.isArray(response.records)) throw new Error(response?.error || '读取用量记录失败，请重试。');
     const now = new Date().toISOString();
     const blob = new Blob([JSON.stringify({ format: 'mj-agent-usage-v1', exportedAt: now, records: response.records }, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -244,12 +250,12 @@ async function modelOperation(action) {
   try {
     const url = MJModelEndpoint.endpoint(c.endpoint); MJModelEndpoint.outputOptions(c);
     if (action === 'diagnose' && !c.model) throw new Error('请先填写模型名称。');
-    const allowed = await chrome.permissions.request({ origins: [MJModelEndpoint.permissionOrigin(url.href)] });
+    const allowed = await ext.permissions.request({ origins: [MJModelEndpoint.permissionOrigin(url.href)] });
     if (generation !== diagnosticGeneration || requestIdentity !== directoryIdentity()) return;
     if (!allowed) { $('diagnosticStatus').textContent = '未授予接口访问权限，未发送请求。'; return; }
     diagnosticRequestId = 'options-' + Date.now() + '-' + generation;
     $('diagnosticStatus').textContent = action === 'diagnose' ? '正在发送人工测试请求（可能收费）…' : '正在请求服务…';
-    const response = await chrome.runtime.sendMessage({ type: action === 'diagnose' ? 'model:diagnose' : 'model:discover', config: c, requestId: diagnosticRequestId, ...(action !== 'diagnose' ? { action } : {}) });
+    const response = await ext.runtime.sendMessage({ type: action === 'diagnose' ? 'model:diagnose' : 'model:discover', config: c, requestId: diagnosticRequestId, ...(action !== 'diagnose' ? { action } : {}) });
     if (generation !== diagnosticGeneration || requestIdentity !== directoryIdentity()) return;
     if (!response?.ok) { $('diagnosticStatus').textContent = response?.error || '后台请求失败，请重试。'; return; }
     if (action === 'models' || action === 'cc-switch-models') {
@@ -279,7 +285,7 @@ if ($('connectRuntime')) $('connectRuntime').onclick = async () => {
   const valid = () => !controller.signal.aborted && generation === configStore.generation && currentProvider === 'mjai' && engineProfiles.activeId === profile;
   try {
     // Permission request remains directly inside the user's click gesture.
-    const allowed = await chrome.permissions.request({ origins: ['http://127.0.0.1/*'] });
+    const allowed = await ext.permissions.request({ origins: ['http://127.0.0.1/*'] });
     if (!valid()) return;
     if (!allowed) throw new Error('未授予本机访问权限，配置未改变。');
     const result = await MJLocalRuntimePairing.connect(profile, { signal: controller.signal, notify: () => status('请在本机模型管理页允许连接所选模型。尚未安装或启动时，先在管理页完成。') });
@@ -291,3 +297,169 @@ if ($('connectRuntime')) $('connectRuntime').onclick = async () => {
   finally { if (pairingController === controller) { pairingController = null; $('connectRuntime').disabled = false; } }
 };
 if ($('cancelRuntime')) $('cancelRuntime').onclick = () => { cancelPairing(); configStore.invalidate(); status('连接已取消，配置未改变。'); };
+
+if ($('updateSection') || $('checkUpdate')) {
+  let updateGeneration = 0;
+  let updatePermissionOrigin = UPDATE_PERMISSION_ORIGIN;
+  const formatUpdateTime = value => {
+    if (value === null || value === undefined || value === '') return '';
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return '';
+    try { return date.toLocaleString('zh-CN', { hour12: false }); } catch (_) { return date.toISOString(); }
+  };
+  const setUpdateLink = (element, asset, label) => {
+    if (!element) return;
+    if (asset?.url) {
+      element.href = asset.url;
+      element.textContent = label;
+      element.hidden = false;
+    } else {
+      element.hidden = true;
+      element.href = '';
+      element.removeAttribute?.('href');
+    }
+  };
+  const renderUpdateState = (data, { source = 'status' } = {}) => {
+    if (!data || typeof data !== 'object') return;
+    if (typeof data.permissionOrigin === 'string' && data.permissionOrigin) updatePermissionOrigin = data.permissionOrigin;
+    if ($('updateReleasePage')) $('updateReleasePage').href = data.releasesPageUrl || DEFAULT_RELEASES_PAGE_URL;
+    if (data.latest?.runtimeAsset?.url) {
+      runtimeDownloadUrl = data.latest.runtimeAsset.url;
+      if ($('runtimeDownload')) $('runtimeDownload').href = runtimeDownloadUrl;
+    }
+    if ($('updateMeta')) {
+      const targetLabel = data.target === 'firefox' ? 'Firefox' : 'Chromium';
+      const profileSuffix = data.profile === 'chat' ? ' · Chat' : '';
+      const versionLabel = data.currentVersion ? 'v' + data.currentVersion : '未知版本';
+      const checkedLabel = formatUpdateTime(data.lastCheckedAt) || '尚未检查';
+      $('updateMeta').textContent = '当前版本 ' + versionLabel + ' · ' + targetLabel + profileSuffix + ' · 上次检查：' + checkedLabel;
+    }
+    if ($('autoCheckUpdate') && typeof data.autoCheck === 'boolean') $('autoCheckUpdate').checked = data.autoCheck;
+    if ($('updateResult')) {
+      const latest = data.latest;
+      if (latest && typeof latest === 'object') {
+        $('updateResult').hidden = false;
+        if ($('updateHeadline')) {
+          const published = formatUpdateTime(latest.publishedAt);
+          const titlePart = latest.title && latest.title !== latest.tagName ? ' — ' + latest.title : '';
+          const prefix = latest.hasUpdate ? '发现新版本 ' : '最新正式版：';
+          $('updateHeadline').textContent = prefix + (latest.tagName || '') + titlePart + (published ? '（发布于 ' + published + '）' : '');
+        }
+        setUpdateLink($('updateDownload'), latest.asset, latest.asset?.name ? '下载当前平台压缩包（' + latest.asset.name + '）' : '下载当前平台压缩包');
+        setUpdateLink($('updateChecksum'), latest.checksumAsset, latest.checksumAsset?.name ? '查看 ' + latest.checksumAsset.name : '查看 SHA256SUMS');
+        if ($('updateNotes')) {
+          if (typeof latest.notes === 'string' && latest.notes) {
+            $('updateNotes').textContent = latest.notes;
+            $('updateNotes').hidden = false;
+          } else {
+            $('updateNotes').textContent = '';
+            $('updateNotes').hidden = true;
+          }
+        }
+      } else {
+        $('updateResult').hidden = true;
+      }
+    }
+    if ($('updateStatus')) {
+      let text = '';
+      if (data.ok === false) {
+        text = data.code === 'permission_required'
+          ? '未授予 GitHub 更新检查权限，可直接打开下方 Releases 页面查看。'
+          : (data.error || '检查更新失败，请稍后重试或直接打开 GitHub Releases 页面查看。');
+      } else if (source === 'configure') {
+        text = data.autoCheck ? '已开启每日自动检查更新提醒。' : '已关闭每日自动检查更新提醒。';
+      } else if (source === 'check') {
+        if (data.latest?.hasUpdate) {
+          const suffix = data.cached ? '（显示最近缓存结果）' : data.notModified ? '（304 未变更，复用缓存结果）' : '';
+          text = '发现新版本 ' + data.latest.tagName + suffix + '，可下载对应平台压缩包并按下方指引覆盖升级。';
+        } else if (data.cached) {
+          text = '当前已是最新版本（刚检查过，显示缓存结果）。';
+        } else if (data.notModified) {
+          text = '当前已是最新版本（304 未变更，已复用缓存结果）。';
+        } else {
+          text = '当前已是最新版本。';
+        }
+      } else if (data.latest?.hasUpdate) {
+        text = '发现新版本 ' + data.latest.tagName + '，可下载对应平台压缩包并按下方指引覆盖升级。';
+      } else if (data.lastError) {
+        text = data.lastError;
+      }
+      $('updateStatus').textContent = text;
+    }
+  };
+  if ($('updateReleasePage')) $('updateReleasePage').href = DEFAULT_RELEASES_PAGE_URL;
+  if (typeof ext?.runtime?.sendMessage === 'function') {
+    const initialGeneration = ++updateGeneration;
+    Promise.resolve()
+      .then(() => ext.runtime.sendMessage({ type: 'update:status' }))
+      .then(async response => {
+        if (initialGeneration !== updateGeneration || !response || typeof response !== 'object' || response.ok !== true) return;
+        renderUpdateState(response, { source: 'status' });
+        if (response.autoCheck === true && response.hasPermission === true) {
+          const checked = await ext.runtime.sendMessage({ type: 'update:check', manual: false }).catch(() => null);
+          if (initialGeneration !== updateGeneration || !checked || typeof checked !== 'object' || !('ok' in checked)) return;
+          renderUpdateState(checked, { source: 'auto' });
+        }
+      })
+      .catch(() => {});
+  }
+  if ($('checkUpdate')) $('checkUpdate').onclick = async () => {
+    const button = $('checkUpdate');
+    const generation = ++updateGeneration;
+    button.disabled = true;
+    try {
+      // Request directly inside the click gesture before any other asynchronous work.
+      const allowed = await ext?.permissions?.request?.({ origins: [updatePermissionOrigin] });
+      if (generation !== updateGeneration) return;
+      if (!allowed) {
+        if ($('updateStatus')) $('updateStatus').textContent = '未授予 GitHub 更新检查权限，可直接打开下方 Releases 页面查看。';
+        return;
+      }
+      if ($('updateStatus')) $('updateStatus').textContent = '正在检查更新…';
+      const response = await ext?.runtime?.sendMessage?.({ type: 'update:check', manual: true });
+      if (generation !== updateGeneration) return;
+      if (!response || typeof response !== 'object') {
+        if ($('updateStatus')) $('updateStatus').textContent = '检查更新失败，请稍后重试或直接打开 GitHub Releases 页面查看。';
+        return;
+      }
+      renderUpdateState(response, { source: 'check' });
+    } catch (_) {
+      if (generation === updateGeneration && $('updateStatus')) $('updateStatus').textContent = '检查更新失败，请稍后重试或直接打开 GitHub Releases 页面查看。';
+    } finally {
+      button.disabled = false;
+    }
+  };
+  if ($('autoCheckUpdate')) $('autoCheckUpdate').onchange = async () => {
+    const checkbox = $('autoCheckUpdate');
+    const wantEnabled = checkbox.checked === true;
+    const generation = ++updateGeneration;
+    checkbox.disabled = true;
+    try {
+      if (wantEnabled) {
+        // Request directly inside the user toggle gesture before saving autoCheck.
+        const allowed = await ext?.permissions?.request?.({ origins: [updatePermissionOrigin] });
+        if (generation !== updateGeneration) return;
+        if (!allowed) {
+          checkbox.checked = false;
+          if ($('updateStatus')) $('updateStatus').textContent = '未授予 GitHub 更新检查权限，已保持关闭；可直接打开下方 Releases 页面查看。';
+          return;
+        }
+      }
+      const response = await ext?.runtime?.sendMessage?.({ type: 'update:configure', autoCheck: wantEnabled });
+      if (generation !== updateGeneration) return;
+      if (!response?.ok) {
+        checkbox.checked = !wantEnabled;
+        if ($('updateStatus')) $('updateStatus').textContent = response?.error || '保存更新设置失败，请重试。';
+        return;
+      }
+      renderUpdateState(response, { source: 'configure' });
+    } catch (_) {
+      if (generation === updateGeneration) {
+        checkbox.checked = !wantEnabled;
+        if ($('updateStatus')) $('updateStatus').textContent = '保存更新设置失败，请重试。';
+      }
+    } finally {
+      checkbox.disabled = false;
+    }
+  };
+}

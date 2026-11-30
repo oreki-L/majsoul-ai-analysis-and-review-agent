@@ -69,4 +69,16 @@
 <p class="hint">关闭学习会停止采集和自动总结；已保存记忆仍可查看、删除并用于后续解释。</p><div id="memoryEntries"></div>
 <details class="inline-details"><summary>记忆任务与额外用量</summary><pre id="memoryJobs"></pre></details><details class="inline-details"><summary>原始任务记录（复现用）</summary><pre id="memoryRawJobs"></pre></details><p id="memoryStatus" role="status" aria-live="polite"></p>
 </div></details>
-</main><script src="adapters/model-endpoint.js"></script><script src="adapters/engine-endpoint.js"></script><script src="model-profiles.js"></script><script src="model-config-store.js"></script><script src="local-runtime-pairing.js"></script><script src="options.js"></script><script src="options-memory.js"></script></body></html>
+<details class="lower-section" id="updateSection"><summary>版本与更新</summary><div class="section-body">
+<p id="updateMeta" class="hint"></p>
+<label class="switch-line"><span>每日自动检查更新提醒（默认关闭）</span><input id="autoCheckUpdate" type="checkbox"></label>
+<div class="actions compact update-actions"><button type="button" id="checkUpdate">立即检查更新</button><a id="updateReleasePage" class="action-link" target="_blank" rel="noopener noreferrer">打开 GitHub Releases</a></div>
+<p id="updateStatus" class="hint" role="status" aria-live="polite"></p>
+<div id="updateResult" class="update-result" hidden>
+<p id="updateHeadline" class="update-headline"></p>
+<p class="link-row update-links"><a id="updateDownload" class="action-link" target="_blank" rel="noopener noreferrer" hidden>下载当前平台压缩包</a><a id="updateChecksum" target="_blank" rel="noopener noreferrer" hidden>查看 SHA256SUMS</a></p>
+<pre id="updateNotes" class="update-notes" hidden></pre>
+<p class="hint update-upgrade-guide">保数据覆盖升级：下载新版 ZIP 后，解压<strong>覆盖原扩展目录</strong>，再到浏览器扩展管理页（<code>chrome://extensions</code> / <code>edge://extensions</code> / Firefox <code>about:debugging</code>）点击刷新／重载，即可保留本机模型配置、API Key 与对局历史；请勿先删除扩展再重装。</p>
+</div>
+</div></details>
+</main><script src="browser-api.js"></script><script src="adapters/model-endpoint.js"></script><script src="adapters/engine-endpoint.js"></script><script src="model-profiles.js"></script><script src="model-config-store.js"></script><script src="local-runtime-pairing.js"></script><script src="options.js"></script><script src="options-memory.js"></script></body></html>

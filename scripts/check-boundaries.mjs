@@ -3,6 +3,9 @@ import { posix, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const providers = {
+  MJBrowserApi: 'browser-api.js',
+  MJUpdateChecker: 'update-checker.js',
+  MJUpdateWorker: 'update-worker.js',
   MJLocalRuntimePairing: 'local-runtime-pairing.js',
   __MJ_OBSERVER_PROTOCOL_V1__: 'protocol.js', __MJ_OBSERVER_CAPTURE_V1__: 'capture.js',
   __MJ_OBSERVER_STATE_V1__: 'state.js', MJHistory: 'history.js', MJMahjongAnalysis: 'mahjong-analysis.js',
@@ -101,7 +104,7 @@ export function dependencies(file, source) {
   return [...result];
 }
 const browser = new Set(['document', 'window', 'chrome', 'localStorage', 'sessionStorage', 'indexedDB', 'caches', 'WebSocket', 'fetch', 'XMLHttpRequest', 'location', 'navigator']);
-export const agentOnlyModules = ['official-mortal-report.js', 'xf-context.js', 'model-analysis-worker.js', 'model-config-store.js', 'model-profiles.js', 'model-diagnostics.js', 'pi-runtime.js', 'round-context.js', 'model-usage.js', 'model-session-transport.js', 'agent-run-store.js', 'decision-discussions.js', 'postgame-review.js', 'review-summary.js', 'user-memory.js', 'user-memory-agent.js', 'user-memory-capture.js', 'user-memory-worker.js'];
+export const agentOnlyModules = ['official-mortal-report.js', 'xf-context.js', 'model-analysis-worker.js', 'model-config-store.js', 'model-profiles.js', 'model-diagnostics.js', 'pi-runtime.js', 'round-context.js', 'model-usage.js', 'model-session-transport.js', 'agent-run-store.js', 'decision-discussions.js', 'postgame-review.js', 'review-summary.js', 'user-memory.js', 'user-memory-agent.js', 'user-memory-capture.js', 'user-memory-worker.js', 'update-checker.js', 'update-worker.js'];
 // Only this generated vendor artifact bypasses project-global resolution. It has
 // its own stricter capability check and is checked against a reproducible build.
 export function checkPiBundle(source) {
@@ -130,12 +133,15 @@ export function checkSourceBoundary(file, source) {
   if (file.startsWith('collector/') && deps.some(dep => [...agentOnlyModules, 'analysis.js', 'analysis-panel.js', 'naga-panel.js', 'adapters/naga-replay.js', 'hand-hints.js', 'agent.js', 'engine-agent.js', 'harness.js', 'adapters/model-endpoint.js', 'adapters/mjai.js', 'adapters/engine-endpoint.js', 'contracts/engine-result.js', 'mahjong-analysis.js'].includes(dep))) throw new Error(`${file}: collector must not depend on analysis/model layers`);
   let allowed = null, pure = false;
   if (file.startsWith('contracts/')) { allowed = new Set(); pure = true; }
+  else if (file === 'browser-api.js') { allowed = new Set(); }
+  else if (file === 'update-checker.js') { allowed = new Set(); pure = true; }
+  else if (file === 'update-worker.js') { allowed = new Set(['update-checker.js']); pure = true; }
   else if (file === 'user-memory.js') { allowed = new Set(['contracts/snapshot.js']); pure = true; }
   else if (file === 'user-memory-agent.js') { allowed = new Set(['user-memory.js', 'harness.js']); pure = true; }
   else if (file === 'user-memory-capture.js') { allowed = new Set(); pure = true; }
   else if (file === 'postgame-review.js' || file === 'match-completion-inbox.js') { allowed = new Set(); pure = true; }
   else if (file === 'review-summary.js') { allowed = new Set(['postgame-review.js']); pure = true; }
-  else if (file.startsWith('chat/')) { allowed = new Set(); }
+  else if (file.startsWith('chat/')) { allowed = new Set(['browser-api.js']); }
   else if (file === 'decision-discussions.js') { allowed = new Set(['contracts/snapshot.js']); pure = true; }
   else if (file === 'round-context.js') { allowed = new Set(['contracts/snapshot.js']); pure = true; }
   else if (file === 'model-analysis-worker.js') { allowed = new Set(['contracts/snapshot.js', 'contracts/engine-explanation.js', 'adapters/mjai.js', 'analysis.js', 'adapters/engine-endpoint.js', 'adapters/model-endpoint.js', 'engine-agent.js', 'model-usage.js', 'agent.js', 'model-session-transport.js']); pure = true; }

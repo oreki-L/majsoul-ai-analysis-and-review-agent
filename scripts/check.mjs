@@ -15,7 +15,7 @@ for (const group of manifest.content_scripts) for (const path of group.js) {
   if (!existsSync(join(root, 'extension', path))) throw new Error('Missing script: ' + path);
 }
 if (!existsSync(join(root, 'extension', manifest.background.service_worker))) throw new Error('Missing worker');
-checkProfiles();
+checkProfiles(undefined, { target: 'all' });
 for (const file of jsFiles(join(root, 'extension'))) {
   execFileSync(process.execPath, ['--check', join(root, 'extension', file)]);
 }

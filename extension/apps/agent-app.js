@@ -108,18 +108,19 @@
     analysis.mount();
     // The analysis renderer invalidates stale hints synchronously with each state change.
     const unsubscribe = controller.subscribe(() => analysis.render());
+    const ext = root.MJBrowserApi?.get?.(root) || (root.browser?.runtime ? root.browser : root.chrome);
     const memory = root.MJUserMemoryCapture.create({
-      send: message => root.chrome?.runtime?.sendMessage(message) || Promise.resolve({ enabled: false }),
+      send: message => ext?.runtime?.sendMessage(message) || Promise.resolve({ enabled: false }),
       snapshot: root.MJCollectorSnapshot.snapshot
     });
     memory.status();
     const onMemoryConfig = message => { if (message?.type === 'model:config-changed') memory.status(); };
-    root.chrome?.runtime?.onMessage?.addListener(onMemoryConfig);
+    ext?.runtime?.onMessage?.addListener(onMemoryConfig);
     const disconnect = ports.connect({ receive(message) {
       const before = controller.getView(), advice = memoryAdvice; controller.receive(message);
       memory.record(before, message, controller.getView(), advice);
     } });
-    return { controller, panel, analysis, hints, destroy() { root.chrome?.runtime?.onMessage?.removeListener(onMemoryConfig); disconnect(); unsubscribe(); root.MJAnalysisPanel.destroy?.(); root.MJNagaPanel.destroy(); hints.destroy(); analysis.destroy(); panel.destroy(); } };
+    return { controller, panel, analysis, hints, destroy() { ext?.runtime?.onMessage?.removeListener(onMemoryConfig); disconnect(); unsubscribe(); root.MJAnalysisPanel.destroy?.(); root.MJNagaPanel.destroy(); hints.destroy(); analysis.destroy(); panel.destroy(); } };
   }
   root.MJAgentApp = { start };
   if (typeof document !== 'undefined') {

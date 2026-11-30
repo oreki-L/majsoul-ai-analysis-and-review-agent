@@ -152,3 +152,71 @@ with tempfile.TemporaryDirectory(prefix='majsoul-snapshot-install-test-') as dir
             raise AssertionError('Failed dependency install did not stop preparation')
 `);
 });
+
+test('package-public packages Chromium and Firefox ZIPs when multi-target is present and stays compatible with legacy snapshots', { skip: !python && 'Python is not installed' }, () => {
+  runPython(load + `
+from unittest.mock import patch
+with tempfile.TemporaryDirectory(prefix='majsoul-package-targets-') as directory:
+    base = Path(directory).resolve()
+    repo = base / 'repo'
+    repo.mkdir()
+    out_multi = base / 'out-multi'
+    out_legacy = base / 'out-legacy'
+    for name in packager.ROOT_FILES:
+        (repo / name).write_text('**v1.2.3**\\n', encoding='utf-8')
+    (repo / 'package.json').write_text(json.dumps({'name': 'majsoul-ai-analysis-and-review-agent', 'version': '1.2.3'}), encoding='utf-8')
+    for sub in ['extension/tiles', 'agent', 'benchmark', 'tests', 'scripts', '.github', 'docs/images', 'licenses']:
+        (repo / sub).mkdir(parents=True, exist_ok=True)
+    for i in range(37):
+        (repo / 'extension/tiles' / f'{i}.svg').write_text('<svg/>', encoding='utf-8')
+    (repo / 'docs/images/observer-preview.png').write_bytes(b'PNG')
+    (repo / 'extension/manifest.json').write_text(json.dumps({'version': '1.2.3'}), encoding='utf-8')
+    (repo / 'extension/agent.js').write_text('// agent\\n', encoding='utf-8')
+    (repo / 'extension/background-chat.js').write_text('// chat\\n', encoding='utf-8')
+    (repo / 'extension/browser-api.js').write_text('// browser-api\\n', encoding='utf-8')
+
+    calls = []
+    def fake_build(cmd, check=False):
+        calls.append(cmd)
+        target_dir = Path(cmd[2])
+        include_firefox = '--target' in cmd
+        for prefix in ['majsoul-ai-analysis-and-review-agent', 'majsoul-collector', 'majsoul-agent-chat']:
+            names = [f'{prefix}-1.2.3'] + ([f'{prefix}-firefox-1.2.3'] if include_firefox else [])
+            for name in names:
+                folder = target_dir / name
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / 'manifest.json').write_text(json.dumps({'name': name}), encoding='utf-8')
+
+    packager.ROOT = repo
+    with patch.object(packager, 'verify'), patch.object(packager.subprocess, 'run', side_effect=fake_build):
+        packager.main(out_multi)
+    assert calls[-1][-2:] == ['--target', 'all'], calls[-1]
+    expected_multi = [
+        'majsoul-ai-analysis-and-review-agent-source-1.2.3.zip',
+        'majsoul-ai-analysis-and-review-agent-1.2.3.zip',
+        'majsoul-ai-analysis-and-review-agent-firefox-1.2.3.zip',
+        'majsoul-collector-1.2.3.zip',
+        'majsoul-collector-firefox-1.2.3.zip',
+        'majsoul-agent-chat-1.2.3.zip',
+        'majsoul-agent-chat-firefox-1.2.3.zip',
+    ]
+    for name in expected_multi:
+        assert (out_multi / name).is_file(), name
+    sums_multi = [line.split('  ', 1)[1] for line in (out_multi / 'SHA256SUMS-1.2.3.txt').read_text(encoding='utf-8').splitlines()]
+    assert sums_multi == expected_multi, sums_multi
+
+    # Legacy snapshot without browser-api.js must not pass --target and must only package Chromium ZIPs.
+    (repo / 'extension/browser-api.js').unlink()
+    with patch.object(packager, 'verify'), patch.object(packager.subprocess, 'run', side_effect=fake_build):
+        packager.main(out_legacy)
+    assert '--target' not in calls[-1], calls[-1]
+    expected_legacy = [
+        'majsoul-ai-analysis-and-review-agent-source-1.2.3.zip',
+        'majsoul-ai-analysis-and-review-agent-1.2.3.zip',
+        'majsoul-collector-1.2.3.zip',
+        'majsoul-agent-chat-1.2.3.zip',
+    ]
+    sums_legacy = [line.split('  ', 1)[1] for line in (out_legacy / 'SHA256SUMS-1.2.3.txt').read_text(encoding='utf-8').splitlines()]
+    assert sums_legacy == expected_legacy, sums_legacy
+`);
+});

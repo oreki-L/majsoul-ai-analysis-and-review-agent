@@ -22,8 +22,9 @@
     button.onclick = event => { if (event.isTrusted && !busy && !get('Settings').hidden) return handler(); };
     return button;
   }
+  const ext = () => globalThis.MJBrowserApi?.get?.() || (globalThis.browser?.runtime ? globalThis.browser : globalThis.chrome);
   async function rpc(type, fields = {}) {
-    const response = await chrome.runtime.sendMessage({ type: 'chat:' + type, ...fields }).catch(() => null);
+    const response = await Promise.resolve(ext()?.runtime?.sendMessage({ type: 'chat:' + type, ...fields })).catch(() => null);
     if (!response?.ok) throw new Error(errors.get(response?.code) || '聊天分享操作未完成，请刷新状态后再试。');
     return response;
   }
@@ -105,7 +106,7 @@
   }
   async function requestPermission(url, kind) {
     const origin = permissionFor(url, kind);
-    const allowed = await chrome.permissions.request({ origins: [origin] }).catch(() => false);
+    const allowed = await Promise.resolve(ext()?.permissions?.request({ origins: [origin] })).catch(() => false);
     if (!allowed) throw new Error('未授予目标主机权限。');
   }
   function row(container, title, detail, buttons) {

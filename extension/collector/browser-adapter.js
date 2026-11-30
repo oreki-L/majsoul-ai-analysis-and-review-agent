@@ -2,7 +2,8 @@
   'use strict';
   const CHANNEL = 'mj-observer-v1';
   function create(options = {}) {
-    const win = options.window || window, chromeApi = options.chrome || root.chrome;
+    const win = options.window || window;
+    const chromeApi = options.chrome || root.MJBrowserApi?.get?.(root) || (root.browser?.runtime ? root.browser : root.chrome);
     const local = options.localStorage || win.localStorage;
     const extension = !!chromeApi?.runtime?.id;
     const key = 'mj-observer-offline-history-v1';

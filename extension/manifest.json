@@ -32,6 +32,7 @@
         "https://game.maj-soul.com/*"
       ],
       "js": [
+        "browser-api.js",
         "state.js",
         "history.js",
         "collector/controller.js",

@@ -2,7 +2,8 @@
   'use strict';
   const officialUrl = 'https://naga.dmv.nico/naga_report/order_form/';
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const styleUrl = typeof chrome !== 'undefined' && chrome.runtime?.id ? chrome.runtime.getURL('naga-panel.css') : new URL('naga-panel.css', document.currentScript?.src || location.href).href;
+  const ext = root.MJBrowserApi?.get?.(root) || (root.browser?.runtime ? root.browser : root.chrome);
+  const styleUrl = ext?.runtime?.id ? ext.runtime.getURL('naga-panel.css') : new URL('naga-panel.css', document.currentScript?.src || location.href).href;
   const rendered = new WeakMap();
   let enabled = false, open = false, confirmed = false, rules = { roundType: '', redFives: '', kuitan: '' };
   let result = null, selected = new Set(), identity = '', replayIdentity = '', message = '', generation = 0, mountVersion = 0, host = null, context = null, repaint = null;

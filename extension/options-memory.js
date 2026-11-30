@@ -2,8 +2,9 @@
 (function () {
   const element = id => document.getElementById(id);
   const status = text => { element('memoryStatus').textContent = text; };
+  const ext = () => globalThis.MJBrowserApi?.get?.() || (globalThis.browser?.runtime ? globalThis.browser : globalThis.chrome);
   async function request(message) {
-    const result = await chrome.runtime.sendMessage(message);
+    const result = await ext().runtime.sendMessage(message);
     if (!result?.ok) throw new Error(result?.error || '记忆操作失败，请重试。');
     return result;
   }
