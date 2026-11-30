@@ -4,6 +4,12 @@
 
 以下按功能引入／验收版本保留结果；发布包以对应 Release 和提交为准，本地开发补充不自动构成发布验收。当前本地源码版本以 `package.json` 为准，专项样本和未测范围不随导航整理扩大。
 
+## 0.17.0 多浏览器构建与扩展内更新检查（2026-11-30）
+
+- `npm ci`、`npm run check`（含 `esbuild` 复现 Pi 浏览器运行时、全量静态边界与 Chromium + Firefox 全部 6 个 profile 校验）、`npm run eval`（3/3）均通过；真实主机全量 `npm test` 共 1011 项：**1010 通过、1 跳过、0 失败**（含新增跨浏览器适配、Firefox Event Page VM、更新检查纯核心/后台/设置页交互及双目标打包测试）。
+- 使用本机真实 Microsoft Edge（`msedge.exe`）依次加载构建产物中的标准 Agent、Agent 聊天版与独立 Collector 三套 Chromium 扩展，验证 Service Worker 启动零异常、设置页 `options.html` 正常渲染「版本与更新」（默认关闭自动检查、运行包默认链接对齐 `v0.16.10`）、`update:status` / `update:configure` / 未授权 `update:check`（返回 `permission_required`）端到端往返正常，以及 Collector 后台不含更新模块。
+- 未测范围：本机未安装桌面版 Firefox，故 Firefox 128+ 专用包仅完成构建产物校验与 Node VM Event Page（无 `importScripts` / 无 `setAccessLevel` / `moz-extension://<uuid>`）模拟，尚未在真实 Firefox 浏览器完成载入、原生授权弹窗或雀魂实局联调；线上 GitHub Releases API 未认证请求可能触发代理出口 IP 限流（实测验证需依赖 `ETag`/`304` 或回退 Releases 页面）。干净打包资产与哈希以本版 Release 产物为准。
+
 ## 0.16.18 纯 LLM XF（候选）
 
 - 实验配置在同一牌谱 51 个决策点交付 51/51，独立盲评通过 41/51（80.39%）；样本有限。产品入口离线模拟 51/51 的系统提示和事实卡与冻结对照一致，基线另含牌形校验说明修复，完整请求并非逐字一致。未新增付费调用或在线整场验证。

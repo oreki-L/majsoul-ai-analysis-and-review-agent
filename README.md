@@ -6,7 +6,7 @@
 
 **安装简单，配置按需：本地牌效加载即用；AI 讲解填好服务地址、模型名称和 API Key 即可开始；本地引擎提供解压双击的可选运行包。**
 
-[**下载 v0.16.18**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.16.18) · [快速开始](#快速开始) · [功能亮点](#为什么选择-majsoul-agent) · [本地模型使用](#本地模型使用) · [常见问题](#常见问题) · [详细文档](docs/README.md)
+[**下载 v0.17.0**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.17.0) · [快速开始](#快速开始) · [功能亮点](#为什么选择-majsoul-agent) · [本地模型使用](#本地模型使用) · [常见问题](#常见问题) · [详细文档](docs/README.md)
 
 [简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md)
 
@@ -51,19 +51,20 @@
 
 ## 下载
 
-当前发布版本：**v0.16.18**。第一次使用，推荐下载不含聊天模块的标准 Agent。
+当前发布版本：**v0.17.0**。第一次使用，推荐下载不含聊天模块的标准 Agent。
 
-本版更新 Mortal 教学提示与事实卡；实测结果及限制见上方和[v20 报告](docs/TEACHING_FACTS_V20_LIVE_20261124.md)。聊天推送的真实整场与飞书群联调仍待完成。
+本版新增 Chromium 全系 + Firefox 128+ 双目标构建包以及设置页内「版本与更新」检查引导（通过 GitHub Releases API 手动核对最新版本，默认不自动联网，支持按需开启每日提醒）。Firefox 128+ 真实浏览器实局联调、以及聊天推送的真实整场与飞书群联调仍待完成。
 
 | 下载内容 | 适合谁 |
 | --- | --- |
-| [**标准 Agent 扩展**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.18/majsoul-ai-analysis-and-review-agent-0.16.18.zip) | 推荐入口，适用于 Chrome、Edge、Brave、Vivaldi、Opera、Arc 等 Chromium 系浏览器；包含本地计算、模型分析、追问、历史与设置，不含聊天模块 |
-| [可选 Agent 聊天版](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.18/majsoul-agent-chat-0.16.18.zip) | 替代安装包，支持手动摘要、整场结算推送、飞书群和签名 HTTPS Webhook；默认不发送。见[使用指引](docs/guides/CHAT_INTEGRATIONS.md) |
+| [**标准 Agent 扩展（Chromium）**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.17.0/majsoul-ai-analysis-and-review-agent-0.17.0.zip) | 推荐入口，适用于 Chrome、Edge、Brave、Vivaldi、Opera、Arc 等 Chromium 系浏览器；包含本地计算、模型分析、追问、历史、更新检查与设置，不含聊天模块 |
+| [标准 Agent 扩展（Firefox 128+）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.17.0/majsoul-ai-analysis-and-review-agent-firefox-0.17.0.zip) | Firefox 128+ 桌面端专用包（含 `background.scripts` 与独立 `gecko.id`） |
+| [可选 Agent 聊天版（Chromium）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.17.0/majsoul-agent-chat-0.17.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.17.0/majsoul-agent-chat-firefox-0.17.0.zip) | 替代安装包，支持手动摘要、整场结算推送、飞书群和签名 HTTPS Webhook；默认不发送。见[使用指引](docs/guides/CHAT_INTEGRATIONS.md) |
 | [可选本地模型运行包 · Windows x64](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.10/majsoul-model-manager-windows-x64-0.16.10.zip) | 想在本机运行 Mortal / Akagi 时再下载，自带管理所需的 Node |
-| [独立 Collector](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.18/majsoul-collector-0.16.18.zip) | 只采集、展示与导出，不需要 AI 分析 |
-| [源码包](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.18/majsoul-ai-analysis-and-review-agent-source-0.16.18.zip) | 开发、构建与离线复盘 |
+| [独立 Collector（Chromium）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.17.0/majsoul-collector-0.17.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.17.0/majsoul-collector-firefox-0.17.0.zip) | 只采集、展示与导出，不包含 AI 分析或外部联网更新检查 |
+| [源码包](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.17.0/majsoul-ai-analysis-and-review-agent-source-0.17.0.zip) | 开发、构建与离线复盘 |
 
-[全部发布文件与 SHA-256 校验](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.16.18)。扩展包不含模型权重；同一浏览器配置只启用一种扩展。Firefox 128+ 请使用同版本或自行构建生成的 `*-firefox-*.zip` 专用包（`npm run build` 会同时生成 Chromium 与 Firefox 两套产物）。本次未重发模型管理工具包，沿用上表的 `v0.16.10` 资产及其原校验。
+[全部发布文件与 SHA-256 校验](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.17.0)。扩展包不含模型权重；同一浏览器配置只启用一种扩展。本次未重发模型管理工具包，沿用上表的 `v0.16.10` 资产及其原校验。
 
 ## 快速开始
 

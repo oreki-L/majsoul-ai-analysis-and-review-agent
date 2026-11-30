@@ -1,5 +1,13 @@
 # 更新记录
 
+## 0.17.0 — 多浏览器兼容与扩展内更新检查（2026-11-30）
+
+- 新增轻量跨浏览器适配层 `browser-api.js` 与双目标构建打包（`npm run build` 与公开打包同步产出 Chromium 通用包和 Firefox 128+ 专用包，后者自动展开 `background.scripts` Event Page 并注入各 profile 独立 `browser_specific_settings.gecko`）。
+- 修复后台 `importScripts` 条件守卫、`storage.local.setAccessLevel` 在 Firefox 下的安全降级以及聊天版设置页对非 `chrome-extension://` 来源的动态校验。
+- 在标准 Agent 与 Agent 聊天版设置页新增「版本与更新」：通过 GitHub Releases API 对比最新版本（默认手动触发、可选每日自动提醒默认关闭），内置 `ETag`/`304` 复用、24 小时冷却、限流回退、白名单资产直链以及「覆盖原扩展目录并重载保留本机配置与历史」升级指引；同步将本地运行包默认下载链接对齐至 `v0.16.10`。
+- 独立 Collector 保持零模型文件、零外部联网权限，不包含更新检查模块。
+- 本机通过 `npm run check`、`npm run eval`（3/3）、全量 1011 项自动测试（1010 通过 / 1 跳过 / 0 失败）及真实 Microsoft Edge 实机加载 Agent / Chat / Collector 冒烟验证；Firefox 128+ 目前已完成 Event Page VM 与打包校验，真实 Firefox 浏览器加载与雀魂实局联调仍待验证。
+
 ## 0.16.18 — 纯 LLM 实时分析（2026-11-27）
 
 - 纯 LLM 实时综合分析增加当前事实核对卡、弃牌比较和本地输出格式修复。
