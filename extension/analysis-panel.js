@@ -644,7 +644,7 @@
       Number.isInteger(previousPosition.lastStep) ? `事件 ${previousPosition.lastStep}` : ''].filter(Boolean).join(' · ') : '';
     const selfLabel = Number.isInteger(current.selfSeat) ? current.seatLabels[current.selfSeat] : '';
     const replay = context?.mode === 'replay', recordCount = current.recordCount || 0, cursor = context?.cursor || 0;
-    const modeControls = typeof current.onMode === 'function' ? `<div class="analysis-modes" role="group" aria-label="分析模式"><button id="analysis-mode-live" aria-pressed="${context?.mode === 'live'}">实时对局</button><button id="analysis-mode-replay" aria-pressed="${replay}">牌谱复盘</button></div>` : '';
+    const modeControls = typeof current.onMode === 'function' ? `<div class="analysis-mode-bar"><span class="analysis-mode-label">数据源</span><div class="analysis-modes" role="group" aria-label="分析模式"><button id="analysis-mode-live" aria-pressed="${context?.mode === 'live'}">实时对局</button><button id="analysis-mode-replay" aria-pressed="${replay}">牌谱复盘</button></div></div>` : '';
     const replayControls = replay ? `<div class="analysis-replay">
       ${recordCount ? `<div class="analysis-replay-heading"><label>复盘视角 <select id="analysis-replay-seat" aria-label="复盘视角"><option value="">请选择</option>${current.seatLabels.map((label, i) => `<option value="${i}">${escape(label)}</option>`).join('')}</select></label><span class="muted">事件 ${cursor} / ${recordCount}</span></div>
       <input id="analysis-replay-cursor" aria-label="复盘事件游标" type="range" min="0" max="${recordCount}" value="${cursor}">
@@ -680,12 +680,14 @@
         ${disclosure('global-details', '分析依据', `${resultHtml(globalResult)}${globalResult.position.hand.length ? `<div class="analysis-global-hand" aria-label="分析时手牌">${globalResult.position.hand.map(face).join('')}</div>` : ''}${localHtml(globalResult.localAnalysis, globalResult.positionPhase)}`)}</div>` : ''}
       ${failureHtml(globalFailure, 'global')}
       </section>`;
+    const showLiveWarning = context?.mode === 'live' && !liveAnalysisReady() && (Boolean(current.round) || ['uncertain', 'recovering'].includes(context?.health?.state));
     const markup = `<section class="analysis" aria-label="模型分析">
       <div class="analysis-main-only">
-      ${context?.mode === 'live' && !liveAnalysisReady() ? `<p class="warn analysis-banner" role="status">${context?.health?.state === 'recovering' ? '正在同步局面，分析已暂停。' : '当前局面待确认，自动分析已暂停；已有建议仅供回看。'}</p>` : ''}
+      ${modeControls}
+      ${showLiveWarning ? `<p class="warn analysis-banner" role="status">${context?.health?.state === 'recovering' ? '正在同步局面，分析已暂停。' : '当前局面待确认，自动分析已暂停；已有建议仅供回看。'}</p>` : ''}
       ${context?.mode === 'live' && ['uncertain', 'recovering'].includes(context?.health?.state) ? `<p class="analysis-meta muted">${context.health.state === 'recovering' ? '请等待游戏同步完成，分析将在局面核对通过后恢复。' : '请先等待游戏自动重连。若游戏持续提示连接失败，请使用游戏内重连或刷新页面；恢复后会重新核对局面。'}</p>` : ''}
       ${context?.mode === 'live' && interruptedRound !== null && liveAnalysisReady() ? '<p class="analysis-meta muted" role="status">局面已重新确认。若游戏仍显示连接错误，请按游戏提示重连或刷新页面；插件无法关闭游戏弹窗。</p>' : ''}
-      ${modeControls}${replayControls}${discussionHtml()}
+      ${replayControls}${discussionHtml()}
       <header class="analysis-heading"><strong>${escape(result?.position?.round ? `${['东','南','西','北'][result.position.round.wind]}${result.position.round.index + 1}局 · 事件 ${result.discussionRecord?.context?.position ?? (result.position.source === 'replay' ? result.position.cursor : result.position.lastStep) ?? '未知'}` : roundLabel)}${selfLabel ? ` · ${escape(selfLabel)}${replay ? '视角' : ''}` : ''}</strong><span class="analysis-state" data-live="${preferences.useModel && preferences.automatic}">${!preferences.useModel ? '仅本地分析' : preferences.automatic ? '自动分析' : '手动分析'}</span></header>
       ${busy ? `<p class="${live ? 'warn' : 'muted'}" role="status" aria-live="polite">${discussionBusy ? '正在回答该决策的追问，可继续对局。' : live ? '正在分析，可继续对局。' : '正在分析中…'}</p>` : ''}
       ${(current.riichiLabels || []).length ? `<p class="analysis-riichi">${replay ? '已立直' : '立直警戒'} · ${(current.riichiLabels || []).map(escape).join(' · ')}</p>` : ''}
@@ -693,7 +695,7 @@
       ${stale && r ? `<p class="analysis-meta muted">上一份已完成建议 · ${escape(previousLabel)} · 旧结果，仅供回看；暂无当前可用建议。</p>` : ''}
       ${stale && !r ? '<p class="warn analysis-stale">暂无当前可用建议；上方为上一份建议（非当前）。</p>' : ''}
       ${stale && !busy ? '<p class="warn analysis-stale">局面或分析功能已变化，以下为旧结果，请重新分析。</p>' : ''}
-      ${r ? `<div class="analysis-decision"><span>${decisionHeading(result)}</span>${r.decision.tile ? face(r.decision.tile) : ''}${engineActionHtml(result)}<p>${escape(r.decision.reasons?.[0] || '请结合当前局面判断。')}</p></div>${explanationHtml(result)}${candidateHtml}` : busy || savedAutomatic ? '' : `<div class="analysis-empty"><strong>${!current.round ? '等待开局数据' : preferences.automatic ? '等待轮到你出牌' : '点击下方按钮开始分析'}</strong>${!hasFeatures() ? '<p class="muted">请在分析设置中开启至少一项维度。</p>' : preferences.useModel && !enabled ? '<p class="muted">请在模型设置中接入并开启模型。</p>' : ''}</div>`}
+      ${r ? `<div class="analysis-decision"><span>${decisionHeading(result)}</span>${r.decision.tile ? face(r.decision.tile) : ''}${engineActionHtml(result)}<p>${escape(r.decision.reasons?.[0] || '请结合当前局面判断。')}</p></div>${explanationHtml(result)}${candidateHtml}` : busy || savedAutomatic ? '' : `<div class="analysis-empty"><strong>${!current.round ? '等待开局数据' : preferences.automatic ? '等待轮到你出牌' : '点击下方按钮开始分析'}</strong>${!current.round ? '<p class="muted">进入对局或打开牌谱后自动采集局面。</p>' : !hasFeatures() ? '<p class="muted">请在分析设置中开启至少一项维度。</p>' : preferences.useModel && !enabled ? '<p class="muted">请在模型设置中接入并开启模型。</p>' : ''}</div>`}
       ${!replay && (current.phase === 'ended' || context?.mode === 'history') ? '<p class="muted">历史或结算局面 · 仅作复盘</p>' : ''}
       ${failureHtml(failure, 'automatic')}
       </div>
@@ -704,10 +706,10 @@
       <label><input id="model-use" type="checkbox" ${preferences.useModel ? 'checked' : ''}> 调用模型</label>
       </div>
       ${disclosure('controls', '分析设置', settings)}
-      <footer class="analysis-footer"><button id="analysis-collector">牌局获取器</button><button id="analysis-history">整场记录</button><button type="button" id="analysis-open-tools" class="analysis-tools-jump">复盘工具 →</button></footer>
+      <footer class="analysis-footer"><button id="analysis-collector">牌局获取器</button><button id="analysis-history">整场记录</button><button type="button" id="analysis-open-tools" class="analysis-tools-jump">工具与历史 →</button></footer>
       </div>
       <div class="analysis-tools-only">
-      <div class="analysis-tools-header"><div><strong>复盘与导出工具</strong><p class="muted">官方 Mortal 复盘、NAGA 牌谱导出与历史记录</p></div><button type="button" id="tools-back-analysis">← 返回分析</button></div>
+      <div class="analysis-tools-header"><div><strong>工具与历史</strong><p class="muted">官方 Mortal 复盘、NAGA 牌谱导出与历史记录</p></div><button type="button" id="tools-back-analysis">← 返回分析</button></div>
       ${officialHtml()}${toolsHistoryHtml()}
       </div>
       </section>`;

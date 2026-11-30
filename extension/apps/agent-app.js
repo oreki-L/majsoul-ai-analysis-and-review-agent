@@ -17,7 +17,7 @@
     } };
     const panel = root.MJCollectorPanel.create({ controller, title: '雀魂牌局获取器', tileBase: ports.tileBase, collapsed: false, dismissible: true });
     const analysis = root.MJFloatingPanel.create({ id: 'mj-agent-host', title: 'Majsoul Agent', positionKey: 'mj-agent-panel-position-v1',
-      pages: [{ id: 'analysis', label: '牌局分析' }, { id: 'tools', label: '复盘工具' }],
+      pages: [{ id: 'analysis', label: '牌局分析' }, { id: 'tools', label: '工具与历史' }],
       onRender(container, render) {
         let analysisSlot = container.querySelector('[data-analysis-slot]');
         if (!analysisSlot) {

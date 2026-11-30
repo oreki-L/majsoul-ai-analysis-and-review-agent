@@ -874,3 +874,24 @@ test('connection guidance distinguishes waiting, recovered collector and game-ow
   assert.doesNotMatch(p.html(), /请先等待游戏自动重连|插件无法关闭游戏弹窗/);
   p.destroy();
 });
+
+test('idle lobby state before a match starts hides the red uncertainty warning while keeping manual run gated', async () => {
+  const p = panel(); await flush();
+  p.state.round = null;
+  p.state.complete = false;
+  p.position.health = { state: 'ready', revision: 0 };
+  p.render();
+  assert.doesNotMatch(p.html(), /当前局面待确认/);
+  assert.match(p.html(), /等待开局数据/);
+  assert.match(p.html(), /id="model-run" disabled/);
+
+  p.state.round = { wind: 0, index: 0 };
+  p.render();
+  assert.match(p.html(), /当前局面待确认/);
+
+  p.state.round = null;
+  p.position.health = { state: 'uncertain', revision: 1 };
+  p.render();
+  assert.match(p.html(), /当前局面待确认/);
+  p.destroy();
+});
