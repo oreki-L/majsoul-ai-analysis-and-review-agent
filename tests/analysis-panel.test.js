@@ -910,34 +910,38 @@ test('settings action errors render inline beside the settings buttons instead o
   p.destroy();
 });
 
-test('first-run onboarding popup guides unconfigured users to settings, supports locate and skip, and stays hidden once configured', async () => {
+test('first-run non-intrusive coachmark points to controls then model-settings, supports skip, and stays hidden once configured', async () => {
   const p1 = panel({ status: () => ({ enabled: false }) });
   await flush();
-  assert.match(p1.html(), /analysis-onboarding-overlay/);
-  assert.match(p1.html(), /前往模型设置/);
+  assert.doesNotMatch(p1.html(), /analysis-onboarding-overlay/);
+  assert.match(p1.html(), /analysis-coachmark is-point-down/);
+  assert.match(p1.html(), /is-onboarding-target/);
   assert.match(p1.html(), /跳过教程/);
   p1.element('analysis-onboarding-skip').onclick();
-  assert.doesNotMatch(p1.html(), /analysis-onboarding-overlay/);
+  assert.doesNotMatch(p1.html(), /analysis-coachmark/);
   p1.destroy();
 
   const p2 = panel({ status: () => ({ enabled: false }) });
   await flush();
-  assert.match(p2.html(), /analysis-onboarding-overlay/);
   p2.element('analysis-onboarding-settings').onclick({ isTrusted: true });
-  assert.doesNotMatch(p2.html(), /analysis-onboarding-overlay/);
+  assert.doesNotMatch(p2.html(), /analysis-coachmark/);
   assert.ok(p2.messages.some(m => m.type === 'model:settings'));
   p2.destroy();
 
   const p3 = panel({ status: () => ({ enabled: false }) });
   await flush();
+  assert.match(p3.html(), /is-point-down/);
   p3.element('analysis-onboarding-locate').onclick();
-  assert.doesNotMatch(p3.html(), /analysis-onboarding-overlay/);
   assert.equal(p3.details[0].open, true);
+  assert.match(p3.html(), /analysis-coachmark is-point-up/);
   assert.match(p3.html(), /id="model-settings" class="is-highlighted"/);
+  p3.element('model-settings').onclick({ isTrusted: true });
+  assert.doesNotMatch(p3.html(), /analysis-coachmark/);
+  assert.ok(p3.messages.some(m => m.type === 'model:settings'));
   p3.destroy();
 
   const p4 = panel({ status: () => ({ enabled: true }) });
   await flush();
-  assert.doesNotMatch(p4.html(), /analysis-onboarding-overlay/);
+  assert.doesNotMatch(p4.html(), /analysis-coachmark/);
   p4.destroy();
 });
