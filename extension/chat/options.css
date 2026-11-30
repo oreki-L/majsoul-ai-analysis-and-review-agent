@@ -10,7 +10,7 @@
   padding: 0;
   min-inline-size: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.95fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 1fr);
   column-gap: clamp(28px, 2.6vw, 44px);
   row-gap: 24px;
   align-items: start;
