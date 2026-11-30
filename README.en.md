@@ -6,7 +6,7 @@ A browser extension for the Mahjong Soul web client: compare tile efficiency and
 
 **Start with little setup: local tile-efficiency analysis works as soon as the extension is loaded; AI explanations need your endpoint, model ID and API key; optional local engines have an extract-and-double-click runtime package.**
 
-[**Download v0.18.0**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.18.0) · [Quick start](#quick-start) · [Mortal Beginner Guide](docs/guides/MORTAL_BEGINNER_GUIDE.md) · [Highlights](#why-choose-majsoul-agent) · [Local models](#using-local-models) · [FAQ](#faq) · [Documentation](docs/README.md)
+[**Download v0.18.1**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.18.1) · [Quick start](#quick-start) · [Mortal Beginner Guide](docs/guides/MORTAL_BEGINNER_GUIDE.md) · [Highlights](#why-choose-majsoul-agent) · [Local models](#using-local-models) · [FAQ](#faq) · [Documentation](docs/README.md)
 
 [简体中文](README.md) | **English** | [日本語](README.ja.md)
 
@@ -51,20 +51,20 @@ Answers use **the hand and public table at that decision, the original recommend
 
 ## Downloads
 
-Current release: **v0.18.0**. Start with the standard Agent, which does not include the chat module.
+Current release: **v0.18.1**. Start with the standard Agent, which does not include the chat module.
 
 This release delivers a full UI/UX overhaul across all frontend surfaces: left-sidebar navigation with refined light/dark cobalt & obsidian themes for both Extension Settings and the Local Model Manager, a streamlined floating analysis card with a dedicated Review Tools sub-page for NAGA export, Official Mortal review and decision history, upgraded hand-hint overlays and collector panel, plus a beginner setup guide with one-click preset for `Yuchen1457/mortal-582500`. Live Firefox browser sessions, full-match chat delivery and real Feishu group integration remain untested.
 
 | Package | Who it is for |
 | --- | --- |
-| [**Standard Agent extension (Chromium)**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.0/majsoul-ai-analysis-and-review-agent-0.18.0.zip) | Recommended for Chrome, Edge, Brave, Vivaldi, Opera and Arc: local calculations, model analysis, follow-up questions, history, update checker and settings |
-| [Standard Agent extension (Firefox 128+)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.0/majsoul-ai-analysis-and-review-agent-firefox-0.18.0.zip) | Dedicated Firefox 128+ package (`background.scripts` Event Page and `browser_specific_settings.gecko`) |
-| [Optional Agent with Chat (Chromium)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.0/majsoul-agent-chat-0.18.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.0/majsoul-agent-chat-firefox-0.18.0.zip) | Alternative build with manual summaries and full-match notifications for Feishu group bots and signed HTTPS webhooks. Sending is off by default. [Guide](docs/guides/CHAT_INTEGRATIONS.md) |
+| [**Standard Agent extension (Chromium)**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.1/majsoul-ai-analysis-and-review-agent-0.18.1.zip) | Recommended for Chrome, Edge, Brave, Vivaldi, Opera and Arc: local calculations, model analysis, follow-up questions, history, update checker and settings |
+| [Standard Agent extension (Firefox 128+)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.1/majsoul-ai-analysis-and-review-agent-firefox-0.18.1.zip) | Dedicated Firefox 128+ package (`background.scripts` Event Page and `browser_specific_settings.gecko`) |
+| [Optional Agent with Chat (Chromium)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.1/majsoul-agent-chat-0.18.1.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.1/majsoul-agent-chat-firefox-0.18.1.zip) | Alternative build with manual summaries and full-match notifications for Feishu group bots and signed HTTPS webhooks. Sending is off by default. [Guide](docs/guides/CHAT_INTEGRATIONS.md) |
 | [Optional local model runtime · Windows x64](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.10/majsoul-model-manager-windows-x64-0.16.10.zip) | Download when you want local Mortal / Akagi; includes the Node runtime needed by the manager |
-| [Standalone Collector (Chromium)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.0/majsoul-collector-0.18.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.0/majsoul-collector-firefox-0.18.0.zip) | Collection, display and export without AI analysis or external update-check network access |
-| [Source package](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.0/majsoul-ai-analysis-and-review-agent-source-0.18.0.zip) | Development, builds and offline review |
+| [Standalone Collector (Chromium)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.1/majsoul-collector-0.18.1.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.1/majsoul-collector-firefox-0.18.1.zip) | Collection, display and export without AI analysis or external update-check network access |
+| [Source package](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.1/majsoul-ai-analysis-and-review-agent-source-0.18.1.zip) | Development, builds and offline review |
 
-[All release files and SHA-256 checksums](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.18.0). Extension packages contain no model weights. Enable only one extension build per browser profile. The unchanged local model runtime remains available from `v0.16.10` as linked above.
+[All release files and SHA-256 checksums](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.18.1). Extension packages contain no model weights. Enable only one extension build per browser profile. The unchanged local model runtime remains available from `v0.16.10` as linked above.
 
 ## Quick start
 

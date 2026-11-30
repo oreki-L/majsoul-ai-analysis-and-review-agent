@@ -4,6 +4,11 @@
 
 以下按功能引入／验收版本保留结果；发布包以对应 Release 和提交为准，本地开发补充不自动构成发布验收。当前本地源码版本以 `package.json` 为准，专项样本和未测范围不随导航整理扩大。
 
+## 0.18.1 首次运行非阻塞 GitHub Star 提示（2026-11-30）
+
+- `npm run check`（含 `esbuild` Pi 复现校验、Chat 4 槽位与 Chromium + Firefox 6 目标构建校验）、`npm run eval`（3/3）及新增首次运行 Star 弹窗单测（`tests/star-prompt.test.js` 等设置页定向 51/51）全部通过。
+- 干净标签导出快照的全量自动测试与 8 项发布资产及 SHA-256 校验以本版 Release 回执为准。
+
 ## 0.18.0 全前端 UI/UX 革新、精简悬浮分析卡与 Mortal 新手引导（2026-11-30）
 
 - `npm run check`（含 `esbuild` Pi 复现校验、Chat 4 槽位与 Chromium + Firefox 6 目标构建校验）、`npm run eval`（3/3）及全量 `npm test`（1011 项：1010 通过、1 跳过、0 失败）全部通过。

@@ -2,7 +2,10 @@
 const root = typeof globalThis !== 'undefined' ? globalThis : this;
 const ext = root.MJBrowserApi?.get?.() || (typeof browser !== 'undefined' && browser?.runtime ? browser : typeof chrome !== 'undefined' ? chrome : null);
 const DEFAULT_RUNTIME_DOWNLOAD_URL = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.10/majsoul-model-manager-windows-x64-0.16.10.zip';
-const DEFAULT_RELEASES_PAGE_URL = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases';
+const DEFAULT_REPO_URL = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent';
+const DEFAULT_RELEASES_PAGE_URL = DEFAULT_REPO_URL + '/releases';
+const STAR_PROMPT_STORAGE_KEY = 'firstRunStarPromptSeenV1';
+const STAR_PROMPT_FALLBACK_KEY = 'mj-star-prompt-seen-v1';
 const UPDATE_PERMISSION_ORIGIN = 'https://api.github.com/*';
 let runtimeDownloadUrl = DEFAULT_RUNTIME_DOWNLOAD_URL;
 const $ = id => document.getElementById(id);
@@ -555,4 +558,45 @@ if ($('updateSection') || $('checkUpdate')) {
       checkbox.disabled = false;
     }
   };
+}
+
+if ($('starPrompt')) {
+  const promptEl = $('starPrompt');
+  const actionEl = $('starPromptAction');
+  if (actionEl) actionEl.href = DEFAULT_REPO_URL;
+  const markStarPromptSeen = () => {
+    try { root.localStorage?.setItem(STAR_PROMPT_FALLBACK_KEY, '1'); } catch (_) {}
+    try { Promise.resolve(ext?.storage?.local?.set?.({ [STAR_PROMPT_STORAGE_KEY]: true })).catch(() => {}); } catch (_) {}
+  };
+  const closeStarPrompt = () => {
+    promptEl.hidden = true;
+    markStarPromptSeen();
+  };
+  if ($('starPromptClose')) $('starPromptClose').onclick = closeStarPrompt;
+  if ($('starPromptDismiss')) $('starPromptDismiss').onclick = closeStarPrompt;
+  if (actionEl) actionEl.onclick = closeStarPrompt;
+  if (typeof root.addEventListener === 'function') {
+    root.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !promptEl.hidden) closeStarPrompt();
+    });
+  }
+  const hasLocalSeen = () => {
+    try { return root.localStorage?.getItem(STAR_PROMPT_FALLBACK_KEY) === '1'; } catch (_) { return false; }
+  };
+  Promise.resolve()
+    .then(() => (typeof ext?.storage?.local?.get === 'function' ? ext.storage.local.get(STAR_PROMPT_STORAGE_KEY) : {}))
+    .then(stored => {
+      if (stored?.[STAR_PROMPT_STORAGE_KEY] === true || hasLocalSeen()) {
+        promptEl.hidden = true;
+        return;
+      }
+      // Persist immediately when first shown so closing the tab without clicking still keeps it strictly once.
+      markStarPromptSeen();
+      promptEl.hidden = false;
+    })
+    .catch(() => {
+      if (hasLocalSeen()) return;
+      markStarPromptSeen();
+      promptEl.hidden = false;
+    });
 }
