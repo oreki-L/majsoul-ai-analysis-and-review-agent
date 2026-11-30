@@ -144,7 +144,7 @@
     get('MatchStop').hidden = !active;
     if (match.offerId && !get('Settings').hidden) seenOfferId = match.offerId;
     const availability = active ? `已绑定「${active.name}」${usable(active) ? '' : '，目标主机未授权'}。刷新或更换游戏标签后需重新绑定。`
-      : '未开启。可在游戏面板的「分析设置」点击「终局战绩推送到群聊…」绑定当前标签页。';
+      : '未开启。可在游戏面板的「分析设置」点击「终局战绩分享」绑定当前标签页。';
     get('MatchState').textContent = [availability, match.offerId && '仅发送绑定后完整采集的整场结算：人数、小局数、结束方式及可核实的终局点数。',
       match.pending && `等待入队 ${match.pending} 条。`, match.missed && `未能入队 ${match.missed} 条。`].filter(Boolean).join(' ');
     recipient.replaceChildren(element('option', '请选择发送目标'));

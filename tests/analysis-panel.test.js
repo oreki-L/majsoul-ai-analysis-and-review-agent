@@ -882,8 +882,15 @@ test('idle lobby state before a match starts hides the red uncertainty warning w
   p.position.health = { state: 'ready', revision: 0 };
   p.render();
   assert.doesNotMatch(p.html(), /当前局面待确认/);
+  assert.doesNotMatch(p.html(), /请先等待开局数据/);
   assert.match(p.html(), /等待开局数据/);
   assert.match(p.html(), /id="model-run" disabled/);
+
+  p.element('model-preview').onclick();
+  assert.match(p.html(), /<p class="muted">请先等待开局数据。<\/p>/);
+  assert.doesNotMatch(p.html(), /<p class="warn">请先等待开局数据。<\/p>/);
+  assert.doesNotMatch(p.html(), /<pre>请先等待开局数据。<\/pre>/);
+  p.element('model-preview').onclick();
 
   p.state.round = { wind: 0, index: 0 };
   p.render();
@@ -944,4 +951,30 @@ test('first-run non-intrusive coachmark points to controls then model-settings, 
   await flush();
   assert.doesNotMatch(p4.html(), /analysis-coachmark/);
   p4.destroy();
+});
+
+test('follow-up box omits optional tag, adds inline send button, and supports IME-safe Enter submit', async () => {
+  const p = panel({ preferences: { useModel: true, consent: true } });
+  await flush();
+  assert.match(p.html(), /<label for="model-question">追问<\/label>/);
+  assert.doesNotMatch(p.html(), /追问（可选）/);
+  assert.match(p.html(), /id="model-question-send" disabled>发送<\/button>/);
+
+  const q = p.element('model-question');
+  const sendBtn = p.element('model-question-send');
+  q.oninput({ target: { value: '为什么不打 5p？' } });
+  assert.equal(sendBtn.disabled, false);
+
+  // Shift+Enter and IME composition must not send.
+  q.onkeydown({ isTrusted: true, key: 'Enter', shiftKey: true, preventDefault() {} });
+  q.onkeydown({ isTrusted: true, key: 'Enter', isComposing: true, preventDefault() {} });
+  assert.equal(p.messages.filter(m => m.type === 'model:analyze').length, 0);
+
+  // Plain Enter sends immediately.
+  const pending = q.onkeydown({ isTrusted: true, key: 'Enter', shiftKey: false, isComposing: false, preventDefault() {} });
+  await flush();
+  assert.equal(p.messages.filter(m => m.type === 'model:analyze').length, 1);
+  p.resolve(modelResult());
+  await pending;
+  p.destroy();
 });
