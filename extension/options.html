@@ -1,7 +1,9 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>模型管理 · 雀魂助手</title>
 <link rel="stylesheet" href="options.css"></head><body>
-<header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark" aria-hidden="true">雀</span><span class="brand-text"><strong>雀魂助手</strong><span class="brand-sub">设置台</span></span></div><nav class="navigation" aria-label="设置页面"><button type="button" id="navChat" aria-current="page">模型管理</button><button type="button" id="navEngine">本地麻将模型</button></nav><div class="topbar-tools"><span id="stateBadge" class="status-pill" data-active="false">分析已关闭</span><button type="button" id="themeToggle" class="icon-btn" aria-label="切换深色模式" title="切换深色模式">深色</button></div></div></header>
+<div class="app-shell">
+<aside class="sidebar" aria-label="设置导航"><div class="sidebar-brand"><div class="brand"><span class="brand-mark" aria-hidden="true">雀</span><span class="brand-text"><strong>雀魂助手</strong><span class="brand-sub">设置台</span></span></div></div><div class="sidebar-nav-wrap"><p class="nav-group-label" aria-hidden="true">配置模块</p><nav class="navigation" aria-label="设置页面"><button type="button" id="navChat" aria-current="page">模型管理</button><button type="button" id="navEngine">本地麻将模型</button></nav></div><div class="sidebar-footer"><span id="stateBadge" class="status-pill" data-active="false">分析已关闭</span><button type="button" id="themeToggle" class="icon-btn" aria-label="切换深色模式" title="切换深色模式">深色</button></div></aside>
+<div class="app-content">
 <main id="modelSettings">
 <div class="page-heading"><div class="heading-copy"><h1 id="pageTitle">模型管理</h1><p id="pageDescription">连接已有的模型服务。</p></div><span id="dirtyBadge" class="dirty-pill" hidden>有未保存的更改</span></div>
 <p class="notice"><span class="notice-mark" aria-hidden="true">提示</span><span>开启模型调用后，公开牌局信息和自家手牌会发送至所选服务，可能产生费用。</span></p>
@@ -58,7 +60,18 @@
 </form>
 </div>
 <aside class="side-rail" aria-label="扩展工具与状态">
-<details class="lower-section" id="updateSection" open><summary>版本与更新</summary><div class="section-body">
+<details class="lower-section onboarding-card" id="mortalGuideSection" open><summary>新手上手：配置推荐 Mortal 模型</summary><div class="section-body">
+<div class="guide-recommend"><span class="guide-tag">推荐模型</span><strong>Yuchen1457/mortal-582500</strong><p class="hint">当前目录中训练步数最高的社区 Mortal v4 权重（124.7 MiB，仅限四人半庄；社区 v4 不等于官网 Mortal 4.1）。若想免 Python 轻装体验，可选 2.5 MiB 的 Akagi v3 native。</p></div>
+<ol class="guide-steps">
+<li><strong>启动运行包</strong><span>下载并完整解压 Windows 便携运行包，双击 <code>start.cmd</code>（自带 Node，无需自装 Python），保持窗口开启。</span></li>
+<li><strong>安装并启动模型</strong><span>在自动打开的本机管理页找到 <strong>Yuchen1457/mortal-582500</strong>，依次点击「安装」→「启动分析」。</span></li>
+<li><strong>扩展一键配对</strong><span>点击下方「一键预选」，再点「连接所选模型」，随后到本机管理页点击「允许连接当前模型」。</span></li>
+<li><strong>可选：开启 LLM 讲解</strong><span>先在「模型管理」保存自己的 LLM 接口，再勾选「使用模型服务解释引擎建议」，让 AI 解释引擎为何如此出牌。</span></li>
+<li><strong>保存并回到牌桌</strong><span>勾选「开启模型分析」并点「保存设置」，回到雀魂四麻半庄牌局打开悬浮卡中的「调用模型」即可使用。</span></li>
+</ol>
+<div class="actions compact guide-actions"><button type="button" id="quickSelectBestMortal" class="primary-secondary">一键预选 Yuchen 582500</button><a id="guideRuntimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">下载运行包</a><a id="guideModelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开本机管理页</a></div>
+</div></details>
+<details class="lower-section" id="updateSection"><summary>版本与更新</summary><div class="section-body">
 <p id="updateMeta" class="hint update-meta"></p>
 <label class="switch-line compact-switch"><span>每日自动检查更新提醒</span><input id="autoCheckUpdate" type="checkbox"></label>
 <p class="hint">默认关闭；开启后最多每 24 小时核对一次 GitHub Release。</p>
@@ -80,8 +93,10 @@
 <label for="memoryPreference">明确偏好（最多 300 字）</label><textarea id="memoryPreference" maxlength="300" rows="3" placeholder="例如：解释时先说明安全依据，再说明牌效率。"></textarea>
 <div class="actions compact"><button type="button" id="memorySave">保存偏好</button><button type="button" id="memoryRefresh">刷新</button><button type="button" id="memoryClear" class="danger-ghost">清除记忆</button></div>
 <p class="hint">关闭学习会停止采集和自动总结；已保存记忆仍可查看、删除并用于后续解释。</p><div id="memoryEntries" class="memory-entries"></div>
-<details class="inline-details nested-details"><summary>记忆任务与额外用量</summary><pre id="memoryJobs"></pre></details><details class="inline-details nested-details"><summary>原始任务记录（复现用）</summary><pre id="memoryRawJobs"></pre></details><p id="memoryStatus" class="feedback-line" role="status" aria-live="polite"></p>
+<details class="inline-details nested-details"><summary>记忆任务与额外用量</summary><pre id="memoryJobs" class="memory-pre"></pre></details><details class="inline-details nested-details"><summary>原始任务记录（复现用）</summary><div class="actions compact"><button type="button" id="memoryCopyRaw">复制原始记录</button></div><pre id="memoryRawJobs" class="memory-pre"></pre></details><p id="memoryStatus" class="feedback-line" role="status" aria-live="polite"></p>
 </div></details>
 </aside>
 </div>
-</main><script src="browser-api.js"></script><script src="adapters/model-endpoint.js"></script><script src="adapters/engine-endpoint.js"></script><script src="model-profiles.js"></script><script src="model-config-store.js"></script><script src="local-runtime-pairing.js"></script><script src="options.js"></script><script src="options-memory.js"></script></body></html>
+</main>
+</div>
+</div><script src="browser-api.js"></script><script src="adapters/model-endpoint.js"></script><script src="adapters/engine-endpoint.js"></script><script src="model-profiles.js"></script><script src="model-config-store.js"></script><script src="local-runtime-pairing.js"></script><script src="options.js"></script><script src="options-memory.js"></script></body></html>

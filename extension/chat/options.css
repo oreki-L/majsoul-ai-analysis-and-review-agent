@@ -1,3 +1,9 @@
+.channel-subtitle {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
 .channel-controls {
   border: 0;
   margin: 0;
@@ -22,6 +28,7 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 20px 24px;
+  box-shadow: var(--card-shadow);
 }
 
 .channel-section > h2 {

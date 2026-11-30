@@ -33,10 +33,10 @@
     };
   }
   const css = `
-    :host{--mj-bg:#20272d;--mj-surface:#2b343b;--mj-text:#f0f2f1;--mj-muted:#b5bfc5;--mj-border:#46515a;--mj-hover:#3a454e;--mj-accent:#8bd4d1;--mj-warn:#ef9b8f;--mj-warning-bg:#3b3028;--mj-alert-bg:#3a2d2c;--mj-scheme:dark;color-scheme:var(--mj-scheme)}
-    :host([data-theme="light"]){--mj-bg:#f7f9fa;--mj-surface:#edf2f4;--mj-text:#24353e;--mj-muted:#536771;--mj-border:#becdd4;--mj-hover:#dde7eb;--mj-accent:#126e72;--mj-warn:#ae382d;--mj-warning-bg:#fff1dc;--mj-alert-bg:#fff0ed;--mj-scheme:light}
-    header button[data-theme-toggle]{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;padding:0;border:1px solid var(--mj-border);border-radius:5px;background:var(--mj-surface);cursor:pointer}
-    header button[data-theme-toggle]:hover{background:var(--mj-hover);color:var(--mj-text)}
+    :host{--mj-bg:#151d21;--mj-surface:#1d272d;--mj-surface-soft:#233037;--mj-text:#ecf2f3;--mj-muted:#9eb6c2;--mj-border:#314149;--mj-hover:#2c3b43;--mj-accent:#5fc2be;--mj-accent-fg:#0f2426;--mj-accent-soft:rgba(95,194,190,.15);--mj-warn:#f0897d;--mj-ok:#6fd4b4;--mj-warning-bg:#382a20;--mj-alert-bg:#3c2524;--mj-shadow:0 12px 32px rgba(0,0,0,.45);--mj-scheme:dark;color-scheme:var(--mj-scheme)}
+    :host([data-theme="light"]){--mj-bg:#f4f7f8;--mj-surface:#ffffff;--mj-surface-soft:#eaf0f2;--mj-text:#1a2c34;--mj-muted:#546a74;--mj-border:#cfdce1;--mj-hover:#e1ebee;--mj-accent:#146c6e;--mj-accent-fg:#ffffff;--mj-accent-soft:rgba(20,108,110,.1);--mj-warn:#b53d32;--mj-ok:#1b6f59;--mj-warning-bg:#fef3e2;--mj-alert-bg:#fdeceb;--mj-shadow:0 10px 28px rgba(15,35,45,.16);--mj-scheme:light}
+    header button[data-theme-toggle]{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;padding:0;border:1px solid var(--mj-border);border-radius:6px;background:var(--mj-surface);color:var(--mj-muted);cursor:pointer;transition:background-color .14s ease,color .14s ease,border-color .14s ease}
+    header button[data-theme-toggle]:hover{background:var(--mj-hover);color:var(--mj-text);border-color:var(--mj-accent)}
     header button[data-theme-toggle] svg{display:block;pointer-events:none}
   `;
   root.MJPanelTheme = { attach, css };

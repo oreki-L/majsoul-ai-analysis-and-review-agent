@@ -19,6 +19,41 @@
   function message(value, error = false) { $('message').textContent = value; $('message').classList.toggle('error', error); }
   function el(tag, value, className) { const node = document.createElement(tag); if (value != null) node.textContent = value; if (className) node.className = className; return node; }
   function detail(list, key, value) { list.append(el('dt', key), el('dd', value || '未提供')); }
+  const themeKey = 'mj-model-manager-theme-v1';
+  function applyTheme(next) {
+    const mode = next === 'dark' ? 'dark' : 'light';
+    try { if (document.documentElement?.dataset) document.documentElement.dataset.theme = mode; } catch (_) {}
+    const btn = $('themeToggle');
+    if (btn) {
+      btn.textContent = mode === 'dark' ? '浅色' : '深色';
+      btn.setAttribute('aria-label', mode === 'dark' ? '切换浅色模式' : '切换深色模式');
+      btn.title = mode === 'dark' ? '切换浅色模式' : '切换深色模式';
+    }
+  }
+  try {
+    const saved = root.localStorage?.getItem(themeKey);
+    const prefersDark = root.matchMedia?.('(prefers-color-scheme: dark)')?.matches;
+    applyTheme(saved || (prefersDark ? 'dark' : 'light'));
+  } catch (_) {}
+  if ($('themeToggle')) {
+    $('themeToggle').onclick = () => {
+      const current = document.documentElement?.dataset?.theme === 'dark' ? 'dark' : 'light';
+      const next = current === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      try { root.localStorage?.setItem(themeKey, next); } catch (_) {}
+    };
+  }
+  for (const [toggleId, inputId] of [['toggleManagementToken', 'managementToken'], ['toggleAnalysisToken', 'analysisToken']]) {
+    const toggleBtn = $(toggleId), input = $(inputId);
+    if (toggleBtn && input) {
+      toggleBtn.onclick = () => {
+        const revealed = input.type === 'text';
+        input.type = revealed ? 'password' : 'text';
+        toggleBtn.textContent = revealed ? '显示' : '隐藏';
+        toggleBtn.setAttribute('aria-pressed', String(!revealed));
+      };
+    }
+  }
   async function request(path, method = 'GET', body = {}) {
     const response = await fetch(path, { method, headers: { ...(managementToken ? { Authorization: 'Bearer ' + managementToken } : {}), 'X-Manager-Request': '1', ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) }, ...(method === 'POST' ? { body: JSON.stringify(body) } : {}), cache: 'no-store', credentials: 'same-origin', redirect: 'error' });
     let data; try { data = await response.json(); } catch (_) { throw new Error('管理服务返回了无法识别的响应。'); }
@@ -29,16 +64,25 @@
   function render() {
     if (!snapshot) return;
     $('access').hidden = true;
-    $('workspace').hidden = false; $('connection').textContent = '已连接'; $('disconnect').hidden = false;
+    $('workspace').hidden = false; $('connection').textContent = '已连接'; $('connection').classList?.toggle?.('connected', true); $('disconnect').hidden = false;
     const pairing = $('pairing'); pairing.replaceChildren();
     for (const pair of snapshot.pairing || []) {
-      const row = el('p', '扩展 ' + pair.origin + ' 请求连接 ' + pair.profile + '。');
+      const card = el('div', null, 'pairing-card');
+      const copy = el('div', null, 'pairing-copy');
+      const targetModel = snapshot.models.find(m => m.id === pair.profile);
+      copy.append(el('strong', '扩展请求连接本机分析服务'));
+      copy.append(el('p', '来源 ' + pair.origin + ' 请求连接模型：' + (targetModel?.name || pair.profile)));
+      const ready = snapshot.bridge?.state === 'running' && snapshot.bridge.profile === pair.profile;
+      if (!ready) copy.append(el('p', '请先在下方启动对应模型，再点击允许连接。', 'hint'));
       const approve = el('button', '允许连接当前模型'); approve.type = 'button';
-      approve.disabled = snapshot.bridge?.state !== 'running' || snapshot.bridge.profile !== pair.profile;
-      approve.onclick = () => mutate('/api/pair/approve', { id: pair.id }); row.append(approve); pairing.append(row);
+      approve.disabled = !ready;
+      approve.onclick = () => mutate('/api/pair/approve', { id: pair.id });
+      card.append(copy, approve);
+      pairing.append(card);
     }
     const bridge = snapshot.bridge || { state: 'stopped' }, active = snapshot.models.find(model => model.id === bridge.profile);
     $('runningState').textContent = (states[bridge.state] || bridge.state) + (bridge.profile ? '：' + (active?.name || bridge.profile) : '');
+    $('runningState').parentElement?.parentElement?.classList?.toggle?.('is-running', bridge.state === 'running');
     $('stop').disabled = sending || !['running', 'error'].includes(bridge.state) || snapshot.operation?.state === 'running';
     const configVisible = bridge.state === 'running' && typeof bridge.url === 'string' && typeof bridge.token === 'string';
     $('analysisConfig').hidden = !configVisible;
@@ -47,43 +91,57 @@
     $('directorySummary').textContent = '已安装 ' + snapshot.models.filter(model => model.installed).length + ' 个，共 ' + snapshot.models.length + ' 个模型';
     const nextModelView = JSON.stringify([snapshot.models, snapshot.operation, bridge, sending]);
     if (nextModelView !== modelView) {
-    modelView = nextModelView;
-    const models = $('models'); models.replaceChildren();
-    for (const model of snapshot.models) {
-      const controls = actions(model, snapshot, sending), card = el('article', null, 'model' + (controls.running ? ' active' : ''));
-      card.append(el('h3', model.name || model.id));
-      card.append(el('span', model.installable === false && !model.installed ? '待验证，不可运行' : states[model.state] || model.state || '状态未知', 'badge' + (controls.running ? ' running' : model.error ? ' error' : '')));
-      card.append(el('p', size(model.weightBytes ?? model.bytes ?? model.weight?.bytes) + (model.scope ? ' · ' + model.scope : ''), 'model-size'));
-      const details = el('details'), summary = el('summary', '来源与使用说明'), meta = el('dl'); details.append(summary);
-      const url = safeLink(model.sourceUrl || model.source?.url || model.source || model.url);
-      meta.append(el('dt', '来源')); const source = el('dd');
-      if (url) { const a = el('a', model.sourceName || new URL(url).hostname); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; source.append(a); } else source.textContent = '来源待确认'; meta.append(source);
-      detail(meta, '许可', typeof model.license === 'string' ? model.license : model.license?.name);
-      detail(meta, '运行环境', (model.runtimeKind === 'native' ? 'Native · ' : model.runtimeKind === 'python' ? 'Python · ' : '') + (model.runtimeFamily || model.runtimeId || '待确认'));
-      const weight = model.assets?.find(asset => asset.role === 'weight' || asset.role === 'model');
-      if (weight) detail(meta, '权重文件', weight.name || weight.path);
-      detail(meta, '环境共享', model.sharedRuntimeVerified ? '已验证共享；删除范围见安装说明' : '独立管理；未确认共享环境');
-      detail(meta, '兼容验证', verificationLabels[model.verification || model.status] || model.verification || '待验证，不可运行');
-      details.append(meta);
-      if (model.reason) details.append(el('p', model.reason, 'hint'));
-      if (model.id === 'voidshine-298k') details.append(el('p', '作者不推荐排位。', 'hint'));
-      card.append(details);
-      if (model.error) card.append(el('p', '失败：' + model.error, 'model-error'));
-      const operation = snapshot.operation;
-      if (operation?.state === 'running' && operation.profile === model.id) {
-        const progress = el('progress'); progress.className = 'progress'; progress.max = 100;
-        if (Number.isFinite(operation.progress?.percent ?? operation.progress)) progress.value = operation.progress?.percent ?? operation.progress;
-        progress.setAttribute('aria-label', '安装或操作进度'); card.append(progress);
-        const bytes = operation.progress?.downloadedBytes ?? operation.downloadedBytes, total = operation.progress?.totalBytes ?? operation.totalBytes;
-        card.append(el('p', stageLabels[operation.stage] || (bytes != null ? '已下载 ' + size(bytes) + (total ? ' / ' + size(total) : '') : '操作进行中；进度由服务回报。'), 'hint'));
+      modelView = nextModelView;
+      const models = $('models'); models.replaceChildren();
+      for (const model of snapshot.models) {
+        const controls = actions(model, snapshot, sending), card = el('article', null, 'model' + (controls.running ? ' active' : ''));
+        const head = el('div', null, 'model-head');
+        head.append(el('h3', model.name || model.id));
+        head.append(el('span', model.installable === false && !model.installed ? '待验证，不可运行' : states[model.state] || model.state || '状态未知', 'badge' + (controls.running ? ' running' : model.error ? ' error' : '')));
+        card.append(head);
+        const metaRow = el('p', null, 'model-size');
+        if (model.id === 'yuchen-582500') metaRow.append(el('span', '推荐 · 最强社区 Mortal v4', 'meta-chip accent'));
+        metaRow.append(el('span', size(model.weightBytes ?? model.bytes ?? model.weight?.bytes), 'meta-chip'));
+        if (model.runtimeKind === 'native') metaRow.append(el('span', '原生推理 · 无需 Python', 'meta-chip accent'));
+        else if (model.runtimeKind === 'python') metaRow.append(el('span', 'Python 运行环境', 'meta-chip'));
+        if (model.scope) metaRow.append(el('span', model.scope, 'meta-chip'));
+        card.append(metaRow);
+        const details = el('details'), summary = el('summary', '来源与使用说明'), meta = el('dl'); details.append(summary);
+        const url = safeLink(model.sourceUrl || model.source?.url || model.source || model.url);
+        meta.append(el('dt', '来源')); const source = el('dd');
+        if (url) { const a = el('a', model.sourceName || new URL(url).hostname); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; source.append(a); } else source.textContent = '来源待确认'; meta.append(source);
+        detail(meta, '许可', typeof model.license === 'string' ? model.license : model.license?.name);
+        detail(meta, '运行环境', (model.runtimeKind === 'native' ? 'Native · ' : model.runtimeKind === 'python' ? 'Python · ' : '') + (model.runtimeFamily || model.runtimeId || '待确认'));
+        const weight = model.assets?.find(asset => asset.role === 'weight' || asset.role === 'model');
+        if (weight) detail(meta, '权重文件', weight.name || weight.path);
+        detail(meta, '环境共享', model.sharedRuntimeVerified ? '已验证共享；删除范围见安装说明' : '独立管理；未确认共享环境');
+        detail(meta, '兼容验证', verificationLabels[model.verification || model.status] || model.verification || '待验证，不可运行');
+        details.append(meta);
+        if (model.reason) details.append(el('p', model.reason, 'hint'));
+        if (model.id === 'voidshine-298k') details.append(el('p', '作者不推荐排位。', 'hint'));
+        card.append(details);
+        if (model.error) card.append(el('p', '失败：' + model.error, 'model-error'));
+        const operation = snapshot.operation;
+        if (operation?.state === 'running' && operation.profile === model.id) {
+          const progress = el('progress'); progress.className = 'progress'; progress.max = 100;
+          if (Number.isFinite(operation.progress?.percent ?? operation.progress)) progress.value = operation.progress?.percent ?? operation.progress;
+          progress.setAttribute('aria-label', '安装或操作进度'); card.append(progress);
+          const bytes = operation.progress?.downloadedBytes ?? operation.downloadedBytes, total = operation.progress?.totalBytes ?? operation.totalBytes;
+          card.append(el('p', stageLabels[operation.stage] || (bytes != null ? '已下载 ' + size(bytes) + (total ? ' / ' + size(total) : '') : '操作进行中；进度由服务回报。'), 'hint'));
+        }
+        const buttons = el('div', null, 'actions');
+        const installClass = !model.installed && model.installable ? '' : 'secondary';
+        const startClass = model.installed && !controls.running ? '' : 'secondary';
+        for (const [action, text, enabled, cls] of [
+          ['install', '安装', controls.install, installClass],
+          ['start', controls.running ? '正在使用' : bridge.state === 'running' ? '切换并启动' : '启动分析', controls.start, startClass],
+          ['remove', '删除', controls.remove, 'danger']
+        ]) {
+          const button = el('button', text, cls); button.type = 'button'; button.disabled = !enabled;
+          button.addEventListener('click', () => mutate('/api/models/' + encodeURIComponent(model.id) + '/' + action)); buttons.append(button);
+        }
+        card.append(buttons); models.append(card);
       }
-      const buttons = el('div', null, 'actions');
-      for (const [action, text, enabled] of [['install', '安装', controls.install], ['start', controls.running ? '正在使用' : bridge.state === 'running' ? '切换并启动' : '启动分析', controls.start], ['remove', '删除', controls.remove]]) {
-        const button = el('button', text, action === 'remove' ? 'danger' : action === 'install' ? 'secondary' : ''); button.type = 'button'; button.disabled = !enabled;
-        button.addEventListener('click', () => mutate('/api/models/' + encodeURIComponent(model.id) + '/' + action)); buttons.append(button);
-      }
-      card.append(buttons); models.append(card);
-    }
     }
     const runtimes = $('runtimes'); runtimes.replaceChildren();
     if (Array.isArray(snapshot.runtimes)) for (const runtime of snapshot.runtimes) runtimes.append(el('p', (runtime.name || runtime.id) + '：' + (states[runtime.state] || runtime.state || (runtime.installed ? '已安装' : '未安装')) + (runtime.models ? '；使用模型：' + runtime.models.join('、') : ''), 'runtime'));
@@ -110,15 +168,25 @@
     ++generation; sessionConnected = false; managementToken = '';
     $('access').hidden = false; snapshot = null; sending = false; modelView = null; clearTimeout(timer);
     $('workspace').hidden = true; $('models').replaceChildren(); $('analysisEndpoint').value = ''; $('analysisToken').value = ''; $('analysisConfig').hidden = true;
-    $('managementToken').value = ''; $('disconnect').hidden = true; $('connection').textContent = '未连接'; $('connect').disabled = false;
+    $('managementToken').value = ''; $('disconnect').hidden = true; $('connection').textContent = '未连接'; $('connection').classList?.toggle?.('connected', false); $('connect').disabled = false;
   }
   // Capture before clearing the input; keep credentials out of URLs and persistent storage.
   $('connectForm').onsubmit = event => { event.preventDefault(); const token = $('managementToken').value.trim(); if (!token) return; disconnect(); managementToken = token; $('connect').disabled = true; message('正在连接本机管理服务。'); refresh(); };
   $('disconnect').onclick = () => { disconnect(); message('已断开管理连接。分析服务的启停以终端状态为准。'); };
   $('refresh').onclick = () => { clearTimeout(timer); refresh(); };
   $('stop').onclick = () => mutate('/api/stop');
-  for (const [buttonId, inputId] of [['copyEndpoint', 'analysisEndpoint'], ['copyToken', 'analysisToken']]) $(buttonId).onclick = async () => {
-    try { if (!$('analysisConfig').hidden && $(inputId).value) { await navigator.clipboard.writeText($(inputId).value); message(buttonId === 'copyToken' ? '已复制分析 Token。' : '已复制分析接口。'); } }
+  for (const [buttonId, inputId, defaultLabel] of [['copyEndpoint', 'analysisEndpoint', '复制接口'], ['copyToken', 'analysisToken', '复制分析 Token']]) $(buttonId).onclick = async () => {
+    try {
+      if (!$('analysisConfig').hidden && $(inputId).value) {
+        await navigator.clipboard.writeText($(inputId).value);
+        message(buttonId === 'copyToken' ? '已复制分析 Token。' : '已复制分析接口。');
+        const btn = $(buttonId);
+        if (btn) {
+          btn.textContent = '已复制';
+          setTimeout(() => { if (btn) btn.textContent = defaultLabel; }, 1500);
+        }
+      }
+    }
     catch (_) { message('浏览器未允许复制，请选择字段内容后手动复制。', true); }
   };
   async function resume() {

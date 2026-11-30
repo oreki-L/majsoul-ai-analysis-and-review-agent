@@ -1,14 +1,129 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>本机模型管理</title><link rel="stylesheet" href="/style.css"></head>
-<body><header class="topbar"><div class="topbar-inner"><div class="brand"><span class="mark" aria-hidden="true">雀</span><span>雀魂助手</span></div><nav class="navigation" aria-label="当前位置"><span aria-current="page">本机模型管理</span></nav></div></header><main>
-<div class="page-heading"><h1>本机模型管理</h1><span id="connection" class="badge">未连接</span></div>
-<section id="access" class="access" aria-labelledby="accessTitle"><h2 id="accessTitle">高级手动连接</h2><form id="connectForm"><label for="managementToken">管理 Token</label><div class="connect-row"><input id="managementToken" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴终端显示的管理 Token" required maxlength="4096"><button type="submit" id="connect">连接</button><button type="button" id="disconnect" hidden>断开</button></div></form><p class="hint">双击运行包会自动连接。若会话过期，请关闭管理终端并重新启动运行包；高级 CLI 可手填管理 Token。</p></section>
-<p id="message" role="status" aria-live="polite">未连接时不会查询目录、安装模型或启动推理。</p>
-<div id="workspace" hidden><section id="pairing" aria-label="扩展连接请求"></section>
-<section class="running" aria-labelledby="runningTitle"><div><h2 id="runningTitle">当前分析服务</h2><p id="runningState">未运行</p></div><button id="stop" type="button" disabled>停止分析服务</button>
-<details id="analysisConfig" hidden><summary>高级：手动连接分析服务</summary><p>在扩展设置选择同一模型，点击“连接本地运行包”，再在本页允许连接。连接后分析保持关闭。</p><label for="analysisEndpoint">分析接口</label><div class="copy-row"><input id="analysisEndpoint" readonly><button type="button" id="copyEndpoint">复制接口</button></div><label for="analysisToken">分析 Bearer Token</label><div class="copy-row"><input id="analysisToken" type="password" readonly autocomplete="off"><button type="button" id="copyToken">复制分析 Token</button></div><p class="hint">这是分析服务凭据，与上方的管理 Token 不同。停止服务后不再显示。</p></details></section>
-<section aria-labelledby="directoryTitle"><div class="section-heading"><h2 id="directoryTitle">模型目录</h2><button id="refresh" type="button">刷新状态</button></div><p id="directorySummary" class="hint"></p><div id="models" class="models"></div></section>
-<details class="assets"><summary id="assetsTitle">安装目录与运行环境</summary><dl><dt>安装目录</dt><dd id="dataDirectory">未提供</dd></dl><p class="hint">按需安装所选模型；VoidShine 无需 Akagi。删除模型保留运行环境。</p><div id="runtimes"></div></details>
-</div><footer>模型、环境与推理均默认关闭。社区权重不等于官网 Mortal 4.1，也不代表牌力认证。</footer>
-</main><script src="/app.js"></script></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>本机模型管理 · 雀魂助手</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" aria-label="服务导航">
+    <div class="sidebar-brand">
+      <div class="brand">
+        <span class="mark" aria-hidden="true">雀</span>
+        <span class="brand-text"><strong>雀魂助手</strong><span class="brand-sub">本机管理</span></span>
+      </div>
+    </div>
+    <div class="sidebar-nav-wrap">
+      <p class="nav-group-label" aria-hidden="true">管理面板</p>
+      <nav class="navigation" aria-label="当前位置">
+        <span class="nav-item" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4M18 9h4m-4 6h4"/></svg><span class="nav-copy"><span class="nav-title">本机模型管理</span><span class="nav-sub">安装、校验与启停本地引擎</span></span></span>
+      </nav>
+    </div>
+    <div class="sidebar-footer">
+      <span id="connection" class="badge">未连接</span>
+      <button type="button" id="themeToggle" class="icon-btn" aria-label="切换深色模式" title="切换深色模式">深色</button>
+    </div>
+  </aside>
+
+  <div class="app-content">
+    <main>
+      <div class="page-heading">
+        <div class="heading-copy">
+          <h1>本机模型管理</h1>
+          <p class="subtitle">在本机安装、校验和启停麻将引擎模型，仅对已授权扩展开放本地接口。</p>
+        </div>
+        <button type="button" id="disconnect" class="secondary" hidden>断开连接</button>
+      </div>
+
+      <section id="access" class="card access" aria-labelledby="accessTitle">
+        <h2 id="accessTitle">高级手动连接</h2>
+        <p class="hint">双击运行包 <code>start.cmd</code> 会自动带入一次性会话链接；如在终端手动启动，可在此粘贴管理 Token。</p>
+        <form id="connectForm">
+          <label for="managementToken">管理 Token</label>
+          <div class="connect-row">
+            <div class="secret-row">
+              <input id="managementToken" class="mono-input" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴终端显示的管理 Token" required maxlength="4096">
+              <button type="button" id="toggleManagementToken" class="secret-toggle" aria-pressed="false">显示</button>
+            </div>
+            <button type="submit" id="connect">连接本机服务</button>
+          </div>
+        </form>
+        <p class="hint">若会话过期，请关闭管理终端并重新双击启动运行包。</p>
+      </section>
+
+      <p id="message" role="status" aria-live="polite">未连接时不会查询目录、安装模型或启动推理。</p>
+
+      <div id="workspace" hidden>
+        <section id="pairing" class="pairing-area" aria-label="扩展连接请求"></section>
+
+        <details class="card guide-banner" open>
+          <summary>新手配置指引：4 步上手推荐模型 Yuchen1457/mortal-582500</summary>
+          <p class="hint"><strong>Yuchen1457/mortal-582500</strong> 是当前目录中训练步数最高的社区 Mortal v4 权重（124.7 MiB，仅限四人半庄；社区 v4 不等于官网 Mortal 4.1）。若想免 Python 轻装体验，可选 2.5 MiB 的 Akagi v3 native。</p>
+          <ol class="guide-steps">
+            <li>在下方目录找到标有「推荐」的 <strong>Yuchen1457/mortal-582500</strong>，点击「安装」（首次需联网下载权重与便携 CPU 运行环境）。</li>
+            <li>安装完成后点击「启动分析」，等待「当前分析服务」状态变为 <strong>运行中</strong>。</li>
+            <li>打开浏览器扩展「设置 → 本地麻将模型」，选择 <strong>Yuchen1457/mortal-582500</strong> 并点击「连接所选模型」。</li>
+            <li>回到本页点击顶部弹出的「允许连接当前模型」，再回扩展勾选「开启模型分析」并保存，即可在四麻半庄牌桌使用。</li>
+          </ol>
+        </details>
+
+        <section class="card running" aria-labelledby="runningTitle">
+          <div class="running-copy">
+            <h2 id="runningTitle">当前分析服务</h2>
+            <p id="runningState">未运行</p>
+          </div>
+          <div class="running-actions">
+            <button id="stop" type="button" class="danger" disabled>停止分析服务</button>
+          </div>
+          <details id="analysisConfig" hidden>
+            <summary>高级：查看或手动复制分析服务凭据</summary>
+            <p class="hint">推荐在扩展设置中选择同一模型并点击“连接本地运行包”，再在本页允许连接；连接后分析仍保持默认关闭。</p>
+            <label for="analysisEndpoint">分析接口</label>
+            <div class="copy-row">
+              <input id="analysisEndpoint" class="mono-input" readonly>
+              <button type="button" id="copyEndpoint" class="secondary">复制接口</button>
+            </div>
+            <label for="analysisToken">分析 Bearer Token</label>
+            <div class="copy-row">
+              <div class="secret-row">
+                <input id="analysisToken" class="mono-input" type="password" readonly autocomplete="off">
+                <button type="button" id="toggleAnalysisToken" class="secret-toggle" aria-pressed="false">显示</button>
+              </div>
+              <button type="button" id="copyToken" class="secondary">复制分析 Token</button>
+            </div>
+            <p class="hint">这是分析服务凭据，与上方的管理 Token 不同。停止服务后自动失效且不再显示。</p>
+          </details>
+        </section>
+
+        <section class="catalog-section" aria-labelledby="directoryTitle">
+          <div class="section-heading">
+            <div>
+              <h2 id="directoryTitle">模型目录</h2>
+              <p id="directorySummary" class="hint"></p>
+            </div>
+            <button id="refresh" type="button" class="secondary">刷新状态</button>
+          </div>
+          <div id="models" class="models"></div>
+        </section>
+
+        <details class="card assets">
+          <summary id="assetsTitle">安装目录与运行环境</summary>
+          <dl>
+            <dt>安装目录</dt>
+            <dd id="dataDirectory" class="mono-text">未提供</dd>
+          </dl>
+          <p class="hint">按需安装所选模型；VoidShine 无需 Akagi。删除模型会保留共享运行环境。</p>
+          <div id="runtimes"></div>
+        </details>
+      </div>
+
+      <footer>模型、环境与推理均默认关闭。社区权重不等于官网 Mortal 4.1，也不代表牌力认证。</footer>
+    </main>
+  </div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -41,5 +41,20 @@
   };
   element('memoryClear').onclick = () => act({ type: 'memory:clear' });
   element('memoryRefresh').onclick = () => act({ type: 'memory:status' });
+  const copyRawBtn = element('memoryCopyRaw');
+  if (copyRawBtn) {
+    copyRawBtn.onclick = async () => {
+      const text = element('memoryRawJobs')?.textContent || '';
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        copyRawBtn.textContent = '已复制';
+        status('已复制原始任务记录。');
+        setTimeout(() => { if (copyRawBtn) copyRawBtn.textContent = '复制原始记录'; }, 1500);
+      } catch (_) {
+        status('浏览器未允许自动复制，请手动选择复制。');
+      }
+    };
+  }
   request({ type: 'memory:status' }).then(render).catch(error => status(error.message));
 })();

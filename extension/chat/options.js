@@ -15,8 +15,8 @@
     if (className) node.className = className;
     return node;
   };
-  function action(label, handler, disabled = false) {
-    const button = element('button', label);
+  function action(label, handler, disabled = false, className = '') {
+    const button = element('button', label, className);
     button.type = 'button';
     button.disabled = disabled;
     button.onclick = event => { if (event.isTrusted && !busy && !get('Settings').hidden) return handler(); };
@@ -73,6 +73,11 @@
     get('Target').hidden = !target;
     get('Url').value = '';
     get('Secret').value = '';
+    for (const [toggleName, inputName] of [['ToggleUrl', 'Url'], ['ToggleSecret', 'Secret']]) {
+      const toggleBtn = get(toggleName), input = get(inputName);
+      if (input) input.type = 'password';
+      if (toggleBtn) { toggleBtn.textContent = '显示'; toggleBtn.setAttribute('aria-pressed', 'false'); }
+    }
     if (!target) return;
     const editing = !!target.id;
     get('EditorTitle').textContent = editing ? '编辑目标' : '添加目标';
@@ -197,7 +202,7 @@
         ...authorize,
         action('发送测试', () => mutate('test', { id: destination.id }, '已提交测试，请查看投递状态。'), !state.enabled || !usable(destination)),
         action('编辑', () => setEditor(destination)),
-        action('删除', () => window.confirm(`删除「${destination.name}」？此目标的待发消息将无法投递。`) && mutate('remove-target', { id: destination.id }, '已删除目标。'))
+        action('删除', () => window.confirm(`删除「${destination.name}」？此目标的待发消息将无法投递。`) && mutate('remove-target', { id: destination.id }, '已删除目标。'), false, 'danger-ghost')
       ]);
     }
     if (!deliveries.length) deliveryList.append(element('p', '暂无投递记录。', 'hint'));
@@ -232,6 +237,17 @@
   get('CancelEdit').onclick = event => { if (event.isTrusted) setEditor(null); };
   get('Kind').onchange = updateSecretHint;
   get('Url').oninput = updateSecretHint;
+  for (const [toggleName, inputName] of [['ToggleUrl', 'Url'], ['ToggleSecret', 'Secret']]) {
+    const toggleBtn = get(toggleName), input = get(inputName);
+    if (toggleBtn && input) {
+      toggleBtn.onclick = () => {
+        const revealed = input.type === 'text';
+        input.type = revealed ? 'password' : 'text';
+        toggleBtn.textContent = revealed ? '显示' : '隐藏';
+        toggleBtn.setAttribute('aria-pressed', String(!revealed));
+      };
+    }
+  }
   get('Target').onsubmit = event => {
     event.preventDefault();
     if (!event.isTrusted || !editor) return;

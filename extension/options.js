@@ -106,6 +106,8 @@ function show(provider) {
   $('engineGuide').href = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/blob/main/docs/guides/MJAI.md';
   $('modelManager').href = 'http://127.0.0.1:17343/';
   if ($('runtimeDownload')) $('runtimeDownload').href = runtimeDownloadUrl;
+  if ($('guideModelManager')) $('guideModelManager').href = 'http://127.0.0.1:17343/';
+  if ($('guideRuntimeDownload')) $('guideRuntimeDownload').href = runtimeDownloadUrl;
   $('provider').value = provider; $('enabled').checked = !!c.enabled;
   $('endpoint').value = c.endpoint || ''; $('endpoint').placeholder = engine ? 'http://127.0.0.1:17341/analyze' : 'https://api.openai.com/v1';
   $('endpointHint').textContent = engine ? '仅支持 localhost / 127.0.0.1 的 HTTP /analyze 接口。' : '自动补全 /chat/completions，也可填写完整接口地址。';
@@ -460,6 +462,23 @@ if ($('updateSection') || $('checkUpdate')) {
       }
       $('updateStatus').textContent = text;
     }
+  };
+  if ($('quickSelectBestMortal')) $('quickSelectBestMortal').onclick = () => {
+    if ($('modelSettings')) $('modelSettings').hidden = false;
+    if ($('channelSettings')) $('channelSettings').hidden = true;
+    if (currentProvider !== 'mjai') {
+      captureProfile();
+      drafts[currentProvider] = fields(currentProvider);
+      show('mjai');
+    }
+    const select = $('engineProfile');
+    if (select && engineProfiles?.profiles?.some(p => p.id === 'yuchen-582500')) {
+      select.value = 'yuchen-582500';
+      select.onchange?.();
+    }
+    status('已切换到本地麻将模型并预选 Yuchen1457/mortal-582500；请先在本机管理页安装并启动该模型，再点击「连接所选模型」。');
+    $('engineSetup')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    $('connectRuntime')?.focus?.({ preventScroll: true });
   };
   if ($('updateReleasePage')) $('updateReleasePage').href = DEFAULT_RELEASES_PAGE_URL;
   if (typeof ext?.runtime?.sendMessage === 'function') {
