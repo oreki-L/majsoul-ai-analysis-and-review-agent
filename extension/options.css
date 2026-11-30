@@ -75,7 +75,7 @@ body {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: clamp(252px, 16vw, 280px) minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -138,7 +138,7 @@ body {
 }
 
 .brand-sub {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted);
   font-weight: 500;
 }
@@ -152,7 +152,7 @@ body {
 .nav-group-label {
   margin: 0 0 2px;
   padding: 0 10px;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--muted);
   letter-spacing: 0.03em;
@@ -180,7 +180,7 @@ body {
   color: var(--ink);
   padding: 10px 12px;
   min-height: 44px;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.35;
   text-decoration: none;
@@ -207,10 +207,10 @@ body {
 .navigation button::after {
   grid-column: 2;
   grid-row: 2;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 400;
   color: var(--muted);
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
 #navChat::before {
@@ -282,7 +282,7 @@ body {
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   line-height: 1.4;
   white-space: nowrap;
@@ -321,7 +321,7 @@ body {
 .icon-btn {
   min-height: 32px;
   padding: 4px 11px;
-  font-size: 12px;
+  font-size: 12.5px;
   border-radius: 7px;
   background: var(--surface-soft);
   border: 1px solid var(--line);
@@ -329,9 +329,10 @@ body {
 }
 
 main {
-  max-width: 1120px;
+  width: 100%;
+  max-width: 1640px;
   margin: 0 auto;
-  padding: 28px 32px 64px;
+  padding: 28px clamp(24px, 2.8vw, 44px) 64px;
 }
 
 .page-heading {
@@ -384,14 +385,14 @@ p {
   background: var(--amber-bg);
   padding: 10px 14px;
   color: var(--amber);
-  font-size: 13px;
+  font-size: 13.5px;
   margin: 0 0 22px;
 }
 
 .notice-mark {
   flex: none;
   font-weight: 700;
-  font-size: 12px;
+  font-size: 12.5px;
   padding: 1px 7px;
   border-radius: 4px;
   background: rgba(176, 116, 31, 0.14);
@@ -399,8 +400,8 @@ p {
 
 .workspace-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.95fr);
-  gap: 22px;
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.95fr);
+  gap: 24px;
   align-items: start;
 }
 
@@ -443,7 +444,7 @@ p {
 
 .section-lead {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -465,7 +466,7 @@ p {
 }
 
 .switch-sub {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 400;
   color: var(--muted);
 }
@@ -497,7 +498,7 @@ p {
 label:not(.switch-line) {
   display: block;
   font-weight: 600;
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--ink);
   margin: 14px 0 6px;
 }
@@ -527,7 +528,7 @@ textarea:focus {
 
 .mono-input {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 textarea {
@@ -621,8 +622,8 @@ input[readonly] {
 }
 
 .hint {
-  font-size: 12.5px;
-  line-height: 1.55;
+  font-size: 13px;
+  line-height: 1.6;
   color: var(--muted);
   margin: 6px 0 0;
 }
@@ -758,7 +759,7 @@ a {
 }
 
 .shortcut-hint {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted);
   margin-left: 4px;
 }
@@ -839,7 +840,7 @@ summary {
 }
 
 .nested-details > summary {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -900,7 +901,7 @@ summary {
 
 code {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 12.5px;
   background: var(--surface-soft);
   padding: 1px 5px;
   border-radius: 4px;
@@ -910,7 +911,7 @@ pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .feedback-line {
@@ -970,20 +971,20 @@ pre {
 }
 
 .guide-recommend .hint {
-  margin-top: 5px;
-  font-size: 12px;
+  margin-top: 6px;
+  font-size: 13px;
   color: var(--muted);
 }
 
 .guide-tag {
   display: inline-flex;
   align-items: center;
-  padding: 1px 7px;
+  padding: 2px 8px;
   margin-right: 6px;
   border-radius: 999px;
   background: var(--accent-btn);
   color: var(--accent-btn-fg);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   vertical-align: middle;
 }
@@ -994,15 +995,15 @@ pre {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+  gap: 11px;
 }
 
 .guide-steps li {
   counter-increment: guide-step;
   position: relative;
-  padding-left: 28px;
-  font-size: 12.5px;
-  line-height: 1.5;
+  padding-left: 30px;
+  font-size: 13.5px;
+  line-height: 1.55;
 }
 
 .guide-steps li::before {
@@ -1010,13 +1011,13 @@ pre {
   position: absolute;
   left: 0;
   top: 2px;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: var(--accent-soft);
   border: 1px solid var(--accent-pill-border);
   color: var(--accent);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   display: grid;
   place-items: center;
@@ -1025,8 +1026,8 @@ pre {
 .guide-steps li > strong {
   display: block;
   color: var(--ink);
-  font-size: 12.5px;
-  margin-bottom: 1px;
+  font-size: 13.5px;
+  margin-bottom: 2px;
 }
 
 .guide-steps li > span {
@@ -1053,7 +1054,7 @@ pre {
   padding: 8px 10px;
   background: var(--surface-soft);
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .update-actions {
@@ -1087,7 +1088,7 @@ pre {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 6px;
-  font: 12px/1.6 var(--font-sans);
+  font: 13px/1.65 var(--font-sans);
   color: var(--ink);
 }
 
@@ -1183,7 +1184,7 @@ pre {
 
 .star-prompt-copy p {
   margin: 5px 0 0;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.55;
   color: var(--muted);
 }
