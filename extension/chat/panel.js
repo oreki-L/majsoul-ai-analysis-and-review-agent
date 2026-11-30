@@ -3,13 +3,14 @@
   const busy = new Set();
   const actions = new WeakMap();
   const ext = () => root.MJBrowserApi?.get?.(root) || (root.browser?.runtime ? root.browser : root.chrome);
-  function action(anchor, label, message, report, failure) {
+  function action(anchor, label, message, report, failure, title = '') {
     if (!anchor) return;
     let button = actions.get(anchor);
     if (!button) {
       button = anchor.ownerDocument.createElement('button');
       button.type = 'button';
       button.textContent = label;
+      if (title) button.title = title;
       actions.set(anchor, button);
       anchor.after(button);
     }
@@ -33,7 +34,8 @@
         ? '没有可核实的赛后摘要。仅支持已结算对局或已导入的离线复盘。' : '无法打开分享预览，请重试。');
     },
     settingsActions(anchor, report) {
-      action(anchor, '绑定结算推送…', { type: 'chat:offer-match-source' }, report, () => '无法绑定当前标签页，请重试。');
+      action(anchor, '终局战绩推送到群聊…', { type: 'chat:offer-match-source' }, report, () => '无法开启当前标签页的终局战绩推送，请重试。',
+        '绑定当前雀魂标签页，整场对局结束后自动将战绩摘要发送到已配置的飞书群或 Webhook。');
     },
   });
 })(globalThis);

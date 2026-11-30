@@ -46,7 +46,7 @@ function panel(options = {}) {
   const render = () => context.MJAnalysisPanel.mount(container, { snapshot: selection => C.snapshot(state, selection), analysisContext: options.analysisContext, engineRequest: options.engineRequest, importOfficialReport: options.importOfficialReport, seatLabels: state.players.map((_, seat) => S.seatWind(state, seat) + '家 · 座位 ' + seat), phase: state.phase, matchEnded: state.result?.gameEnded === true, round: state.round, honba: state.honba, selfSeat: state.selfSeat, hintsReady: options.hintsReady !== false, hintsCalibrated: !!options.hintsCalibrated, selfHand: state.selfHand, drawnTile: state.drawnTiles[state.selfSeat], riichiLabels: options.riichiLabels || [], recordCount: options.recordCount || 0,
     onMode: mode => { position.mode = mode; position.cursor = mode === 'replay' ? 1 : null; render(); },
     onCursor: cursor => { position.cursor = cursor; render(); }, onSelfSeat: seat => { state.selfSeat = seat; render(); }, onRoundStart: () => roundStartCalls++,
-    onCollector: () => collectorCalls++, onHistory: () => historyCalls++, onCalibrateHints: () => calibrateCalls++ }, position, render, { onHints: value => hints.push(value), reviewActions: context.majsoulAddon?.reviewActions });
+    onCollector: () => collectorCalls++, onHistory: () => historyCalls++, onCalibrateHints: () => calibrateCalls++ }, position, render, { onHints: value => hints.push(value), reviewActions: context.majsoulAddon?.reviewActions, settingsActions: options.settingsActions });
   render();
   return { timers, fireTimer: () => { const [id, timer] = timers.entries().next().value; timers.delete(id); return timer.fn(); }, render, state, messages, hints, position, details, section, shareButton: () => shareButton, calls: () => [collectorCalls, historyCalls, calibrateCalls], roundStartCalls: () => roundStartCalls, destroy: () => context.MJAnalysisPanel.destroy(), element: id => elements.get('#' + id), html: () => container.innerHTML.replace('<div data-analysis-content></div>', '<div data-analysis-content>' + content.innerHTML + '</div>'), stage: message => configChanged?.({ type: 'model:stage', ...message }, { id: 'fixture' }), configChanged: (sender = { id: 'fixture' }) => configChanged?.({ type: 'model:config-changed' }, sender), resolve: value => resolveAnalysis(value) };
 }
@@ -894,4 +894,50 @@ test('idle lobby state before a match starts hides the red uncertainty warning w
   p.render();
   assert.match(p.html(), /当前局面待确认/);
   p.destroy();
+});
+
+test('settings action errors render inline beside the settings buttons instead of leaking into analysis-main', async () => {
+  let reportError = null;
+  const p = panel({ settingsActions: (_anchor, report) => { reportError = report; } });
+  await flush();
+  assert.equal(typeof reportError, 'function');
+  reportError('请先在扩展设置的“聊天分享”中开启发送。');
+  const html = p.html();
+  const mainBlock = html.slice(html.indexOf('class="analysis-main"'), html.indexOf('data-section="reasons"'));
+  const controlsBlock = html.slice(html.indexOf('data-section="controls"'));
+  assert.doesNotMatch(mainBlock, /聊天分享/);
+  assert.match(controlsBlock, /class="warn analysis-settings-error"[^>]*>请先在扩展设置的“聊天分享”中开启发送。/);
+  p.destroy();
+});
+
+test('first-run onboarding popup guides unconfigured users to settings, supports locate and skip, and stays hidden once configured', async () => {
+  const p1 = panel({ status: () => ({ enabled: false }) });
+  await flush();
+  assert.match(p1.html(), /analysis-onboarding-overlay/);
+  assert.match(p1.html(), /前往模型设置/);
+  assert.match(p1.html(), /跳过教程/);
+  p1.element('analysis-onboarding-skip').onclick();
+  assert.doesNotMatch(p1.html(), /analysis-onboarding-overlay/);
+  p1.destroy();
+
+  const p2 = panel({ status: () => ({ enabled: false }) });
+  await flush();
+  assert.match(p2.html(), /analysis-onboarding-overlay/);
+  p2.element('analysis-onboarding-settings').onclick({ isTrusted: true });
+  assert.doesNotMatch(p2.html(), /analysis-onboarding-overlay/);
+  assert.ok(p2.messages.some(m => m.type === 'model:settings'));
+  p2.destroy();
+
+  const p3 = panel({ status: () => ({ enabled: false }) });
+  await flush();
+  p3.element('analysis-onboarding-locate').onclick();
+  assert.doesNotMatch(p3.html(), /analysis-onboarding-overlay/);
+  assert.equal(p3.details[0].open, true);
+  assert.match(p3.html(), /id="model-settings" class="is-highlighted"/);
+  p3.destroy();
+
+  const p4 = panel({ status: () => ({ enabled: true }) });
+  await flush();
+  assert.doesNotMatch(p4.html(), /analysis-onboarding-overlay/);
+  p4.destroy();
 });

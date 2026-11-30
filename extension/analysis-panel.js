@@ -7,7 +7,17 @@
   let previousDiscards = 0;
   let discussionRecords = [], currentDiscussionId = null, discussionLoaded = false, discussionBusy = null, discussionError = '';
   let historyOpen = false, historyFilter = '', historyAsked = false, selectedDecisionId = null;
-  let reviewOpen = false, reviewKey = '', reviewError = '';
+  const ONBOARDING_KEY = 'mj-agent-onboarding-seen-v1';
+  let reviewOpen = false, reviewKey = '', reviewError = '', settingsError = '';
+  let onboardingSeen = false, settingsHighlight = false, highlightTimer = null;
+  function readOnboardingSeen() {
+    try { return globalThis.localStorage?.getItem(ONBOARDING_KEY) === '1'; } catch (_) { return false; }
+  }
+  function markOnboardingSeen() {
+    onboardingSeen = true;
+    try { globalThis.localStorage?.setItem(ONBOARDING_KEY, '1'); } catch (_) {}
+  }
+  onboardingSeen = readOnboardingSeen();
   let reviewLimits = {}, reviewPlan = null;
   let reviewWasEnded = false;
   const discussionDrafts = new Map();
@@ -156,7 +166,7 @@
   function toolsHistoryHtml() {
     const matches = discussionRecords.filter(r => (!historyAsked || r.chat.length) && discussionLabel(r, true).toLowerCase().includes(historyFilter.toLowerCase())).slice().reverse();
     return `<section class="tools-card" aria-label="整盘整理与历史">${reviewHtml()}
-      <div class="tools-history-block"><button id="discussion-history">${historyOpen ? '收起决策历史' : '查询决策历史'}</button>
+      <div class="tools-history-block"><div class="tools-history-actions"><button id="discussion-history">${historyOpen ? '收起决策历史' : '查询决策历史'}</button><button type="button" id="analysis-history" title="在牌局获取器中展开按小局保存的结算快照">整场结算记录</button></div>
       ${historyOpen ? `<label>筛选对局 / 小局 / 巡目 / 事件<input id="discussion-filter" value="${escape(historyFilter)}" placeholder="例如：东1局 或 巡目 7"></label><label class="analysis-official-check"><input id="discussion-asked" type="checkbox" ${historyAsked ? 'checked' : ''}><span>仅有追问</span></label><p class="muted">共 ${matches.length} 条。折叠和移出面板均保留历史；空间不足时优先淘汰未提问的旧分析。</p>${matches.map((r,i) => `<p>${escape(discussionLabel(r, true))} · ${r.chat.length} 次追问 <button id="discussion-open-${i}">重新打开讨论</button></p>`).join('')}` : ''}</div></section>`;
   }
   function switchPanelPage(node, targetPage) {
@@ -512,7 +522,9 @@
       if (enabled !== !!status?.enabled || provider !== nextProvider) { result = null; preparationKey = ''; preparation = null; }
       if (!preferencesLoaded) { preferences = { ...defaults(), ...status?.preferences }; preferencesLoaded = true; task = selectedTask(); }
       provider = nextProvider;
-      enabled = !!status?.enabled; }
+      enabled = !!status?.enabled;
+      if (enabled) markOnboardingSeen();
+      settingsError = ''; }
     catch (_) { if (generation !== lifecycle || id !== statusRequestId) return; enabled = false; preferencesLoaded = true; }
     repaint?.();
   }
@@ -528,7 +540,7 @@
       repaint?.(); return;
     }
     if (message?.type !== 'model:config-changed' || sender?.id !== ext.runtime.id || sender.tab) return;
-    lifecycle++; cancelWork(); result = null; failure = ''; lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
+    lifecycle++; cancelWork(); result = null; failure = ''; settingsError = ''; lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
     officialReport = null; officialError = '';
     hooks.onHints?.(null); globalResult = null; discussionRecords = []; currentDiscussionId = null; selectedDecisionId = null; discussionLoaded = false;
     // Block requests using the previous configuration while status is refreshed.
@@ -553,7 +565,9 @@
       window.removeEventListener('focus', refresh);
       if (busy) send({ type: 'model:cancel' }).catch(() => {});
     }
-    connected = false; enabled = false; busy = false; result = null; failure = ''; preview = false; provider = 'chat'; interruptedRound = null;
+    connected = false; enabled = false; busy = false; result = null; failure = ''; settingsError = ''; preview = false; provider = 'chat'; interruptedRound = null;
+    onboardingSeen = readOnboardingSeen(); settingsHighlight = false;
+    if (highlightTimer !== null) { clearTimeout(highlightTimer); highlightTimer = null; }
     globalResult = null; globalFailure = ''; pendingAutomatic = false; questionDraft = '';
     discussionRecords = []; currentDiscussionId = null; discussionLoaded = false; discussionBusy = null; discussionError = ''; discussionDrafts.clear(); historyOpen = false; selectedDecisionId = null;
     reviewOpen = false; reviewKey = ''; reviewError = '';
@@ -652,7 +666,7 @@
       <p class="muted">按所选事件分析，游标需手动与游戏画面对齐。</p>` : '<p class="muted">请在雀魂中打开牌谱，载入后可选择视角和分析位置。</p>'}
       </div>` : '';
 
-    const settings = `<div class="analysis-settings-actions"><button id="model-settings" ${!available ? 'disabled' : ''}>模型设置</button><button id="model-refresh" ${!available ? 'disabled' : ''}>刷新状态</button></div>
+    const settings = `<div class="analysis-settings-actions"><button id="model-settings" class="${settingsHighlight ? 'is-highlighted' : ''}" ${!available ? 'disabled' : ''}>模型设置</button><button id="model-refresh" ${!available ? 'disabled' : ''}>刷新状态</button></div>${settingsError ? `<p class="warn analysis-settings-error" role="status">${escape(settingsError)}</p>` : ''}
       <div class="analysis-feature-group" role="group" aria-label="分析维度">
       ${[['danger', '危险牌提示'], ['efficiency', '手牌建议'], ['strategy', '攻守建议']].map(([key, label]) => `<label><input id="feature-${key}" type="checkbox" ${preferences[key] ? 'checked' : ''}> ${label}</label>`).join('')}
       <button id="model-preset">综合辅助</button></div>
@@ -680,8 +694,24 @@
         ${disclosure('global-details', '分析依据', `${resultHtml(globalResult)}${globalResult.position.hand.length ? `<div class="analysis-global-hand" aria-label="分析时手牌">${globalResult.position.hand.map(face).join('')}</div>` : ''}${localHtml(globalResult.localAnalysis, globalResult.positionPhase)}`)}</div>` : ''}
       ${failureHtml(globalFailure, 'global')}
       </section>`;
+    const showOnboarding = available && preferencesLoaded && !enabled && !onboardingSeen;
+    const onboardingHtml = showOnboarding ? `<div class="analysis-onboarding-overlay" role="dialog" aria-labelledby="analysis-onboarding-title" aria-describedby="analysis-onboarding-desc">
+      <div class="analysis-onboarding-card">
+        <div class="analysis-onboarding-head"><div><span class="analysis-onboarding-badge">首次上手</span><strong id="analysis-onboarding-title">配置模型，开启 AI / Mortal 分析</strong></div><button type="button" id="analysis-onboarding-close" class="analysis-onboarding-close" aria-label="关闭引导" title="关闭">×</button></div>
+        <ol id="analysis-onboarding-desc" class="analysis-onboarding-steps">
+          <li><strong>打开模型设置</strong><span>点击下方「前往模型设置」，或随时展开底部 <code>分析设置 → 模型设置</code>，接入自己的 LLM 或推荐本地 Mortal v4。</span></li>
+          <li><strong>回到牌桌开启开关</strong><span>保存后勾选面板中的 <code>调用模型</code>（需要每巡自动提示再勾 <code>自动分析</code>）；不配模型也可免费使用本地牌效。</span></li>
+        </ol>
+        <div class="analysis-onboarding-actions">
+          <button type="button" id="analysis-onboarding-settings" class="analysis-onboarding-primary">前往模型设置</button>
+          <button type="button" id="analysis-onboarding-locate">标出设置入口</button>
+          <button type="button" id="analysis-onboarding-skip" class="analysis-onboarding-skip">跳过教程</button>
+        </div>
+      </div>
+    </div>` : '';
     const showLiveWarning = context?.mode === 'live' && !liveAnalysisReady() && (Boolean(current.round) || ['uncertain', 'recovering'].includes(context?.health?.state));
-    const markup = `<section class="analysis" aria-label="模型分析">
+    const markup = `<section class="analysis${showOnboarding ? ' has-onboarding' : ''}" aria-label="模型分析">
+      ${onboardingHtml}
       <div class="analysis-main-only">
       ${modeControls}
       ${showLiveWarning ? `<p class="warn analysis-banner" role="status">${context?.health?.state === 'recovering' ? '正在同步局面，分析已暂停。' : '当前局面待确认，自动分析已暂停；已有建议仅供回看。'}</p>` : ''}
@@ -706,7 +736,7 @@
       <label><input id="model-use" type="checkbox" ${preferences.useModel ? 'checked' : ''}> 调用模型</label>
       </div>
       ${disclosure('controls', '分析设置', settings)}
-      <footer class="analysis-footer"><button id="analysis-collector">牌局获取器</button><button id="analysis-history">整场记录</button><button type="button" id="analysis-open-tools" class="analysis-tools-jump">工具与历史 →</button></footer>
+      <footer class="analysis-footer"><button id="analysis-collector">牌局获取器</button><button type="button" id="analysis-open-tools" class="analysis-tools-jump">工具与历史 →</button></footer>
       </div>
       <div class="analysis-tools-only">
       <div class="analysis-tools-header"><div><strong>工具与历史</strong><p class="muted">官方 Mortal 复盘、NAGA 牌谱导出与历史记录</p></div><button type="button" id="tools-back-analysis">← 返回分析</button></div>
@@ -754,8 +784,31 @@
     $('analysis-history').onclick = () => current?.onHistory?.();
     if ($('analysis-open-tools')) $('analysis-open-tools').onclick = () => switchPanelPage($('analysis-open-tools'), 'tools');
     if ($('tools-back-analysis')) $('tools-back-analysis').onclick = () => switchPanelPage($('tools-back-analysis'), 'analysis');
-    $('model-settings').onclick = event => { if (event.isTrusted) send({ type: 'model:settings' }).catch(() => { failure = '扩展连接失效，请刷新游戏。'; render(); }); };
-    if (available) hooks.settingsActions?.($('model-refresh'), error => { failure = error; render(); });
+    if ($('analysis-onboarding-settings')) $('analysis-onboarding-settings').onclick = event => {
+      if (!event?.isTrusted && event !== undefined && 'isTrusted' in event) return;
+      markOnboardingSeen();
+      settingsError = '';
+      send({ type: 'model:settings' }).catch(() => { settingsError = '扩展连接失效，请刷新游戏。'; render(); });
+      render();
+    };
+    if ($('analysis-onboarding-locate')) $('analysis-onboarding-locate').onclick = () => {
+      markOnboardingSeen();
+      detailsState.controls = true;
+      for (const detail of container.querySelectorAll?.('details[data-section]') || []) {
+        if (detail.dataset?.section === 'controls') detail.open = true;
+      }
+      settingsHighlight = true;
+      render();
+      const target = container.querySelector('#model-settings');
+      target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      target?.focus?.({ preventScroll: true });
+      if (highlightTimer !== null) clearTimeout(highlightTimer);
+      highlightTimer = setTimeout(() => { highlightTimer = null; if (settingsHighlight) { settingsHighlight = false; repaint?.(); } }, 2800);
+    };
+    if ($('analysis-onboarding-skip')) $('analysis-onboarding-skip').onclick = () => { markOnboardingSeen(); render(); };
+    if ($('analysis-onboarding-close')) $('analysis-onboarding-close').onclick = () => { markOnboardingSeen(); render(); };
+    $('model-settings').onclick = event => { if (event.isTrusted) { settingsError = ''; send({ type: 'model:settings' }).catch(() => { settingsError = '扩展连接失效，请刷新游戏。'; render(); }); } };
+    if (available) hooks.settingsActions?.($('model-refresh'), error => { settingsError = error; render(); });
     $('model-refresh').onclick = refresh;
     for (const key of ['danger', 'efficiency', 'strategy']) $('feature-' + key).onchange = e => { if (e.isTrusted) changePreferences({ [key]: e.target.checked }); };
     $('model-auto').onchange = e => { if (e.isTrusted) changePreferences({ automatic: e.target.checked }); };
