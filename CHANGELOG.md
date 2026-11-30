@@ -1,5 +1,11 @@
 # 更新记录
 
+## 0.17.1 — 设置页界面与交互优化（2026-11-30）
+
+- 重构设置页（`options.html` / `options.css` / `chat/options.css`）为桌面双栏工作台布局与统一雀卓松石青配色，支持一键切换浅色／深色模式并自动适配窄屏移动端。
+- 优化设置页交互：新增 API Key 显隐切换、顶部实时生效状态徽标与未保存修改提醒、带状态反馈条的粘性底部保存栏、`Ctrl+S` 快捷保存、本地麻将模型两步引导卡片以及危险操作视觉区分。
+- 保留全部既有存储格式、权限时序、聊天版构建槽位与独立 Collector 零侵入边界；本地模型运行包继续沿用 `v0.16.10`。
+
 ## 0.17.0 — 多浏览器兼容与扩展内更新检查（2026-11-30）
 
 - 新增轻量跨浏览器适配层 `browser-api.js` 与双目标构建打包（`npm run build` 与公开打包同步产出 Chromium 通用包和 Firefox 128+ 专用包，后者自动展开 `background.scripts` Event Page 并注入各 profile 独立 `browser_specific_settings.gecko`）。

@@ -6,7 +6,37 @@ const DEFAULT_RELEASES_PAGE_URL = 'https://github.com/oreki-L/majsoul-ai-analysi
 const UPDATE_PERMISSION_ORIGIN = 'https://api.github.com/*';
 let runtimeDownloadUrl = DEFAULT_RUNTIME_DOWNLOAD_URL;
 const $ = id => document.getElementById(id);
-const status = text => { $('status').textContent = text; };
+function inferTone(text) {
+  if (!text) return '';
+  if (/失败|无效|未授予|未找到|不能|须为|请先|请填写|错误|拒绝|超时/.test(text)) return 'error';
+  if (/尚未保存|草稿|取消|保持关闭|仍关闭/.test(text)) return 'warn';
+  if (/已保存|已关闭|已清除|已导出|已连接|通过|已加载|已识别/.test(text)) return 'ok';
+  return '';
+}
+function applyFeedback(el, text) {
+  if (!el) return;
+  el.textContent = text;
+  if (el.dataset) {
+    const tone = inferTone(text);
+    if (tone) el.dataset.tone = tone; else delete el.dataset.tone;
+  }
+}
+const status = text => { applyFeedback($('status'), text); };
+let hasUnsavedChanges = false;
+function resetKeyMask() {
+  if ($('key')) $('key').type = 'password';
+  if ($('toggleKey')) { $('toggleKey').textContent = '显示'; $('toggleKey').setAttribute?.('aria-pressed', 'false'); }
+}
+function syncHeaderState(dirty = null) {
+  if (typeof dirty === 'boolean') hasUnsavedChanges = dirty;
+  const badge = $('stateBadge');
+  if (badge) {
+    const active = $('enabled')?.checked === true;
+    badge.textContent = active ? '分析已开启' : '分析已关闭';
+    if (badge.dataset) badge.dataset.active = active ? 'true' : 'false';
+  }
+  if ($('dirtyBadge')) $('dirtyBadge').hidden = !hasUnsavedChanges;
+}
 const providerOf = c => c?.provider === 'mjai' ? 'mjai' : 'chat';
 let currentProvider = 'chat', drafts = {}, profiles, engineProfiles;
 let diagnosticGeneration = 0, diagnosticRequestId = null;
@@ -88,15 +118,17 @@ function show(provider) {
   for (const [key, id] of Object.entries(priceFields)) $(id).value = typeof c.pricing?.[key] === 'number' ? String(c.pricing[key]) : '';
   updateThinking();
   $('key').value = c.apiKey || ''; $('key').required = false;
+  resetKeyMask();
   $('key').placeholder = engine ? '填写本地服务的 Token' : '填写密钥；无密钥的本地服务可留空';
   $('keyLabel').textContent = engine ? '分析 Bearer Token（不是管理 Token）' : 'API Key';
   $('providerHint').textContent = engine ? '扩展与运行包不捆绑权重，按需安装模型并手动启动；自备 mjai 服务也可手动填写。仅支持可验证的四麻局面与动作。关闭分析停止请求。' : '';
   syncModelDirectory();
+  syncHeaderState();
 }
 async function load(generation = configStore.generation) {
   const state = await configStore.load();
   if (generation !== configStore.generation) return;
-  ({ profiles, drafts, engineProfiles } = state); renderProfiles(); show(state.provider);
+  ({ profiles, drafts, engineProfiles } = state); renderProfiles(); show(state.provider); syncHeaderState(false);
 }
 load().catch(() => status('读取设置失败，请重新打开设置页。'));
 $('provider').onchange = () => {
@@ -119,7 +151,7 @@ $('engineProfile').onchange = () => {
   engineProfiles.activeId = next;
   const chosen = engineProfiles.profiles.find(p => p.id === next);
   drafts.mjai = { ...chosen.config, enabled: false, engineProfile: next };
-  show('mjai'); status('已切换草稿，分析关闭；请保存后明确开启。');
+  show('mjai'); syncHeaderState(true); status('已切换草稿，分析关闭；请保存后明确开启。');
 };
 for (const id of ['endpoint', 'model', 'key', 'maxTokens', 'thinking']) $(id).oninput = () => { cancelDiagnostic(); configStore.invalidate(); syncModelDirectory(); updateThinking(); };
 $('thinking').onchange = () => {
@@ -162,6 +194,7 @@ $('config').onsubmit = async event => {
     if (generation === configStore.generation) {
       if (currentProvider === c.provider) $('endpoint').value = c.endpoint;
       if (c.provider === 'chat') renderProfiles();
+      syncHeaderState(false);
       status(c.enabled ? '已保存。在牌局面板开启“调用模型”即可使用。' : '已保存，模型分析仍关闭；需要时开启并保存。');
     }
   } catch (error) { if (generation === configStore.generation) status(error.message); }
@@ -180,7 +213,7 @@ $('disable').onclick = async () => {
   try {
     engineProfiles.profiles.forEach(p => { p.config.enabled = false; });
     const pending = configStore.disable({ drafts, profiles, engineProfiles }); generation = configStore.generation; await pending;
-    if (generation === configStore.generation) status('模型分析已关闭，正在进行的请求将取消。');
+    if (generation === configStore.generation) { syncHeaderState(false); status('模型分析已关闭，正在进行的请求将取消。'); }
   } catch (_) { if (generation === configStore.generation) status('关闭失败，请重试。'); }
 };
 $('clear').onclick = async () => {
@@ -190,7 +223,7 @@ $('clear').onclick = async () => {
   drafts = {}; engineProfiles = MJModelConfigStore.engineProfiles({}); show('chat');
   try {
     const pending = configStore.clear(); generation = configStore.generation; await pending;
-    if (generation === configStore.generation) status('已清除所有服务配置、密钥、本地会话和运行用量。');
+    if (generation === configStore.generation) { syncHeaderState(false); status('已清除所有服务配置、密钥、本地会话和运行用量。'); }
   } catch (_) { if (generation === configStore.generation) status('清除失败，请重试。'); }
 };
 $('clearAgentData').onclick = async () => {
@@ -223,7 +256,7 @@ $('exportUsage').onclick = async () => {
 $('profile').onchange = () => {
   const id = $('profile').value;
   try { captureProfile(); profiles = MJModelProfiles.select(profiles, id); cancelDiagnostic(); configStore.invalidate();
-    drafts.chat = { ...defaults('chat'), ...MJModelProfiles.active(profiles).config, enabled: false }; renderProfiles(); show('chat'); status('已选择配置；保存后应用，分析保持关闭。');
+    drafts.chat = { ...defaults('chat'), ...MJModelProfiles.active(profiles).config, enabled: false }; renderProfiles(); show('chat'); syncHeaderState(true); status('已选择配置；保存后应用，分析保持关闭。');
   } catch (error) { $('profile').value = profiles.activeId; status(error.message); }
 };
 function newProfile(preset) {
@@ -231,7 +264,7 @@ function newProfile(preset) {
     const base = name; while (profiles.profiles.some(item => item.name === name)) name = base + ' ' + suffix++;
     const config = { ...defaults('chat'), ...(preset === 'magpie' ? { endpoint: 'http://127.0.0.1:3425/v1', apiKey: 'magpie-majsoul-agent' } : preset === 'cc-switch' ? { endpoint: 'http://127.0.0.1:15721/v1' } : {}) };
     profiles = MJModelProfiles.upsert(profiles, { name, config }); cancelDiagnostic(); configStore.invalidate();
-    drafts.chat = config; renderProfiles(); show('chat'); status('新配置尚未保存；分析保持关闭。');
+    drafts.chat = config; renderProfiles(); show('chat'); syncHeaderState(true); status('新配置尚未保存；分析保持关闭。');
   } catch (error) { status(error.message); }
 }
 $('newProfile').onclick = () => newProfile(false);
@@ -239,10 +272,10 @@ $('magpiePreset').onclick = () => newProfile('magpie');
 $('ccSwitchPreset').onclick = () => newProfile('cc-switch');
 $('deleteProfile').onclick = () => {
   try { profiles = MJModelProfiles.remove(profiles, profiles.activeId); cancelDiagnostic(); configStore.invalidate();
-    drafts.chat = { ...defaults('chat'), ...MJModelProfiles.active(profiles).config, enabled: false }; renderProfiles(); show('chat'); status('删除尚未保存；保存后应用。');
+    drafts.chat = { ...defaults('chat'), ...MJModelProfiles.active(profiles).config, enabled: false }; renderProfiles(); show('chat'); syncHeaderState(true); status('删除尚未保存；保存后应用。');
   } catch (error) { status(error.message); }
 };
-$('discoveredModels').onchange = () => { if (modelDirectoryIdentity !== directoryIdentity()) { syncModelDirectory(); return; } if ($('discoveredModels').value) { $('model').value = $('discoveredModels').value; cancelDiagnostic(); configStore.invalidate(); updateThinking(); } };
+$('discoveredModels').onchange = () => { if (modelDirectoryIdentity !== directoryIdentity()) { syncModelDirectory(); return; } if ($('discoveredModels').value) { $('model').value = $('discoveredModels').value; cancelDiagnostic(); configStore.invalidate(); updateThinking(); syncHeaderState(true); } };
 async function modelOperation(action) {
   cancelDiagnostic();
   syncModelDirectory();
@@ -274,7 +307,48 @@ $('loadModels').onclick = () => modelOperation('models');
 $('loadCcSwitchModels').onclick = () => modelOperation('cc-switch-models');
 $('cancelDiagnostic').onclick = () => { cancelDiagnostic(); $('diagnosticStatus').textContent = '测试已取消。'; };
 
-$('config').oninput = () => { cancelDiagnostic(); configStore.invalidate(); syncModelDirectory(); };
+$('config').oninput = () => { cancelDiagnostic(); configStore.invalidate(); syncModelDirectory(); syncHeaderState(true); };
+if ($('enabled')) $('enabled').addEventListener?.('change', () => syncHeaderState(true));
+if ($('toggleKey')) $('toggleKey').onclick = () => {
+  const input = $('key');
+  if (!input) return;
+  const visible = input.type === 'text';
+  input.type = visible ? 'password' : 'text';
+  $('toggleKey').textContent = visible ? '显示' : '隐藏';
+  $('toggleKey').setAttribute?.('aria-pressed', visible ? 'false' : 'true');
+};
+if ($('themeToggle') && typeof document !== 'undefined' && document.documentElement) {
+  const THEME_KEY = 'mj-options-theme-v1';
+  const applyTheme = mode => {
+    const dark = mode === 'dark';
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    $('themeToggle').textContent = dark ? '浅色' : '深色';
+    const label = dark ? '切换到浅色模式' : '切换到深色模式';
+    $('themeToggle').setAttribute?.('aria-label', label);
+    $('themeToggle').title = label;
+  };
+  let initialTheme = 'light';
+  try {
+    const savedTheme = root.localStorage?.getItem(THEME_KEY);
+    if (savedTheme === 'dark' || savedTheme === 'light') initialTheme = savedTheme;
+    else if (root.matchMedia?.('(prefers-color-scheme: dark)').matches) initialTheme = 'dark';
+  } catch (_) {}
+  applyTheme(initialTheme);
+  $('themeToggle').onclick = () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    try { root.localStorage?.setItem(THEME_KEY, next); } catch (_) {}
+  };
+}
+if (typeof root.addEventListener === 'function') {
+  root.addEventListener('keydown', event => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || String(event.key || '').toLowerCase() !== 's') return;
+    if ($('modelSettings')?.hidden) return;
+    event.preventDefault();
+    if (typeof $('config')?.requestSubmit === 'function') $('config').requestSubmit();
+    else $('config')?.onsubmit?.({ preventDefault() {} });
+  });
+}
 
 if ($('connectRuntime')) $('connectRuntime').onclick = async () => {
   cancelDiagnostic(); const generation = configStore.invalidate();
@@ -292,7 +366,7 @@ if ($('connectRuntime')) $('connectRuntime').onclick = async () => {
     if (!valid()) return;
     const chosen = engineProfiles.profiles.find(p => p.id === profile); chosen.config = fields('mjai');
     ({ drafts, engineProfiles } = MJLocalRuntimePairing.apply({ drafts, engineProfiles }, result, profile));
-    show('mjai'); status('已连接，配置尚未保存，分析保持关闭。请检查后保存设置。');
+    show('mjai'); syncHeaderState(true); status('已连接，配置尚未保存，分析保持关闭。请检查后保存设置。');
   } catch (error) { if (valid()) status(error.message === 'Failed to fetch' ? '未找到运行包。请下载并解压运行包，双击启动后重试；下载入口见下方。' : error.message); }
   finally { if (pairingController === controller) { pairingController = null; $('connectRuntime').disabled = false; } }
 };
