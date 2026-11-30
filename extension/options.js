@@ -324,11 +324,37 @@ if ($('toggleKey')) $('toggleKey').onclick = () => {
 };
 if ($('themeToggle') && typeof document !== 'undefined' && document.documentElement) {
   const THEME_KEY = 'mj-options-theme-v1';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const buildThemeIcon = dark => {
+    if (typeof document.createElementNS !== 'function') return null;
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    for (const [k, v] of [['viewBox', '0 0 24 24'], ['width', '16'], ['height', '16'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.7'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true'], ['focusable', 'false']]) {
+      svg.setAttribute(k, v);
+    }
+    if (dark) {
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('d', 'M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z');
+      svg.appendChild(path);
+    } else {
+      const circle = document.createElementNS(SVG_NS, 'circle');
+      circle.setAttribute('cx', '12');
+      circle.setAttribute('cy', '12');
+      circle.setAttribute('r', '4');
+      const rays = document.createElementNS(SVG_NS, 'path');
+      rays.setAttribute('d', 'M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42');
+      svg.appendChild(circle);
+      svg.appendChild(rays);
+    }
+    return svg;
+  };
   const applyTheme = mode => {
     const dark = mode === 'dark';
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    $('themeToggle').textContent = dark ? '浅色' : '深色';
-    const label = dark ? '切换到浅色模式' : '切换到深色模式';
+    const current = dark ? 'dark' : 'light';
+    document.documentElement.dataset.theme = current;
+    const icon = buildThemeIcon(dark);
+    if (icon && typeof $('themeToggle').replaceChildren === 'function') $('themeToggle').replaceChildren(icon);
+    else $('themeToggle').textContent = dark ? '浅色' : '深色';
+    const label = dark ? '切换到白天模式' : '切换到黑夜模式';
     $('themeToggle').setAttribute?.('aria-label', label);
     $('themeToggle').title = label;
   };

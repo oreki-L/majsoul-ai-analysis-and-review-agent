@@ -319,13 +319,31 @@ body {
 }
 
 .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
   min-height: 32px;
-  padding: 4px 11px;
-  font-size: 12.5px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
   border-radius: 7px;
-  background: var(--surface-soft);
-  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
   color: var(--ink);
+  border-color: var(--accent);
+}
+
+.icon-btn svg {
+  display: block;
+  pointer-events: none;
 }
 
 main {
@@ -509,11 +527,13 @@ select,
 textarea {
   display: block;
   width: 100%;
-  min-height: 40px;
-  padding: 8px 12px;
+  min-height: 42px;
+  padding: 9px 12px;
   border: 1px solid var(--line-strong);
   border-radius: 7px;
   font: inherit;
+  font-size: 14.5px;
+  line-height: 1.5;
   background: var(--surface);
   color: var(--ink);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -528,8 +548,8 @@ textarea:focus {
 }
 
 .mono-input {
-  font-family: var(--font-mono);
-  font-size: 13.5px;
+  font-family: "Cascadia Code", "SFMono-Regular", Consolas, var(--font-sans);
+  font-size: 14.5px;
 }
 
 textarea {
@@ -539,8 +559,10 @@ textarea {
 
 input::placeholder,
 textarea::placeholder {
+  font-family: var(--font-sans);
+  font-size: 14px;
   color: var(--muted);
-  opacity: 0.78;
+  opacity: 0.86;
 }
 
 input[readonly] {
