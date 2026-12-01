@@ -4,6 +4,11 @@
 
 以下按功能引入／验收版本保留结果；发布包以对应 Release 和提交为准，本地开发补充不自动构成发布验收。当前本地源码版本以 `package.json` 为准，专项样本和未测范围不随导航整理扩大。
 
+## 0.18.2 悬浮分析器交互精简、非侵入引导与设置页宽屏优化（2026-12-01）
+
+- `npm run check`（含 `esbuild` Pi 复现校验、Chat 4 槽位与 Chromium + Firefox 6 目标构建校验）、`npm run eval`（3/3）及 `tests/analysis-panel.test.js`（56/56，含大厅空态、非侵入式引导气泡、未配置拦截勾选与输入法安全 Enter 发送回归用例）全部通过。
+- 实机 Microsoft Edge 覆盖重载验收悬浮分析器与设置页交互正常；干净标签导出快照的全量自动测试与 8 项发布资产及 SHA-256 校验以本版 Release 回执为准。
+
 ## 0.18.1 首次运行非阻塞 GitHub Star 提示（2026-11-30）
 
 - `npm run check`（含 `esbuild` Pi 复现校验、Chat 4 槽位与 Chromium + Firefox 6 目标构建校验）、`npm run eval`（3/3）及新增首次运行 Star 弹窗单测（`tests/star-prompt.test.js` 等设置页定向 51/51）全部通过。

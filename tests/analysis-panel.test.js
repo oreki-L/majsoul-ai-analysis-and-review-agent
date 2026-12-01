@@ -917,12 +917,12 @@ test('settings action errors render inline beside the settings buttons instead o
   p.destroy();
 });
 
-test('first-run non-intrusive coachmark points to controls then model-settings, supports skip, and stays hidden once configured', async () => {
+test('first-run non-intrusive coachmark points directly to model-settings beside switches, supports skip, and stays hidden once configured', async () => {
   const p1 = panel({ status: () => ({ enabled: false }) });
   await flush();
   assert.doesNotMatch(p1.html(), /analysis-onboarding-overlay/);
-  assert.match(p1.html(), /analysis-coachmark is-point-down/);
-  assert.match(p1.html(), /is-onboarding-target/);
+  assert.match(p1.html(), /analysis-coachmark is-point-up-right/);
+  assert.match(p1.html(), /id="model-settings" class="analysis-model-config is-highlighted"/);
   assert.match(p1.html(), /跳过教程/);
   p1.element('analysis-onboarding-skip').onclick();
   assert.doesNotMatch(p1.html(), /analysis-coachmark/);
@@ -937,11 +937,6 @@ test('first-run non-intrusive coachmark points to controls then model-settings, 
 
   const p3 = panel({ status: () => ({ enabled: false }) });
   await flush();
-  assert.match(p3.html(), /is-point-down/);
-  p3.element('analysis-onboarding-locate').onclick();
-  assert.equal(p3.details[0].open, true);
-  assert.match(p3.html(), /analysis-coachmark is-point-up/);
-  assert.match(p3.html(), /id="model-settings" class="is-highlighted"/);
   p3.element('model-settings').onclick({ isTrusted: true });
   assert.doesNotMatch(p3.html(), /analysis-coachmark/);
   assert.ok(p3.messages.some(m => m.type === 'model:settings'));
@@ -976,5 +971,34 @@ test('follow-up box omits optional tag, adds inline send button, and supports IM
   assert.equal(p.messages.filter(m => m.type === 'model:analyze').length, 1);
   p.resolve(modelResult());
   await pending;
+  p.destroy();
+});
+
+test('toggling useModel without an enabled model reverts checkbox, guides user to settings, and allows enabling once configured', async () => {
+  let enabled = false;
+  const p = panel({ status: () => ({ enabled, preferences: { useModel: false } }) });
+  await flush();
+  p.element('analysis-onboarding-skip').onclick();
+
+  const toggleTarget = { checked: true };
+  p.element('model-use').onchange({ isTrusted: true, target: toggleTarget });
+  assert.equal(toggleTarget.checked, false);
+  assert.equal(p.messages.some(m => m.type === 'model:preferences' && m.preferences?.useModel === true), false);
+  assert.match(p.html(), /analysis-model-callout/);
+  assert.match(p.html(), /请先点这里配置模型/);
+  assert.match(p.html(), /id="model-settings" class="analysis-model-config is-highlighted"/);
+
+  p.element('model-settings').onclick({ isTrusted: true });
+  assert.doesNotMatch(p.html(), /analysis-model-callout/);
+  assert.ok(p.messages.some(m => m.type === 'model:settings'));
+
+  enabled = true;
+  p.configChanged();
+  await flush();
+  const activeTarget = { checked: true };
+  p.element('model-use').onchange({ isTrusted: true, target: activeTarget });
+  assert.equal(activeTarget.checked, true);
+  assert.doesNotMatch(p.html(), /analysis-model-callout/);
+  assert.ok(p.messages.some(m => m.type === 'model:preferences' && m.preferences?.useModel === true));
   p.destroy();
 });

@@ -9,7 +9,7 @@
   let historyOpen = false, historyFilter = '', historyAsked = false, selectedDecisionId = null;
   const ONBOARDING_KEY = 'mj-agent-onboarding-seen-v1';
   let reviewOpen = false, reviewKey = '', reviewError = '', settingsError = '';
-  let onboardingSeen = false;
+  let onboardingSeen = false, modelPromptNeeded = false;
   function readOnboardingSeen() {
     try { return globalThis.localStorage?.getItem(ONBOARDING_KEY) === '1'; } catch (_) { return false; }
   }
@@ -158,7 +158,7 @@
         ${explanationHtml(a)}${['mortal-explain','official-mortal-review'].includes(a.workflow) && ['not-requested','failed','interrupted'].includes(a.explanation?.status) ? `<button id="explanation-retry-${index}" ${busy || !enabled ? 'disabled' : ''}>${a.explanation?.status === 'not-requested' ? '解释此决策（仅 LLM）' : '重试解释（仅 LLM）'}</button>` : ''}
         <details><summary>原分析与当时局面</summary><p class="muted">${escape(discussionLabel(record, true))}</p>${resultHtml(a)}<pre>${escape(JSON.stringify(record.snapshot, null, 2))}</pre></details>
         <div class="discussion-chat">${record.chat.map(t => `<div class="discussion-turn"><p class="discussion-q"><strong>你：</strong>${escape(t.question)}</p><div class="discussion-a">${t.status === 'completed' ? resultHtml(t.response) : `<p class="muted">${escape(t.status === 'pending' ? '正在回答…' : t.error)}</p>`}</div></div>`).join('')}</div>
-        <label for="discussion-question-${index}">追问该决策</label><textarea id="discussion-question-${index}" maxlength="4000" rows="2" placeholder="仅讨论该决策当时的局面（Enter 发送，Shift+Enter 换行）">${escape(discussionDrafts.get(record.id) || '')}</textarea>
+        <label for="discussion-question-${index}">追问该决策</label><textarea id="discussion-question-${index}" maxlength="4000" rows="2" placeholder="仅讨论该决策当时的局面">${escape(discussionDrafts.get(record.id) || '')}</textarea>
         <div class="discussion-compose-bar"><button id="discussion-send-${index}" ${discussionBusy || record.analysis.explanation?.status === 'pending' || !enabled || (provider !== 'chat' && workflow !== 'mortal-explain') ? 'disabled' : ''}>${discussionBusy === record.id ? '正在追问…' : '发送追问并保留讨论'}</button><button type="button" id="discussion-copy-${index}">复制建议</button></div>${!enabled || (provider !== 'chat' && workflow !== 'mortal-explain') ? '<p class="muted">追问需在模型设置中开启 LLM 接口。</p>' : ''}`}</article>`;
     };
     return `<section class="decision-discussions${!cards.length && !navigatorRecords().length && !discussionError ? ' is-empty' : ''}" aria-label="决策讨论">${decisionNavigatorHtml(latest)}${cards.map(cardHtml).join('')}${discussionError ? `<p class="warn">${escape(discussionError)}</p>` : ''}</section>`;
@@ -524,7 +524,7 @@
       if (!preferencesLoaded) { preferences = { ...defaults(), ...status?.preferences }; preferencesLoaded = true; task = selectedTask(); }
       provider = nextProvider;
       enabled = !!status?.enabled;
-      if (enabled) markOnboardingSeen();
+      if (enabled) { markOnboardingSeen(); modelPromptNeeded = false; }
       settingsError = ''; }
     catch (_) { if (generation !== lifecycle || id !== statusRequestId) return; enabled = false; preferencesLoaded = true; }
     repaint?.();
@@ -541,7 +541,7 @@
       repaint?.(); return;
     }
     if (message?.type !== 'model:config-changed' || sender?.id !== ext.runtime.id || sender.tab) return;
-    lifecycle++; cancelWork(); result = null; failure = ''; settingsError = ''; lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
+    lifecycle++; cancelWork(); result = null; failure = ''; settingsError = ''; modelPromptNeeded = false; lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
     officialReport = null; officialError = '';
     hooks.onHints?.(null); globalResult = null; discussionRecords = []; currentDiscussionId = null; selectedDecisionId = null; discussionLoaded = false;
     // Block requests using the previous configuration while status is refreshed.
@@ -567,7 +567,7 @@
       if (busy) send({ type: 'model:cancel' }).catch(() => {});
     }
     connected = false; enabled = false; busy = false; result = null; failure = ''; settingsError = ''; preview = false; provider = 'chat'; interruptedRound = null;
-    onboardingSeen = readOnboardingSeen();
+    onboardingSeen = readOnboardingSeen(); modelPromptNeeded = false;
     globalResult = null; globalFailure = ''; pendingAutomatic = false; questionDraft = '';
     discussionRecords = []; currentDiscussionId = null; discussionLoaded = false; discussionBusy = null; discussionError = ''; discussionDrafts.clear(); historyOpen = false; selectedDecisionId = null;
     reviewOpen = false; reviewKey = ''; reviewError = '';
@@ -666,38 +666,32 @@
       <p class="muted">按所选事件分析，游标需手动与游戏画面对齐。</p>` : '<p class="muted">请在雀魂中打开牌谱，载入后可选择视角和分析位置。</p>'}
       </div>` : '';
 
-    const showOnboarding = available && preferencesLoaded && !enabled && !onboardingSeen;
-    const controlsOpen = !!detailsState.controls;
-    const coachStep1Html = showOnboarding && !controlsOpen ? `<div class="analysis-coachmark is-point-down" role="dialog" aria-labelledby="analysis-onboarding-title">
-      <div class="analysis-coachmark-head"><div><span class="analysis-onboarding-badge">新手引导 1/2</span><strong id="analysis-onboarding-title">点击下方「分析设置」配置模型</strong></div><button type="button" id="analysis-onboarding-close" class="analysis-onboarding-close" aria-label="关闭引导" title="关闭">×</button></div>
-      <p class="analysis-coachmark-desc">展开「分析设置」找到「模型设置」，即可接入 LLM 或一键配置推荐本地 Mortal 模型。</p>
-      <div class="analysis-coachmark-actions"><button type="button" id="analysis-onboarding-locate" class="analysis-onboarding-primary">展开这里</button><button type="button" id="analysis-onboarding-settings">直接去设置</button><button type="button" id="analysis-onboarding-skip" class="analysis-onboarding-skip">跳过教程</button></div>
-    </div>` : '';
-    const coachStep2Html = showOnboarding && controlsOpen ? `<div class="analysis-coachmark is-point-up" role="dialog" aria-labelledby="analysis-onboarding-title">
-      <div class="analysis-coachmark-head"><div><span class="analysis-onboarding-badge">新手引导 2/2</span><strong id="analysis-onboarding-title">点击上方「模型设置」开始配置</strong></div><button type="button" id="analysis-onboarding-close" class="analysis-onboarding-close" aria-label="关闭引导" title="关闭">×</button></div>
-      <p class="analysis-coachmark-desc">保存配置后回到牌桌，勾选上方「调用模型」即可开启 AI / Mortal 分析。</p>
-      <div class="analysis-coachmark-actions"><button type="button" id="analysis-onboarding-settings" class="analysis-onboarding-primary">立即打开设置</button><button type="button" id="analysis-onboarding-skip" class="analysis-onboarding-skip">跳过教程</button></div>
+    const showModelPrompt = modelPromptNeeded && (!available || !enabled);
+    const showOnboarding = available && preferencesLoaded && !enabled && !onboardingSeen && !showModelPrompt;
+    const modelPromptHtml = showModelPrompt ? `<div class="analysis-model-callout" role="status"><span>请先点这里配置模型</span><button type="button" id="model-use-dismiss" class="analysis-onboarding-close" aria-label="关闭提示" title="关闭">×</button></div>` : '';
+    const coachHtml = showOnboarding ? `<div class="analysis-coachmark is-point-up-right" role="dialog" aria-labelledby="analysis-onboarding-title">
+      <div class="analysis-coachmark-head"><div><span class="analysis-onboarding-badge">新手引导</span><strong id="analysis-onboarding-title">点击上方「模型配置」开始使用</strong></div><button type="button" id="analysis-onboarding-close" class="analysis-onboarding-close" aria-label="关闭引导" title="关闭">×</button></div>
+      <p class="analysis-coachmark-desc">可接入自己的 LLM，或按页内指引一键配置推荐本地 Mortal；保存后勾选「调用模型」即可生效。</p>
+      <div class="analysis-coachmark-actions"><button type="button" id="analysis-onboarding-settings" class="analysis-onboarding-primary">立即配置</button><button type="button" id="analysis-onboarding-skip" class="analysis-onboarding-skip">跳过教程</button></div>
     </div>` : '';
     const previewOutputHtml = preview
       ? (error ? `<p class="${current.round ? 'warn' : 'muted'}">${escape(error)}</p>` : `<pre>${escape(payload)}</pre>`)
       : (error && current.round ? `<p class="warn">${escape(error)}</p>` : '');
-    const settings = `<div class="analysis-settings-actions"><button id="model-settings" class="${showOnboarding && controlsOpen ? 'is-highlighted' : ''}" ${!available ? 'disabled' : ''}>模型设置</button><button id="model-refresh" ${!available ? 'disabled' : ''}>刷新状态</button></div>${coachStep2Html}${settingsError ? `<p class="warn analysis-settings-error" role="status">${escape(settingsError)}</p>` : ''}
+    const settings = `<div class="analysis-settings-actions"><button id="model-refresh" ${!available ? 'disabled' : ''}>刷新状态</button></div>${settingsError ? `<p class="warn analysis-settings-error" role="status">${escape(settingsError)}</p>` : ''}
       <div class="analysis-feature-head"><span>分析维度</span><button type="button" id="model-preset" ${preferences.danger && preferences.efficiency && preferences.strategy ? 'disabled' : ''}>全开</button></div>
       <div class="analysis-feature-group" role="group" aria-label="分析维度">
       ${[['danger', '危险牌提示'], ['efficiency', '手牌建议'], ['strategy', '攻守建议']].map(([key, label]) => `<label><input id="feature-${key}" type="checkbox" ${preferences[key] ? 'checked' : ''}> ${label}</label>`).join('')}
       </div>
       ${preferences.useModel && provider === 'mjai' ? '<p class="muted">本地 mjai：使用公开牌局、自家手牌和动作记录；仅接受四麻中可验证的局面与动作；不会自动打牌。</p>' : ''}
-      <section class="analysis-rate-card" aria-label="模型自动调用限制">
-      <div class="analysis-rate-head"><strong>模型自动调用限制</strong><span class="muted">防刷费节流</span></div>
-      <p class="muted analysis-rate-intro">仅作用于开启「自动分析 + 调用模型」时的模型请求，不影响本地计算与手动分析。</p>
+      <section class="analysis-rate-card${!preferences.useModel ? ' is-inactive' : ''}" aria-label="限制模型调用">
+      <div class="analysis-rate-head"><strong>限制模型调用</strong>${!preferences.useModel ? '<span class="muted">未开启调用模型</span>' : ''}</div>
       <div class="analysis-settings-grid">
-      <label title="按自家出牌次数计巡，补牌不加巡；复盘仅手动分析。"><span>调用时机</span><select id="model-from-turn"><option value="1">每巡</option><option value="7">第 N 巡起</option></select></label>
-      ${preferences.modelFromTurn > 1 ? `<label><span>开始巡数</span><input id="model-turn-number" type="number" min="2" max="18" value="${preferences.modelFromTurn}"></label>` : ''}
-      <label><span>调用间隔（秒）</span><input id="model-interval" type="number" min="1" max="60" value="${preferences.interval}"></label>
-      <label class="${preferences.modelFromTurn > 1 ? '' : 'is-wide'}" title="仅限制自动调用，手动分析不受限。"><span>每局调用上限</span><span class="limit-row"><input id="model-limit" type="number" min="1" max="100" value="${preferences.limit}"><span class="muted">已用 ${autoCalls} 次</span></span></label>
+      <label title="按自家出牌次数计巡，补牌不加巡；复盘仅手动分析。"><span>调用时机</span><select id="model-from-turn" ${!preferences.useModel ? 'disabled' : ''}><option value="1">每巡</option><option value="7">第 N 巡起</option></select></label>
+      ${preferences.modelFromTurn > 1 ? `<label><span>开始巡数</span><input id="model-turn-number" type="number" min="2" max="18" value="${preferences.modelFromTurn}" ${!preferences.useModel ? 'disabled' : ''}></label>` : ''}
+      <label><span>调用间隔（秒）</span><input id="model-interval" type="number" min="1" max="60" value="${preferences.interval}" ${!preferences.useModel ? 'disabled' : ''}></label>
+      <label class="${preferences.modelFromTurn > 1 ? '' : 'is-wide'}" title="仅限制自动调用，手动分析不受限。"><span>每局调用上限</span><span class="limit-row"><input id="model-limit" type="number" min="1" max="100" value="${preferences.limit}" ${!preferences.useModel ? 'disabled' : ''}><span class="muted">已用 ${autoCalls} 次</span></span></label>
       </div>
       ${preferences.modelFromTurn > 1 ? '<p class="muted analysis-rate-note">未达指定巡数或巡目未知时，仅本地分析。</p>' : ''}
-      ${!preferences.useModel ? '<p class="muted analysis-rate-note">本地计算，不发送数据。</p>' : ''}
       </section>
       <div class="analysis-tools-row"><div class="analysis-calibration"><button title="${current.hintsReady ? '首次使用需校准手牌位置，可随时重校。' : '进入游戏牌桌后可校准手牌提示。'}" id="analysis-calibrate" ${current.hintsReady ? '' : 'disabled'}>${current.hintsCalibrated ? '重新校准手牌提示' : '校准手牌提示'}</button></div><button id="model-preview">${preview ? '收起' : '查看'}分析数据</button></div>${previewOutputHtml}`;
     const globalBusy = busy && !pendingAutomatic && !discussionBusy;
@@ -708,7 +702,7 @@
       globalResult.position.source === 'replay' ? `事件 ${globalResult.position.cursor}` : '', globalResult.time].filter(Boolean).join(' · ') : '';
     const canManualRun = !(busy || !!error || !preferencesLoaded || !liveAnalysisReady());
     const globalHtml = `<section class="analysis-global" aria-label="全局分析">
-      ${provider === 'chat' && preferences.useModel ? `<label for="model-question">追问</label><div class="analysis-question-row"><textarea id="model-question" maxlength="4000" rows="2" placeholder="例如：为什么刚才建议打这张牌？（Enter 发送，Shift+Enter 换行）">${escape(questionDraft)}</textarea><button type="button" id="model-question-send" ${!canManualRun || !questionDraft.trim() ? 'disabled' : ''}>发送</button></div>` : ''}
+      ${provider === 'chat' && preferences.useModel ? `<label for="model-question">追问</label><div class="analysis-question-box"><textarea id="model-question" maxlength="4000" rows="2" placeholder="例如：为什么刚才建议打这张牌？">${escape(questionDraft)}</textarea><button type="button" id="model-question-send" ${!canManualRun || !questionDraft.trim() ? 'disabled' : ''}>发送</button></div>` : ''}
       <div class="analysis-actions"><button id="model-run" ${!canManualRun ? 'disabled' : ''}>${replay ? '分析所选局面' : '分析当前局面'}</button>${globalBusy ? '<button id="model-cancel">取消</button>' : ''}</div>
       ${globalResult && !savedGlobal ? `<p class="analysis-meta muted">${escape(savedPosition)} · ${escape(globalResult.model)}</p><div class="analysis-global-result">
         <div class="analysis-decision"><span>${decisionHeading(globalResult)}</span>${globalResult.result.decision.tile ? face(globalResult.result.decision.tile) : ''}${engineActionHtml(globalResult)}<p>${escape(globalResult.result.decision.reasons?.[0] || '请展开分析依据。')}</p></div>
@@ -740,12 +734,14 @@
       <div class="analysis-switches" role="group" aria-label="快捷开关">
       <label><input id="model-auto" type="checkbox" ${preferences.automatic ? 'checked' : ''}> 自动分析</label>
       <label><input id="model-use" type="checkbox" ${preferences.useModel ? 'checked' : ''}> 调用模型</label>
+      <span class="analysis-model-config-wrap">${modelPromptHtml}<button type="button" id="model-settings" class="analysis-model-config${showOnboarding || showModelPrompt ? ' is-highlighted' : ''}" ${!available ? 'disabled' : ''}>模型配置</button></span>
       </div>
-      <div class="analysis-controls-wrap${showOnboarding && !controlsOpen ? ' is-onboarding-target' : ''}">${coachStep1Html}${disclosure('controls', '分析设置', settings)}</div>
+      ${coachHtml}
+      ${disclosure('controls', '分析设置', settings)}
       <footer class="analysis-footer"><button id="analysis-collector">牌局获取器</button><button type="button" id="analysis-open-tools" class="analysis-tools-jump">工具与历史 →</button></footer>
       </div>
       <div class="analysis-tools-only">
-      <div class="analysis-tools-header"><div><strong>工具与历史</strong><p class="muted">官方 Mortal 复盘、NAGA 牌谱导出与历史记录</p></div><button type="button" id="tools-back-analysis">← 返回分析</button></div>
+      <div class="analysis-tools-header"><div><strong>工具与历史</strong><p class="muted">官方 Mortal 复盘、NAGA 牌谱导出与历史记录</p></div></div>
       ${officialHtml()}${toolsHistoryHtml()}
       </div>
       </section>`;
@@ -775,14 +771,7 @@
       $('analysis-replay-next').onclick = () => { if (cursor < recordCount) current.onCursor?.(cursor + 1); };
     }
     const section = container.querySelector('.analysis'); if (section) section.scrollTop = oldScroll;
-    for (const detail of container.querySelectorAll?.('details[data-section]') || []) {
-      detail.open = !!detailsState[detail.dataset.section];
-      detail.ontoggle = () => {
-        const prev = !!detailsState[detail.dataset.section];
-        detailsState[detail.dataset.section] = detail.open;
-        if (detail.dataset.section === 'controls' && prev !== detail.open && showOnboarding) render();
-      };
-    }
+    for (const detail of container.querySelectorAll?.('details[data-section]') || []) { detail.open = !!detailsState[detail.dataset.section]; detail.ontoggle = () => { detailsState[detail.dataset.section] = detail.open; }; }
     focusTiles.forEach((tile, index) => { $('model-candidate-' + index).onclick = () => { focusTile = tile; focusExpanded = false; render(); }; });
     focusResizeObserver?.disconnect(); focusResizeObserver = null;
     if (focusTile) {
@@ -793,34 +782,36 @@
       if (typeof ResizeObserver === 'function') { focusResizeObserver = new ResizeObserver(updateOverflow); focusResizeObserver.observe(text); }
     }
     $('analysis-calibrate').onclick = () => { if (current?.hintsReady) current.onCalibrateHints?.(); };
-    $('analysis-collector').onclick = () => current?.onCollector?.();
-    $('analysis-history').onclick = () => current?.onHistory?.();
-    if ($('analysis-open-tools')) $('analysis-open-tools').onclick = () => switchPanelPage($('analysis-open-tools'), 'tools');
-    if ($('tools-back-analysis')) $('tools-back-analysis').onclick = () => switchPanelPage($('tools-back-analysis'), 'analysis');
+    $('analysis-collector').onclick = e => { e?.currentTarget?.blur?.(); current?.onCollector?.(); };
+    $('analysis-history').onclick = e => { e?.currentTarget?.blur?.(); current?.onHistory?.(); };
+    if ($('analysis-open-tools')) $('analysis-open-tools').onclick = e => { e?.currentTarget?.blur?.(); switchPanelPage($('analysis-open-tools'), 'tools'); };
     if ($('analysis-onboarding-settings')) $('analysis-onboarding-settings').onclick = event => {
       if (!event?.isTrusted && event !== undefined && 'isTrusted' in event) return;
+      event?.currentTarget?.blur?.();
       markOnboardingSeen();
       settingsError = '';
       send({ type: 'model:settings' }).catch(() => { settingsError = '扩展连接失效，请刷新游戏。'; render(); });
       render();
     };
-    if ($('analysis-onboarding-locate')) $('analysis-onboarding-locate').onclick = () => {
-      detailsState.controls = true;
-      for (const detail of container.querySelectorAll?.('details[data-section]') || []) {
-        if (detail.dataset?.section === 'controls') detail.open = true;
-      }
-      render();
-      const target = container.querySelector('#model-settings');
-      target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-    };
     if ($('analysis-onboarding-skip')) $('analysis-onboarding-skip').onclick = () => { markOnboardingSeen(); render(); };
     if ($('analysis-onboarding-close')) $('analysis-onboarding-close').onclick = () => { markOnboardingSeen(); render(); };
-    $('model-settings').onclick = event => { if (event.isTrusted) { if (showOnboarding) markOnboardingSeen(); settingsError = ''; send({ type: 'model:settings' }).catch(() => { settingsError = '扩展连接失效，请刷新游戏。'; render(); }); if (showOnboarding) render(); } };
+    if ($('model-use-dismiss')) $('model-use-dismiss').onclick = () => { modelPromptNeeded = false; render(); };
+    $('model-settings').onclick = event => { if (event.isTrusted) { event.currentTarget?.blur?.(); $('model-settings')?.blur?.(); const hadHint = showOnboarding || modelPromptNeeded; modelPromptNeeded = false; if (showOnboarding) markOnboardingSeen(); settingsError = ''; send({ type: 'model:settings' }).catch(() => { settingsError = '扩展连接失效，请刷新游戏。'; render(); }); if (hadHint) render(); } };
     if (available) hooks.settingsActions?.($('model-refresh'), error => { settingsError = error; render(); });
     $('model-refresh').onclick = refresh;
     for (const key of ['danger', 'efficiency', 'strategy']) $('feature-' + key).onchange = e => { if (e.isTrusted) changePreferences({ [key]: e.target.checked }); };
     $('model-auto').onchange = e => { if (e.isTrusted) changePreferences({ automatic: e.target.checked }); };
-    $('model-use').onchange = e => { if (e.isTrusted) changePreferences({ useModel: e.target.checked }); };
+    $('model-use').onchange = e => {
+      if (!e.isTrusted) return;
+      if (e.target.checked && (!available || !enabled)) {
+        e.target.checked = false;
+        modelPromptNeeded = true;
+        render();
+        return;
+      }
+      modelPromptNeeded = false;
+      changePreferences({ useModel: e.target.checked });
+    };
     $('model-preset').onclick = e => { if (e.isTrusted) changePreferences({ danger: true, efficiency: true, strategy: true }); };
     $('model-from-turn').value = preferences.modelFromTurn === 1 ? '1' : '7';
     $('model-from-turn').onchange = e => { if (e.isTrusted) changePreferences({ modelFromTurn: Number(e.target.value) === 1 ? 1 : 7 }); };
