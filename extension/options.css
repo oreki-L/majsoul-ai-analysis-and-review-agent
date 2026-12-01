@@ -268,6 +268,15 @@ body {
   content: "飞书与 Webhook 战绩推送";
 }
 
+#navUpdate::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m15.5 11.5-3.5-3.5-3.5 3.5'/%3E%3Cpath d='M12 16V8'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m15.5 11.5-3.5-3.5-3.5 3.5'/%3E%3Cpath d='M12 16V8'/%3E%3C/svg%3E");
+}
+
+#navUpdate::after {
+  content: "检查版本与升级说明";
+}
+
 .navigation button:hover,
 .navigation a:hover {
   background: var(--surface-soft);
@@ -294,9 +303,21 @@ body {
   padding: 14px 4px 0;
   border-top: 1px solid var(--line);
   display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.sidebar-footer-row {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.sidebar-update-btn {
+  width: 100%;
+  justify-content: center;
 }
 
 .app-content {
@@ -374,7 +395,8 @@ body {
   pointer-events: none;
 }
 
-main {
+main,
+.settings-panel {
   width: 100%;
   max-width: 1640px;
   margin: 0 auto;
@@ -1174,6 +1196,52 @@ summary {
   color: var(--muted);
 }
 
+.diag-block {
+  margin-top: 14px;
+}
+
+.diag-block + .diag-block {
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+
+.diag-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.diag-head strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.diag-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.diag-fetch-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.diag-fetch-row select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.diag-fetch-row button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .side-rail {
   display: flex;
   flex-direction: column;
@@ -1416,8 +1484,12 @@ pre {
   background: transparent;
 }
 
+.update-page-grid {
+  max-width: 780px;
+}
+
 #updateSection .section-body {
-  padding: 14px 0 16px;
+  padding: 14px 0 0;
 }
 
 .update-meta {
@@ -1464,7 +1536,7 @@ pre {
 .update-notes {
   margin: 10px 0 0;
   padding: 12px 14px;
-  max-height: 260px;
+  max-height: 420px;
   overflow: auto;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -1709,7 +1781,8 @@ pre {
   .workspace-grid {
     grid-template-columns: 1fr;
   }
-  main {
+  main,
+  .settings-panel {
     padding: 24px 24px 56px;
   }
 }
@@ -1740,8 +1813,20 @@ pre {
     margin-top: 0;
     padding: 0;
     border-top: 0;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
     grid-row: 1;
     grid-column: 2;
+  }
+  .sidebar-footer-row {
+    gap: 8px;
+  }
+  .sidebar-update-btn {
+    width: auto;
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 12.5px;
   }
   .sidebar-nav-wrap {
     grid-row: 2;
@@ -1805,7 +1890,8 @@ pre {
   .main-actions #clear {
     margin-left: 0;
   }
-  main {
+  main,
+  .settings-panel {
     padding: 18px 14px 48px;
   }
   .price-grid {

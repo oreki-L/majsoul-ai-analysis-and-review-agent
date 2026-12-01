@@ -251,9 +251,14 @@ test('options.html preserves chat build slots, loads browser-api.js first, and e
   assert.equal(scripts.includes('update-checker.js'), false);
   assert.equal(scripts.includes('update-worker.js'), false);
 
-  for (const id of ['updateSection', 'updateMeta', 'autoCheckUpdate', 'checkUpdate', 'updateReleasePage', 'updateStatus', 'updateResult', 'updateHeadline', 'updateDownload', 'reloadExtension', 'updateNotes']) {
+  for (const id of ['navUpdate', 'updateSettings', 'updateSection', 'updateMeta', 'autoCheckUpdate', 'checkUpdate', 'updateReleasePage', 'updateStatus', 'updateResult', 'updateHeadline', 'updateDownload', 'reloadExtension', 'updateNotes']) {
     assert.ok(html.includes(`id="${id}"`), `missing element #${id}`);
   }
+  const sidebarHtml = html.slice(html.indexOf('<aside class="sidebar"'), html.indexOf('</aside>') + '</aside>'.length);
+  const modelMainHtml = html.slice(html.indexOf('<main id="modelSettings">'), html.indexOf('</main>') + '</main>'.length);
+  assert.ok(sidebarHtml.includes('id="headerCheckUpdate"'), 'headerCheckUpdate should live in sidebar');
+  assert.equal(modelMainHtml.includes('id="headerCheckUpdate"'), false, 'headerCheckUpdate must not live inside modelSettings');
+  assert.equal(modelMainHtml.includes('id="updateSection"'), false, 'updateSection must not live inside modelSettings');
   assert.equal(html.includes('id="updateChecksum"'), false);
   assert.match(html, /update\.cmd/);
   assert.match(html, /update\.sh/);
@@ -657,15 +662,30 @@ test('headerCheckUpdate opens update section, runs manual update check and updat
     }
   });
   await flush();
-  assert.equal(page.el('updateSection').open, false);
+  assert.equal(page.el('updateSettings').hidden, true);
+  assert.equal(page.el('modelSettings').hidden, false);
   await page.el('headerCheckUpdate').onclick();
-  assert.equal(page.el('updateSection').open, true);
+  assert.equal(page.el('updateSettings').hidden, false);
+  assert.equal(page.el('modelSettings').hidden, true);
+  assert.equal(page.el('navUpdate').attributes['aria-current'], 'page');
+  assert.equal(page.el('navChat').attributes['aria-current'], undefined);
   assert.equal(page.calls.some(c => c[0] === 'permission'), true);
   assert.equal(page.calls.some(c => c[0] === 'message' && c[1].type === 'update:check' && c[1].manual === true), true);
   assert.equal(page.el('headerCheckUpdate').dataset.hasUpdate, 'true');
   assert.equal(page.el('headerCheckUpdateLabel').textContent, '发现新版本 v0.19.0');
 
-  // Opening options via floating panel check-update intent expands updateSection and runs check if already permitted.
+  // Switching back to navChat restores modelSettings and aria-current, and clicking navUpdate returns to updateSettings.
+  page.el('navChat').onclick();
+  assert.equal(page.el('updateSettings').hidden, true);
+  assert.equal(page.el('modelSettings').hidden, false);
+  assert.equal(page.el('navChat').attributes['aria-current'], 'page');
+  assert.equal(page.el('navUpdate').attributes['aria-current'], undefined);
+  page.el('navUpdate').onclick();
+  assert.equal(page.el('updateSettings').hidden, false);
+  assert.equal(page.el('modelSettings').hidden, true);
+  assert.equal(page.el('navUpdate').attributes['aria-current'], 'page');
+
+  // Opening options via floating panel check-update intent opens updateSettings tab and runs check if already permitted.
   const fromPanel = createOptionsFixture({
     initialStorage: { pendingOptionsAction: { type: 'check-update', at: Date.now() } },
     handlers: {
@@ -701,7 +721,9 @@ test('headerCheckUpdate opens update section, runs manual update check and updat
   });
   await flush();
   await flush();
-  assert.equal(fromPanel.el('updateSection').open, true);
+  assert.equal(fromPanel.el('updateSettings').hidden, false);
+  assert.equal(fromPanel.el('modelSettings').hidden, true);
+  assert.equal(fromPanel.el('navUpdate').attributes['aria-current'], 'page');
   assert.equal(fromPanel.calls.some(c => c[0] === 'message' && c[1].type === 'update:check' && c[1].manual === true), true);
   assert.equal(fromPanel.el('headerCheckUpdateLabel').textContent, '发现新版本 v0.19.0');
 });

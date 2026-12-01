@@ -2,10 +2,10 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>模型管理 · 雀魂助手</title>
 <link rel="stylesheet" href="options.css"></head><body>
 <div class="app-shell">
-<aside class="sidebar" aria-label="设置导航"><div class="sidebar-brand"><div class="brand"><span class="brand-mark" aria-hidden="true">雀</span><span class="brand-text"><strong>雀魂助手</strong><span class="brand-sub">设置台</span></span></div></div><div class="sidebar-nav-wrap"><p class="nav-group-label" aria-hidden="true">配置模块</p><nav class="navigation" aria-label="设置页面"><button type="button" id="navChat" aria-current="page">模型管理</button><button type="button" id="navEngine"><span class="nav-title-row"><span>本地麻将模型</span><span class="nav-recommend-tag">推荐</span></span></button></nav></div><div class="sidebar-footer"><span id="stateBadge" class="status-pill" data-active="false">未启用</span><button type="button" id="themeToggle" class="icon-btn" aria-label="切换深色模式" title="切换深色模式">深色</button></div></aside>
+<aside class="sidebar" aria-label="设置导航"><div class="sidebar-brand"><div class="brand"><span class="brand-mark" aria-hidden="true">雀</span><span class="brand-text"><strong>雀魂助手</strong><span class="brand-sub">设置台</span></span></div></div><div class="sidebar-nav-wrap"><p class="nav-group-label" aria-hidden="true">配置模块</p><nav class="navigation" aria-label="设置页面"><button type="button" id="navChat" aria-current="page">模型管理</button><button type="button" id="navEngine"><span class="nav-title-row"><span>本地麻将模型</span><span class="nav-recommend-tag">推荐</span></span></button><button type="button" id="navUpdate">版本与更新</button></nav></div><div class="sidebar-footer"><button type="button" id="headerCheckUpdate" class="header-update-btn sidebar-update-btn" title="检查新版本"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 11.5-3.5-3.5-3.5 3.5"/><path d="M12 16V8"/></svg><span id="headerCheckUpdateLabel">检查更新</span></button><div class="sidebar-footer-row"><span id="stateBadge" class="status-pill" data-active="false">未启用</span><button type="button" id="themeToggle" class="icon-btn" aria-label="切换深色模式" title="切换深色模式">深色</button></div></div></aside>
 <div class="app-content">
 <main id="modelSettings">
-<div class="page-heading"><div class="heading-copy"><h1 id="pageTitle">模型管理</h1><p id="pageDescription">连接自有大模型 API。</p></div><div class="heading-actions"><span id="dirtyBadge" class="dirty-pill" hidden>有未保存的更改</span><button type="button" id="headerCheckUpdate" class="header-update-btn" title="检查新版本"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg><span id="headerCheckUpdateLabel">检查更新</span></button></div></div>
+<div class="page-heading"><div class="heading-copy"><h1 id="pageTitle">模型管理</h1><p id="pageDescription">连接自有大模型 API。</p></div><div class="heading-actions"><span id="dirtyBadge" class="dirty-pill" hidden>有未保存的更改</span></div></div>
 <p class="notice"><span class="notice-mark" aria-hidden="true">提示</span><span id="privacyNoticeText">开启后公开牌局与自家手牌会发送至所选服务，可能产生费用。</span></p>
 <div class="workspace-grid">
 <div class="primary-column">
@@ -52,12 +52,23 @@
 <div class="field-group"><label for="key" id="keyLabel">API Key</label><div class="secret-row"><input id="key" class="mono-input" type="password" autocomplete="off" placeholder="本地服务无需密钥时可留空" maxlength="4096"><button type="button" id="toggleKey" class="secret-toggle" aria-pressed="false" aria-label="显示密钥" title="显示"><svg class="icon-eye" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg><svg class="icon-eye-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg></button></div>
 <p class="hint">密钥仅保存在本机扩展存储中，不会上传到任何第三方中转。</p></div>
 <div id="chatOptions">
-<details class="inline-details"><summary>模型发现与连接测试</summary>
-<div class="actions compact"><button type="button" id="magpieHello">识别 Magpie</button><button type="button" id="loadModels">加载标准 / Magpie 模型</button><button type="button" id="loadCcSwitchModels">加载 CC Switch Codex 目录</button></div>
-<label for="discoveredModels">服务返回的模型</label><select id="discoveredModels"><option value="">请选择</option></select>
-<p class="hint">也可手填模型名称。</p>
-<details class="inline-details nested-details"><summary>Magpie 与 CC Switch 说明</summary><p class="hint">Magpie 适用于自主运行的网关，默认 http://127.0.0.1:3425/v1。Bearer 标识 magpie-majsoul-agent 不是上游 API Key，也不提供额度。模型 ID 原样发送，路由费用未知。</p><p class="hint">CC Switch 为可选实验接入，默认 http://127.0.0.1:15721/v1；须自行启用 Codex 路由并选支持 Chat Completions 的上游。调用共用 Codex 供应商、切换与用量统计，没有独立应用隔离。预设密钥留空，不读取桌面凭据；本机服务要求鉴权时请自行填写。Codex 目录可能为空，模型 ID 与 ccs- 前缀须原样保留。真实云模型及全面兼容仍未验证。</p></details>
-<div class="actions compact"><button type="button" id="diagnose">发送测试请求（可能收费）</button><button type="button" id="cancelDiagnostic">取消测试</button></div><p class="hint">仅发送测试文本，不含牌局或历史。</p><p id="diagnosticStatus" class="feedback-line" role="status" aria-live="polite"></p></details>
+<details class="inline-details"><summary>获取模型列表与测试连接</summary>
+<div class="diag-block">
+<div class="diag-head"><strong>1. 获取可用模型</strong><span class="diag-tag">选填</span></div>
+<p class="hint">先填好上方「服务地址」和「API Key」，点按钮拉取列表，选中后自动填入「模型名称」。</p>
+<div class="diag-fetch-row"><select id="discoveredModels" aria-label="可用模型列表"><option value="">点击右侧获取可用模型</option></select><button type="button" id="loadModels">获取模型列表</button></div>
+</div>
+<div class="diag-block">
+<div class="diag-head"><strong>2. 测试连接</strong></div>
+<p class="hint">发送一条极短测试消息验证配置是否可用（不含牌局数据，可能产生极少费用）。</p>
+<div class="actions compact"><button type="button" id="diagnose">测试连接</button><button type="button" id="cancelDiagnostic" hidden>取消测试</button></div>
+</div>
+<p id="diagnosticStatus" class="feedback-line" role="status" aria-live="polite"></p>
+<details class="inline-details nested-details"><summary>本机网关工具（Magpie / CC Switch）</summary>
+<p class="hint">仅在使用本机 Magpie 或 CC Switch 代理网关时需要；普通 API（如 DeepSeek / OpenAI）无需操作。</p>
+<div class="actions compact"><button type="button" id="magpieHello">识别 Magpie</button><button type="button" id="loadCcSwitchModels">加载 CC Switch 目录</button></div>
+<p class="hint">Magpie 默认 <code>http://127.0.0.1:3425/v1</code>（标识 <code>magpie-majsoul-agent</code> 不含额度）；CC Switch 默认 <code>http://127.0.0.1:15721/v1</code>，需开启 Codex 路由并保留 <code>ccs-</code> 前缀。</p>
+</details></details>
 <details class="inline-details"><summary>高级设置与费用估算</summary>
 <label class="switch-line compact-switch"><span>开启思考</span><input id="thinking" type="checkbox"></label><p id="thinkingHint" class="hint"></p>
 <label for="maxTokens">输出上限（tokens）</label><input id="maxTokens" class="mono-input" type="number" min="1" max="393216" step="1" required>
@@ -87,18 +98,6 @@
 </ol>
 <p class="guide-more"><button type="button" id="guideOpenEngineTab" class="inline-link-btn">切换其他本地模型（含免 Python 的 Akagi v3） →</button></p>
 </div></details>
-<details class="lower-section" id="updateSection"><summary>版本与更新</summary><div class="section-body">
-<p id="updateMeta" class="hint update-meta"></p>
-<label class="switch-line compact-switch"><span>每日自动检查</span><input id="autoCheckUpdate" type="checkbox"></label>
-<div class="actions compact update-actions"><button type="button" id="checkUpdate" class="primary-secondary">检查更新</button><a id="updateReleasePage" class="action-link" target="_blank" rel="noopener noreferrer">查看发布页</a></div>
-<p id="updateStatus" class="feedback-line" role="status" aria-live="polite"></p>
-<div id="updateResult" class="update-result" hidden>
-<p id="updateHeadline" class="update-headline"></p>
-<p class="link-row update-links"><a id="updateDownload" class="action-link" target="_blank" rel="noopener noreferrer" hidden>下载更新包</a><button type="button" id="reloadExtension" class="primary-secondary" hidden>重载扩展</button></p>
-<div id="updateNotes" class="update-notes" hidden></div>
-<p class="hint update-upgrade-guide">更新方法：在扩展文件夹内双击 <code>update.cmd</code>（macOS/Linux 运行 <code>update.sh</code>）自动校验并覆盖原来的扩展文件夹，或点「下载更新包」手动解压覆盖；完成后点<strong>重载扩展</strong>（或到浏览器扩展管理页点刷新）即可生效。请勿先删除旧扩展或移动文件夹，以免已保存的配置与数据丢失。</p>
-</div>
-</div></details>
 <details class="lower-section"><summary>用量与本地会话</summary><div class="section-body"><p class="hint">仅存本机统计，不含牌局内容或密钥。</p><div class="actions compact"><button type="button" id="exportUsage">导出用量记录</button><button type="button" id="clearAgentData" class="danger-ghost">清除会话与用量</button></div></div></details>
 <details class="lower-section"><summary id="memoryTitle">整场记忆学习</summary><div class="section-body">
 <label class="switch-line compact-switch"><span>采集并学习本机自家实战行为</span><input id="memoryEnabled" type="checkbox"></label>
@@ -112,6 +111,26 @@
 </aside>
 </div>
 </main>
+<section id="updateSettings" class="settings-panel" hidden aria-labelledby="updatePageTitle">
+<div class="page-heading"><div class="heading-copy"><h1 id="updatePageTitle">版本与更新</h1><p>核对扩展正式版更新、查看更新说明与升级指引。</p></div></div>
+<div class="update-page-grid">
+<section id="updateSection" class="config-card update-card">
+<div class="section-head"><h2>版本状态</h2></div>
+<div class="section-body">
+<p id="updateMeta" class="hint update-meta"></p>
+<label class="switch-line compact-switch"><span>每日自动检查</span><input id="autoCheckUpdate" type="checkbox"></label>
+<div class="actions compact update-actions"><button type="button" id="checkUpdate" class="primary-secondary">检查更新</button><a id="updateReleasePage" class="action-link" target="_blank" rel="noopener noreferrer">查看发布页</a></div>
+<p id="updateStatus" class="feedback-line" role="status" aria-live="polite"></p>
+<div id="updateResult" class="update-result" hidden>
+<p id="updateHeadline" class="update-headline"></p>
+<p class="link-row update-links"><a id="updateDownload" class="action-link" target="_blank" rel="noopener noreferrer" hidden>下载更新包</a><button type="button" id="reloadExtension" class="primary-secondary" hidden>重载扩展</button></p>
+<div id="updateNotes" class="update-notes" hidden></div>
+<p class="hint update-upgrade-guide">更新方法：在扩展文件夹内双击 <code>update.cmd</code>（macOS/Linux 运行 <code>update.sh</code>）自动校验并覆盖原来的扩展文件夹，或点「下载更新包」手动解压覆盖；完成后点<strong>重载扩展</strong>（或到浏览器扩展管理页点刷新）即可生效。请勿先删除旧扩展或移动文件夹，以免已保存的配置与数据丢失。</p>
+</div>
+</div>
+</section>
+</div>
+</section>
 </div>
 </div>
 <aside id="starPrompt" class="star-prompt" role="dialog" aria-labelledby="starPromptTitle" aria-describedby="starPromptDesc" hidden>

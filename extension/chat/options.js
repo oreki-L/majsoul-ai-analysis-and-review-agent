@@ -1,7 +1,8 @@
 (function () {
   'use strict';
   const get = id => document.getElementById('channel' + id);
-  const navigation = ['navChat', 'navEngine', 'navChannels'].map(id => document.getElementById(id));
+  const channelsTab = document.getElementById('navChannels');
+  const navigation = ['navChat', 'navEngine', 'navUpdate', 'navChannels'].map(id => document.getElementById(id)).filter(Boolean);
   const kindNames = new Map([['webhook', '通用 HTTPS Webhook'], ['feishu', '飞书群自定义机器人']]);
   const states = new Map([['pending', '待发送'], ['sending', '正在投递'], ['accepted', '平台已受理'], ['failed', '投递失败'], ['unknown', '结果不明'], ['expired', '已过期']]);
   const topics = new Map([['strategy', '攻守与风险'], ['efficiency', '牌效率'], ['calls', '鸣牌与立直局面'], ['questions', '用户疑问']]);
@@ -287,9 +288,11 @@
     if (event.isTrusted && window.confirm('清除本机投递记录、待发消息及分享草稿？已经发出的消息无法撤回。')) return mutate('clear', {}, '已清除投递记录。');
   };
   function showChannels(activeTab) {
-    const channels = activeTab === navigation[2];
+    const channels = activeTab === channelsTab;
     get('Settings').hidden = !channels;
-    document.getElementById('modelSettings').hidden = channels;
+    const isUpdate = activeTab === document.getElementById('navUpdate');
+    if (document.getElementById('modelSettings')) document.getElementById('modelSettings').hidden = channels || isUpdate;
+    if (document.getElementById('updateSettings')) document.getElementById('updateSettings').hidden = !isUpdate || channels;
     for (const tab of navigation) {
       if (tab === activeTab) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
@@ -307,7 +310,7 @@
     try {
       const { share, matchPush } = await rpc('status');
       if (get('Settings').hidden && ((share?.draftId && share.draftId !== seenDraftId && formatPreview(share.preview)) ||
-          (matchPush?.offerId && matchPush.offerId !== seenOfferId))) showChannels(navigation[2]);
+          (matchPush?.offerId && matchPush.offerId !== seenOfferId))) showChannels(channelsTab);
     }
     catch (_) {}
   }

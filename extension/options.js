@@ -66,14 +66,15 @@ function syncModelDirectory() {
   if (modelDirectoryIdentity !== null && modelDirectoryIdentity === directoryIdentity()) return;
   modelDirectoryIdentity = null;
   const select = $('discoveredModels'); select.replaceChildren(); select.disabled = true;
-  const option = document.createElement('option'); option.value = ''; option.textContent = '请为当前配置加载模型（也可手填）'; select.appendChild(option); select.value = '';
+  const option = document.createElement('option'); option.value = ''; option.textContent = '点击右侧获取可用模型'; select.appendChild(option); select.value = '';
 }
 function cancelDiagnostic() {
   cancelPairing();
   diagnosticGeneration++;
   if (diagnosticRequestId) ext?.runtime?.sendMessage?.({ type: 'model:cancel', requestId: diagnosticRequestId }).catch(() => {});
   diagnosticRequestId = null;
-  $('diagnosticStatus').textContent = '';
+  if ($('cancelDiagnostic')) $('cancelDiagnostic').hidden = true;
+  applyFeedback($('diagnosticStatus'), '');
 }
 function renderProfiles() {
   const select = $('profile'); select.replaceChildren();
@@ -116,6 +117,20 @@ function orderedEngineProfiles(list = []) {
 function engineProfileLabel(item) {
   return MJModelConfigStore.engineProfileLabels?.[item.id] || item.name;
 }
+function syncNavCurrent(activeId) {
+  for (const id of ['navChat', 'navEngine', 'navUpdate', 'navChannels']) {
+    const tab = $(id);
+    if (!tab) continue;
+    if (id === activeId) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
+}
+function showUpdateView() {
+  if ($('modelSettings')) $('modelSettings').hidden = true;
+  if ($('channelSettings')) $('channelSettings').hidden = true;
+  if ($('updateSettings')) $('updateSettings').hidden = false;
+  syncNavCurrent('navUpdate');
+}
 function show(provider) {
   const c = drafts[provider] || defaults(provider), engine = provider === 'mjai';
   currentProvider = provider;
@@ -126,9 +141,8 @@ function show(provider) {
       ? '本地引擎仅在本机运行，不上传第三方且不产生 API 费用；支持四人半庄。'
       : '开启后公开牌局与自家手牌会发送至所选服务，可能产生费用。';
   }
-  for (const [id, active] of [['navChat', !engine], ['navEngine', engine]]) {
-    const tab = $(id);
-    if (tab) { if (active && !$('modelSettings')?.hidden) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current'); }
+  if (!$('modelSettings')?.hidden) {
+    syncNavCurrent(engine ? 'navEngine' : 'navChat');
   }
   $('engineExplain').disabled = !engine; $('engineExplain').checked = c.workflow === 'mortal-explain';
   $('profilesPanel').hidden = engine;
@@ -180,8 +194,15 @@ $('provider').onchange = () => {
   } catch (error) { $('provider').value = currentProvider; status(error.message); }
 };
 for (const [id, provider] of [['navChat', 'chat'], ['navEngine', 'mjai']]) {
-  if ($(id)) $(id).onclick = () => { if (currentProvider !== provider) { $('provider').value = provider; $('provider').onchange(); } };
+  if ($(id)) $(id).onclick = () => {
+    if ($('modelSettings')) $('modelSettings').hidden = false;
+    if ($('updateSettings')) $('updateSettings').hidden = true;
+    if ($('channelSettings')) $('channelSettings').hidden = true;
+    if (currentProvider !== provider) { $('provider').value = provider; $('provider').onchange(); }
+    else syncNavCurrent(id);
+  };
 }
+if ($('navUpdate')) $('navUpdate').onclick = () => { showUpdateView(); };
 $('engineProfile').onchange = () => {
   cancelDiagnostic(); configStore.invalidate();
   const next = $('engineProfile').value;
@@ -326,32 +347,42 @@ async function modelOperation(action) {
   cancelDiagnostic();
   syncModelDirectory();
   const generation = diagnosticGeneration, c = fields('chat'), requestIdentity = directoryIdentity();
+  const setDiag = text => applyFeedback($('diagnosticStatus'), text);
   try {
     const url = MJModelEndpoint.endpoint(c.endpoint); MJModelEndpoint.outputOptions(c);
     if (action === 'diagnose' && !c.model) throw new Error('请先填写模型名称。');
     const allowed = await ext.permissions.request({ origins: [MJModelEndpoint.permissionOrigin(url.href)] });
     if (generation !== diagnosticGeneration || requestIdentity !== directoryIdentity()) return;
-    if (!allowed) { $('diagnosticStatus').textContent = '未授予接口访问权限，未发送请求。'; return; }
+    if (!allowed) { setDiag('未授予接口访问权限，未发送请求。'); return; }
     diagnosticRequestId = 'options-' + Date.now() + '-' + generation;
-    $('diagnosticStatus').textContent = action === 'diagnose' ? '正在发送人工测试请求（可能收费）…' : '正在请求服务…';
+    if ($('cancelDiagnostic')) $('cancelDiagnostic').hidden = false;
+    setDiag(action === 'diagnose' ? '正在测试连接…' : '正在获取列表…');
     const response = await ext.runtime.sendMessage({ type: action === 'diagnose' ? 'model:diagnose' : 'model:discover', config: c, requestId: diagnosticRequestId, ...(action !== 'diagnose' ? { action } : {}) });
     if (generation !== diagnosticGeneration || requestIdentity !== directoryIdentity()) return;
-    if (!response?.ok) { $('diagnosticStatus').textContent = response?.error || '后台请求失败，请重试。'; return; }
+    if (!response?.ok) { setDiag(response?.error || '请求失败，请检查地址与密钥后重试。'); return; }
     if (action === 'models' || action === 'cc-switch-models') {
       modelDirectoryIdentity = requestIdentity;
       const select = $('discoveredModels'); select.replaceChildren(); select.disabled = false;
-      const empty = document.createElement('option'); empty.value = ''; empty.textContent = '请选择（不自动覆盖手填模型）'; select.appendChild(empty);
+      const empty = document.createElement('option'); empty.value = ''; empty.textContent = '请选择模型（选中后自动填入上方）'; select.appendChild(empty);
       for (const model of response.models) { const option = document.createElement('option'); option.value = model.id; option.textContent = model.name ? model.name + ' — ' + model.id : model.id; select.appendChild(option); }
-      $('diagnosticStatus').textContent = action === 'cc-switch-models' && !response.models.length ? 'CC Switch 返回空目录；请检查 Codex 的受管理目录引用，也可继续手填模型 ID。' : '已加载 ' + response.models.length + ' 个模型；工具能力仍需单独测试。';
-    } else $('diagnosticStatus').textContent = action === 'hello' ? '已识别 Magpie；未验证模型能力。' : '接口、固定工具往返和最终 JSON 最小合同通过；不代表麻将分析或真实网关全面兼容。';
-  } catch (_) { if (generation === diagnosticGeneration) $('diagnosticStatus').textContent = '请求未完成，请检查地址、权限和后台服务。'; }
-  finally { if (generation === diagnosticGeneration) diagnosticRequestId = null; }
+      setDiag(action === 'cc-switch-models' && !response.models.length
+        ? 'CC Switch 返回空目录；请检查 Codex 路由配置，也可直接手填模型名称。'
+        : '已加载 ' + response.models.length + ' 个模型，请在下拉框中选择。');
+    } else setDiag(action === 'hello' ? '已识别 Magpie 网关。' : '连接测试通过：接口、工具调用与 JSON 返回正常。');
+  } catch (error) {
+    if (generation === diagnosticGeneration) setDiag(error?.message || '请求未完成，请检查服务地址、权限与网络。');
+  } finally {
+    if (generation === diagnosticGeneration) {
+      diagnosticRequestId = null;
+      if ($('cancelDiagnostic')) $('cancelDiagnostic').hidden = true;
+    }
+  }
 }
 $('diagnose').onclick = () => modelOperation('diagnose');
 $('magpieHello').onclick = () => modelOperation('hello');
 $('loadModels').onclick = () => modelOperation('models');
 $('loadCcSwitchModels').onclick = () => modelOperation('cc-switch-models');
-$('cancelDiagnostic').onclick = () => { cancelDiagnostic(); $('diagnosticStatus').textContent = '测试已取消。'; };
+$('cancelDiagnostic').onclick = () => { cancelDiagnostic(); applyFeedback($('diagnosticStatus'), '测试已取消。'); };
 
 $('config').oninput = () => { cancelDiagnostic(); configStore.invalidate(); syncModelDirectory(); syncHeaderState(true); };
 if ($('toggleKey')) $('toggleKey').onclick = () => {
@@ -432,6 +463,7 @@ const PAIRING_STAGE_TEXT = {
 };
 function selectEngineDraft(profile) {
   if ($('modelSettings')) $('modelSettings').hidden = false;
+  if ($('updateSettings')) $('updateSettings').hidden = true;
   if ($('channelSettings')) $('channelSettings').hidden = true;
   if (currentProvider !== 'mjai') {
     captureProfile();
@@ -1030,8 +1062,7 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
     }
   };
   const focusUpdateSection = () => {
-    if ($('modelSettings')) $('modelSettings').hidden = false;
-    if ($('channelSettings')) $('channelSettings').hidden = true;
+    showUpdateView();
     if ($('updateSection')) {
       $('updateSection').open = true;
       $('updateSection').scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
