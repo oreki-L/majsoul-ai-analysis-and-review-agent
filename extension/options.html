@@ -41,8 +41,12 @@
 </li>
 <li>
 <strong>连接并管理本地模型</strong>
-<span>确认 <code>start.cmd</code> 已运行后点下方按钮，首次在弹出页点一下允许，即可直接在本页安装并启用模型。</span>
+<span>确认 <code>start.cmd</code> 已运行后点下方按钮，首次授权后即可直接在本页安装并启用模型。</span>
 <div class="actions compact guide-step-actions"><button type="button" id="takeoverManager" class="primary-secondary">连接并管理模型</button><button type="button" id="cancelTakeover" hidden>取消等待</button></div>
+<details id="managerTokenConnect" class="inline-details nested-details lm-token-details"><summary>跨浏览器或不想跳转？直接粘贴终端管理 Token</summary>
+<p class="hint">复制 <code>start.cmd</code> 终端输出的 <code>Management bearer token</code>，免跳外页直接在本页接管管理。</p>
+<div class="lm-token-row"><div class="secret-row"><input id="managerManualToken" class="mono-input" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴终端显示的管理 Token" maxlength="4096"><button type="button" id="toggleManagerManualToken" class="secret-toggle" aria-pressed="false" aria-label="显示管理 Token" title="显示">显示</button></div><button type="button" id="connectManagerWithToken">直接接管</button></div>
+</details>
 </li>
 </ol>
 </div>
@@ -118,7 +122,7 @@
 </li>
 <li>
 <strong>连接并启用推荐模型</strong>
-<span>确认 <code>start.cmd</code> 已运行后点下方按钮，在打开的管理页点一下确认即可自动安装并启用。</span>
+<span>确认 <code>start.cmd</code> 已运行后点下方按钮，首次授权后将直接在扩展设置页内自动安装并启用。</span>
 <div class="actions compact guide-step-actions"><button type="button" id="quickSelectBestMortal" class="primary-secondary">连接并启用 Yuchen 582500</button></div>
 <p id="guideStatus" class="feedback-line" role="status" aria-live="polite"></p>
 </li>

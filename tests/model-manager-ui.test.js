@@ -79,6 +79,21 @@ test('expired launch ticket cannot query or mutate models and gives a restart in
   assert.equal(p.el('workspace').hidden, true); assert.match(p.el('message').textContent, /过期|重新打开/);
 });
 
+test('missing cookie 401 explains cross-browser/profile causes and manual token fallback; bad manual token says token invalid', async () => {
+  const noCookie = page(() => ({ ok: false, status: 401, json: async () => ({ error: 'UNAUTHORIZED' }) }), { hash: '', pathname: '/' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(noCookie.el('workspace').hidden, true);
+  assert.equal(noCookie.el('access').hidden, false);
+  assert.match(noCookie.el('message').textContent, /UNAUTHORIZED/);
+  assert.match(noCookie.el('message').textContent, /跨浏览器.*不同配置文件.*无痕窗口/);
+  assert.match(noCookie.el('message').textContent, /管理 Token/);
+
+  const badToken = page(() => ({ ok: false, status: 401, json: async () => ({ error: 'UNAUTHORIZED' }) }));
+  await badToken.connect('WRONG_TOKEN');
+  assert.equal(badToken.el('workspace').hidden, true);
+  assert.match(badToken.el('message').textContent, /管理 Token 无效或服务已重启/);
+});
+
 
 test('native fourth card displays explicit source and asset role but never promotes a pending model', async () => {
   const state = { ...blank(), models: [

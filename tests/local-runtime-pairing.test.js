@@ -114,6 +114,34 @@ test('first launch browser failure closes the newly listening manager before ret
   assert.equal(manager.server.listening, false);
 });
 
+test('--open prints fallback management bearer token and EADDRINUSE gives clear restart guidance', async t => {
+  const { main } = require('../agent/model-manager.cjs');
+  const logs = [];
+  t.mock.method(console, 'log', (...args) => logs.push(args.join(' ')));
+  let manager, openedUrl = '';
+  await main(['--open', '--port', '0'], {
+    managerFactory: async options => {
+      manager = await createManager({ ...options, installation: { root: 'fake', sourceFor: () => ({}), inspect: async () => ({ installed: false, state: 'not-installed' }) } });
+      t.after(() => manager.close());
+      return manager;
+    },
+    opener: async url => { openedUrl = url; }
+  });
+  assert.match(openedUrl, /^http:\/\/127\.0\.0\.1:\d+\/#ticket=[a-f0-9]{64}$/);
+  assert.equal(logs.some(line => line.includes(manager.token)), true);
+  assert.equal(logs.some(line => line.includes('跨浏览器') && line.includes('手动连接')), true);
+
+  const reuseLogs = [];
+  t.mock.method(console, 'log', (...args) => reuseLogs.push(args.join(' ')));
+  let reusedUrl = '';
+  await main(['--open', '--port', '17343'], {
+    managerFactory: async () => { throw Object.assign(new Error('in use'), { code: 'EADDRINUSE' }); },
+    opener: async url => { reusedUrl = url; }
+  });
+  assert.equal(reusedUrl, 'http://127.0.0.1:17343/');
+  assert.equal(reuseLogs.some(line => line.includes('UNAUTHORIZED') && line.includes('start.cmd')), true);
+});
+
 test('pair prepare installs, starts, keeps pairing alive during long setup and approves automatically', async t => {
   let clock = 1000, installed = false, releaseInstall;
   const installBarrier = new Promise(resolve => { releaseInstall = resolve; });
@@ -217,6 +245,34 @@ test('management takeover handshake issues origin-bound revocable session, block
   assert.equal(selfApprove.value.error, 'EXT_CANNOT_SELF_APPROVE');
 
   // Disconnect revokes token immediately
+  await Pairing.disconnectManage(session.token, { fetcher: fetcherFor(origin) });
+  await assert.rejects(Pairing.managerRequest(session.token, '/api/status', { fetcher: fetcherFor(origin) }), err => err.status === 401);
+});
+
+test('management token exchange issues origin-bound revocable session without browser confirmation and enforces strict checks', async t => {
+  const f = await fixture(t), Pairing = require('../extension/local-runtime-pairing.js');
+  const fetcherFor = useOrigin => async (url, options) => fetch(url.replace('http://127.0.0.1:17343', f.base), { ...options, headers: { ...options.headers, Origin: useOrigin } });
+
+  // Web origin or missing header rejected
+  assert.equal((await f.req('/pair/manage/exchange', { token: f.manager.token }, { Origin: 'https://evil.invalid', 'X-Local-Pair': '1' })).code, 403);
+  assert.equal((await f.req('/pair/manage/exchange', { token: f.manager.token }, { Origin: origin })).code, 403);
+
+  // Wrong management token rejected with 401
+  await assert.rejects(Pairing.exchangeManageToken('0'.repeat(64), { fetcher: fetcherFor(origin) }), err => err.status === 401 && err.code === 'INVALID_MANAGEMENT_TOKEN');
+
+  // Correct management token exchanges for a distinct origin-bound session token
+  const session = await Pairing.exchangeManageToken(f.manager.token, { fetcher: fetcherFor(origin) });
+  assert.equal(session.format, 'local-manager-session-v1');
+  assert.match(session.token, /^[a-f0-9]{64}$/);
+  assert.notEqual(session.token, f.manager.token);
+
+  // Can drive manager API for own origin, blocked for other origin and self-approval, and revocable
+  const statusData = await Pairing.managerRequest(session.token, '/api/status', { fetcher: fetcherFor(origin) });
+  assert.equal(statusData.format, 'local-model-manager-v1');
+  await assert.rejects(Pairing.managerRequest(session.token, '/api/status', { fetcher: fetcherFor(other) }), err => err.status === 401);
+  const req = await f.req('/pair/manage/request', { nonce: 'e'.repeat(64) }, { Origin: other, 'X-Local-Pair': '1' });
+  assert.equal((await f.req('/api/pair/manage/approve', { id: req.value.id }, { Origin: origin, Authorization: 'Bearer ' + session.token, 'X-Manager-Request': '1' })).code, 403);
+
   await Pairing.disconnectManage(session.token, { fetcher: fetcherFor(origin) });
   await assert.rejects(Pairing.managerRequest(session.token, '/api/status', { fetcher: fetcherFor(origin) }), err => err.status === 401);
 });

@@ -56,16 +56,21 @@ function createAccess({ now = Date.now, ticketTtl = 60000, sessionTtl = 8 * 3600
     if ([...managePairs.values()].some(p => p.nonce === nonce)) throw new Error('PAIR_REPLAY');
     const id = random(); managePairs.set(id, { origin, nonce, expires: now() + pairTtl }); return id;
   }
-  function approveManage(id) {
-    clean(managePairs); clean(extSessions);
-    const p = managePairs.get(id);
-    if (!p || p.approved) throw new Error('PAIR_EXPIRED_OR_REJECTED');
+  function issueExtSession(origin) {
+    clean(extSessions);
     if (extSessions.size >= 16) extSessions.delete(extSessions.keys().next().value);
     const token = random();
-    extSessions.set(token, { origin: p.origin, expires: now() + sessionTtl });
+    extSessions.set(token, { origin, expires: now() + sessionTtl });
+    return { format: 'local-manager-session-v1', token, origin };
+  }
+  function approveManage(id) {
+    clean(managePairs);
+    const p = managePairs.get(id);
+    if (!p || p.approved) throw new Error('PAIR_EXPIRED_OR_REJECTED');
+    const issued = issueExtSession(p.origin);
     p.expires = now() + pairTtl;
-    p.approved = { token, origin: p.origin };
-    return { origin: p.origin };
+    p.approved = { token: issued.token, origin: issued.origin };
+    return { origin: issued.origin };
   }
   function claimManage(id, origin, nonce) {
     clean(managePairs);
@@ -87,6 +92,6 @@ function createAccess({ now = Date.now, ticketTtl = 60000, sessionTtl = 8 * 3600
     if (!entry || entry.origin !== origin) return false;
     return extSessions.delete(token);
   }
-  return { ticket, exchange, session, pending, pendingManage, get, setPreparing, request, approve, claim, requestManage, approveManage, claimManage, extSession, revokeExtSession };
+  return { ticket, exchange, session, pending, pendingManage, get, setPreparing, request, approve, claim, requestManage, approveManage, claimManage, issueExtSession, extSession, revokeExtSession };
 }
 module.exports = { createAccess };

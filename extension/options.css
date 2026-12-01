@@ -1536,6 +1536,27 @@ pre {
   margin-top: 12px;
 }
 
+.lm-token-details {
+  margin-top: 10px;
+}
+
+.lm-token-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.lm-token-row .secret-row {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.lm-token-row > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .runtime-find-guide[hidden] {
   display: none;
 }

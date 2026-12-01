@@ -20,14 +20,40 @@
   function el(tag, value, className) { const node = document.createElement(tag); if (value != null) node.textContent = value; if (className) node.className = className; return node; }
   function detail(list, key, value) { list.append(el('dt', key), el('dd', value || '未提供')); }
   const themeKey = 'mj-model-manager-theme-v1';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  function buildThemeIcon(dark) {
+    if (typeof document.createElementNS !== 'function') return null;
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    for (const [k, v] of [['viewBox', '0 0 24 24'], ['width', '16'], ['height', '16'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.7'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true'], ['focusable', 'false']]) {
+      svg.setAttribute(k, v);
+    }
+    if (dark) {
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('d', 'M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z');
+      svg.appendChild(path);
+    } else {
+      const circle = document.createElementNS(SVG_NS, 'circle');
+      circle.setAttribute('cx', '12');
+      circle.setAttribute('cy', '12');
+      circle.setAttribute('r', '4');
+      const rays = document.createElementNS(SVG_NS, 'path');
+      rays.setAttribute('d', 'M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42');
+      svg.appendChild(circle);
+      svg.appendChild(rays);
+    }
+    return svg;
+  }
   function applyTheme(next) {
     const mode = next === 'dark' ? 'dark' : 'light';
     try { if (document.documentElement?.dataset) document.documentElement.dataset.theme = mode; } catch (_) {}
     const btn = $('themeToggle');
     if (btn) {
-      btn.textContent = mode === 'dark' ? '浅色' : '深色';
-      btn.setAttribute('aria-label', mode === 'dark' ? '切换浅色模式' : '切换深色模式');
-      btn.title = mode === 'dark' ? '切换浅色模式' : '切换深色模式';
+      const icon = buildThemeIcon(mode === 'dark');
+      if (icon && typeof btn.replaceChildren === 'function') btn.replaceChildren(icon);
+      else btn.textContent = mode === 'dark' ? '浅色' : '深色';
+      const label = mode === 'dark' ? '切换到白天模式' : '切换到黑夜模式';
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
     }
   }
   try {
@@ -43,28 +69,29 @@
       try { root.localStorage?.setItem(themeKey, next); } catch (_) {}
     };
   }
-  for (const [toggleId, inputId] of [['toggleManagementToken', 'managementToken'], ['toggleAnalysisToken', 'analysisToken']]) {
+  for (const [toggleId, inputId, fieldLabel] of [['toggleManagementToken', 'managementToken', '管理 Token'], ['toggleAnalysisToken', 'analysisToken', '分析 Token']]) {
     const toggleBtn = $(toggleId), input = $(inputId);
     if (toggleBtn && input) {
       toggleBtn.onclick = () => {
         const revealed = input.type === 'text';
         input.type = revealed ? 'password' : 'text';
-        toggleBtn.textContent = revealed ? '显示' : '隐藏';
         toggleBtn.setAttribute('aria-pressed', String(!revealed));
+        toggleBtn.setAttribute('aria-label', (revealed ? '显示' : '隐藏') + fieldLabel);
+        toggleBtn.title = revealed ? '显示' : '隐藏';
       };
     }
   }
   async function request(path, method = 'GET', body = {}) {
     const response = await fetch(path, { method, headers: { ...(managementToken ? { Authorization: 'Bearer ' + managementToken } : {}), 'X-Manager-Request': '1', ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) }, ...(method === 'POST' ? { body: JSON.stringify(body) } : {}), cache: 'no-store', credentials: 'same-origin', redirect: 'error' });
     let data; try { data = await response.json(); } catch (_) { throw new Error('管理服务返回了无法识别的响应。'); }
-    if (!response.ok) throw new Error('操作未完成：' + (data.error || 'HTTP ' + response.status));
+    if (!response.ok) throw Object.assign(new Error('操作未完成：' + (data.error || 'HTTP ' + response.status)), { status: response.status, code: data.error });
     if (data.format !== 'local-model-manager-v1' || !Array.isArray(data.models)) throw new Error('管理服务协议不匹配，请核对项目版本。');
     return data;
   }
   function render() {
     if (!snapshot) return;
     $('access').hidden = true;
-    $('workspace').hidden = false; $('connection').textContent = '已连接'; $('connection').classList?.toggle?.('connected', true); $('disconnect').hidden = false;
+    $('workspace').hidden = false; $('connection').textContent = '已连接'; $('connection').classList?.toggle?.('connected', true); if ($('connection').dataset) $('connection').dataset.active = 'true'; $('disconnect').hidden = false; if ($('assetsSection')) $('assetsSection').hidden = false;
     const pairing = $('pairing'); pairing.replaceChildren();
     const busy = sending || snapshot.operation?.state === 'running' || ['starting', 'stopping'].includes(snapshot.bridge?.state);
     for (const req of snapshot.managePairing || []) {
@@ -184,13 +211,25 @@
   function schedule() { clearTimeout(timer); if (managementToken || sessionConnected) timer = setTimeout(refresh, 1500); }
   async function refresh() {
     const current = generation;
+    const usedToken = Boolean(managementToken);
     try { const next = await request('/api/status'); if (current !== generation) return; snapshot = next; render();
       if (next.operation?.state === 'failed') message('操作失败：' + (next.operation.error || '请查看管理终端。'), true);
       else if (next.operation?.state === 'running') message(stageLabels[next.operation.stage] || '正在处理操作；等待服务确认完成。');
       else if (next.bridge?.error) message('分析服务失败：' + next.bridge.error, true);
       else message(next.operation?.state === 'succeeded' ? '操作已完成，当前状态已更新。' : '已读取本机状态。');
       schedule();
-    } catch (error) { if (current !== generation) return; disconnect(); message(error.message + ' 会话过期时，请关闭管理终端并重新双击运行包。', true); }
+    } catch (error) {
+      if (current !== generation) return;
+      disconnect();
+      if (error.status === 401 || error.code === 'UNAUTHORIZED') {
+        const guidance = usedToken
+          ? '管理 Token 无效或服务已重启，请核对当前管理终端中显示的最新 Token 后重新粘贴。'
+          : '当前浏览器未继承管理会话或会话已过期（跨浏览器、不同配置文件、无痕窗口、重启浏览器或旧终端未关闭均可能触发）。可切回 start.cmd 自动打开的标签页操作，或在上方粘贴终端显示的管理 Token 连接，或先关闭所有管理终端后重新双击 start.cmd。';
+        message(error.message + ' ' + guidance, true);
+      } else {
+        message(error.message + ' 会话过期时，请关闭管理终端并重新双击运行包。', true);
+      }
+    }
   }
   async function mutate(path, body = {}, successMessage = null) {
     if (sending) return; sending = true; clearTimeout(timer); render(); message('已发送操作，等待服务确认。'); const current = generation;
@@ -202,7 +241,7 @@
     ++generation; sessionConnected = false; managementToken = '';
     $('access').hidden = false; snapshot = null; sending = false; modelView = null; clearTimeout(timer);
     $('workspace').hidden = true; $('models').replaceChildren(); $('analysisEndpoint').value = ''; $('analysisToken').value = ''; $('analysisConfig').hidden = true;
-    $('managementToken').value = ''; $('disconnect').hidden = true; $('connection').textContent = '未连接'; $('connection').classList?.toggle?.('connected', false); $('connect').disabled = false;
+    $('managementToken').value = ''; $('disconnect').hidden = true; $('connection').textContent = '未连接'; $('connection').classList?.toggle?.('connected', false); if ($('connection').dataset) $('connection').dataset.active = 'false'; if ($('assetsSection')) $('assetsSection').hidden = true; $('connect').disabled = false;
   }
   // Capture before clearing the input; keep credentials out of URLs and persistent storage.
   $('connectForm').onsubmit = event => { event.preventDefault(); const token = $('managementToken').value.trim(); if (!token) return; disconnect(); managementToken = token; $('connect').disabled = true; message('正在连接本机管理服务。'); refresh(); };

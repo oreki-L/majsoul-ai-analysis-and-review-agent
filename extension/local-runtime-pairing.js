@@ -61,6 +61,36 @@
     }
     throw new Error('管理授权超时，请重新发起。');
   }
+  async function exchangeManageToken(managementToken, { signal, fetcher = root.fetch.bind(root) } = {}) {
+    const token = typeof managementToken === 'string' ? managementToken.trim() : '';
+    if (!token || token.length < 16 || token.length > 4096 || /[\r\n]/.test(token)) {
+      throw Object.assign(new Error('请粘贴 start.cmd 终端显示的完整管理 Token。'), { code: 'INVALID_MANAGEMENT_TOKEN', status: 400 });
+    }
+    const timeout = AbortSignal.timeout(8000);
+    const response = await fetcher(base + '/pair/manage/exchange', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Local-Pair': '1' },
+      body: JSON.stringify({ token }),
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+    });
+    let data = null; try { data = await response.json(); } catch (_) {}
+    if (response.status === 404) {
+      throw Object.assign(new Error('当前本机运行包版本较旧，暂不支持页内粘贴管理 Token；请点「连接并管理模型」前往本机确认页授权，或更新运行包。'), { code: 'MANAGE_EXCHANGE_UNSUPPORTED', status: 404 });
+    }
+    if (response.status === 401 || data?.error === 'INVALID_MANAGEMENT_TOKEN') {
+      throw Object.assign(new Error('管理 Token 无效或运行包已重启，请复制当前 start.cmd 终端显示的最新管理 Token。'), { code: 'INVALID_MANAGEMENT_TOKEN', status: 401 });
+    }
+    if (!response.ok) {
+      throw Object.assign(new Error('本机管理授权失败：' + (data?.error || 'HTTP ' + response.status)), { code: data?.error || ('HTTP_' + response.status), status: response.status });
+    }
+    if (data?.format !== 'local-manager-session-v1' || !/^[a-f0-9]{64}$/.test(data.token || '')) {
+      throw new Error('运行包返回的管理会话无效。');
+    }
+    return data;
+  }
   async function managerRequest(token, path, { method = 'GET', body, signal, fetcher = root.fetch.bind(root) } = {}) {
     if (typeof token !== 'string' || !token) throw Object.assign(new Error('尚未接管本机管理。'), { code: 'UNAUTHORIZED', status: 401 });
     const timeout = AbortSignal.timeout(8000);
@@ -108,7 +138,7 @@
       retryDelay() { return failures ? Math.min(30000, 2500 * 2 ** (failures - 1)) : 0; }
     };
   }
-  const api = { connect, apply, requestManage, managerRequest, disconnectManage, createManagerSession, supports: profile => Object.hasOwn(ports, profile) };
+  const api = { connect, apply, requestManage, exchangeManageToken, managerRequest, disconnectManage, createManagerSession, supports: profile => Object.hasOwn(ports, profile) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MJLocalRuntimePairing = api;
 })(globalThis);

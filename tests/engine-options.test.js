@@ -6,14 +6,14 @@ const vm = require('node:vm');
 const Endpoint = require('../extension/adapters/engine-endpoint.js');
 const ChatEndpoint = require('../extension/adapters/model-endpoint.js');
 
-async function settings(initial = {}, { permission = true, permissionContains = false, beforeSet, clearResult = { ok: true }, usageResult, modelResult, pairing, sessionInitial = {}, timers = { setTimeout, clearTimeout } } = {}) {
+async function settings(initial = {}, { permission = true, permissionContains = false, beforeSet, clearResult = { ok: true }, usageResult, modelResult, pairing, sessionInitial = {}, timers = { setTimeout, clearTimeout }, existingTabs, failTabUpdate = false } = {}) {
   const data = structuredClone(initial), sessionData = structuredClone(sessionInitial), calls = [], elements = new Map(), downloads = [];
   const makeNode = (tag = 'div') => ({
     tagName: tag.toUpperCase(), className: '', value: '', checked: false, hidden: false, open: false, disabled: false, textContent: '', dataset: {}, children: [],
     replaceChildren(...items) { this.children = items; }, appendChild(item) { this.children.push(item); return item; },
     click() { if (tag === 'a') { Object.assign(downloads.at(-1), { href: this.href, filename: this.download }); calls.push(['download']); } }, remove() {}
   });
-  for (const id of ['stateBadge', 'privacyNoticeText', 'mortalGuideSection', 'guideOpenEngineTab', 'runtimeDownload', 'engineProfileSummary', 'enginePairStatus', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'providerPresetGroup', 'providerPreset', 'protocolRow', 'apiProtocol', 'modelSuggestions', 'presetModelChips', 'discoveredModelsRow', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'manualConnection', 'manualConnectionSummary', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'thinkingEffortRow', 'thinkingEffort', 'timeoutSec', 'fillRefPricing', 'refPricingHint', 'priceCurrency', 'priceMultiplier', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'budgetDailyCost', 'budgetDailyTokensW', 'usageSection', 'usageDashboard', 'refreshUsage', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage', 'localManagerPanel', 'localManagerBadge', 'localManagerConnectBox', 'takeoverManager', 'cancelTakeover', 'localManagerWorkspace', 'localRunningBar', 'localRunningState', 'localRefreshManager', 'localStopEngine', 'localDisconnectManager', 'localModelsList', 'localDataDir', 'localRuntimesList', 'localManagerStatus', 'legacyPairDetails']) elements.set(id, makeNode());
+  for (const id of ['stateBadge', 'privacyNoticeText', 'mortalGuideSection', 'guideOpenEngineTab', 'runtimeDownload', 'engineProfileSummary', 'enginePairStatus', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'providerPresetGroup', 'providerPreset', 'protocolRow', 'apiProtocol', 'modelSuggestions', 'presetModelChips', 'discoveredModelsRow', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'manualConnection', 'manualConnectionSummary', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'thinkingEffortRow', 'thinkingEffort', 'timeoutSec', 'fillRefPricing', 'refPricingHint', 'priceCurrency', 'priceMultiplier', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'budgetDailyCost', 'budgetDailyTokensW', 'usageSection', 'usageDashboard', 'refreshUsage', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage', 'localManagerPanel', 'localManagerBadge', 'localManagerConnectBox', 'takeoverManager', 'cancelTakeover', 'managerTokenConnect', 'managerManualToken', 'toggleManagerManualToken', 'connectManagerWithToken', 'localManagerWorkspace', 'localRunningBar', 'localRunningState', 'localRefreshManager', 'localStopEngine', 'localDisconnectManager', 'localModelsList', 'localDataDir', 'localRuntimesList', 'localManagerStatus', 'legacyPairDetails']) elements.set(id, makeNode());
   elements.get('localManagerWorkspace').hidden = true;
   elements.get('cancelTakeover').hidden = true;
   for (const id of ['navChat', 'navEngine']) elements.set(id, { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
@@ -38,7 +38,7 @@ async function settings(initial = {}, { permission = true, permissionContains = 
     if (message.type === 'agent:usage') return usageResult || { ok: true, records: structuredClone(data.agentRunsV1 || []) };
     if (clearResult.ok) { delete data.agentRoundContextV1; delete data.agentRunsV1; }
     return clearResult;
-  } }, permissions: { request: async value => { calls.push(['permission', value]); return permission; }, contains: async () => permissionContains }, tabs: { create: async value => { calls.push(['tab', value]); } } }, MJModelConfigStore: require('../extension/model-config-store.js'), MJModelProfiles: require('../extension/model-profiles.js'), MJModelEndpoint: ChatEndpoint, MJEngineEndpoint: Endpoint });
+  } }, permissions: { request: async value => { calls.push(['permission', value]); return permission; }, contains: async () => permissionContains }, tabs: { create: async value => { calls.push(['tab', value]); }, ...(existingTabs !== undefined ? { query: async queryInfo => { calls.push(['tabQuery', queryInfo]); return existingTabs; }, update: async (tabId, props) => { calls.push(['tabUpdate', tabId, props]); if (failTabUpdate) throw new Error('TAB_GONE'); } } : {}) }, ...(existingTabs !== undefined ? { windows: { update: async (windowId, props) => { calls.push(['windowUpdate', windowId, props]); } } } : {}) }, MJModelConfigStore: require('../extension/model-config-store.js'), MJModelProfiles: require('../extension/model-profiles.js'), MJModelEndpoint: ChatEndpoint, MJEngineEndpoint: Endpoint });
   vm.runInContext(fs.readFileSync(require.resolve('../extension/options.js'), 'utf8'), context);
   await new Promise(resolve => setImmediate(resolve));
   const el = id => elements.get(id);
@@ -591,12 +591,55 @@ for (const change of ['cancel', 'profile', 'provider', 'clear']) test('late runt
   assert.equal(p.el('key').value, before); assert.notEqual(p.el('key').value, 'STALE_ANALYSIS_TOKEN');
 });
 
-test('one-click guide button connects Yuchen 582500, opens manager tab, and saves enabled config automatically', async () => {
+test('one-click guide button takes over in-page manager, auto-installs/starts/enables Yuchen 582500, and falls back to legacy pairing on older runtime', async () => {
   const initial = savedChat();
   const helper = require('../extension/local-runtime-pairing.js');
+  let installed = false, running = false;
+  const actions = [];
+  const snap = () => ({
+    format: 'local-model-manager-v1',
+    dataDir: 'C:\\managed',
+    models: [{ id: 'yuchen-582500', name: 'Yuchen 582500', installable: true, installed, state: running ? 'running' : installed ? 'installed' : 'not-installed' }],
+    runtimes: [],
+    operation: { state: 'succeeded', profile: 'yuchen-582500' },
+    bridge: running
+      ? { state: 'running', profile: 'yuchen-582500', url: 'http://127.0.0.1:17344/analyze', token: 'YUCHEN_INPAGE_TOKEN_12345' }
+      : { state: 'stopped', profile: null, url: null, token: null }
+  });
   const p = await settings(initial, {
     pairing: {
       ...helper,
+      requestManage: async ({ notify }) => {
+        notify({ pending: true, id: '1'.repeat(64) });
+        return { format: 'local-manager-session-v1', token: 'a'.repeat(64), origin: 'chrome-extension://' + 'a'.repeat(32) };
+      },
+      managerRequest: async (_token, path) => {
+        actions.push(path);
+        if (path === '/api/models/yuchen-582500/install') installed = true;
+        if (path === '/api/models/yuchen-582500/start') running = true;
+        return snap();
+      },
+      disconnectManage: async () => ({ ok: true })
+    }
+  });
+  await p.el('quickSelectBestMortal').onclick();
+  assert.equal(p.calls.some(c => c[0] === 'tab' && c[1].url === 'http://127.0.0.1:17343/'), true);
+  assert.deepEqual(actions.filter(x => x.startsWith('/api/models/')), ['/api/models/yuchen-582500/install', '/api/models/yuchen-582500/start']);
+  assert.equal(p.el('localManagerWorkspace').hidden, false);
+  assert.equal(p.data.modelConfig.provider, 'mjai');
+  assert.equal(p.data.modelConfig.engineProfile, 'yuchen-582500');
+  assert.equal(p.data.modelConfig.enabled, true);
+  assert.equal(p.data.modelConfig.apiKey, 'YUCHEN_INPAGE_TOKEN_12345');
+  assert.equal(p.data.analysisProviders.chat.apiKey, initial.modelConfig.apiKey);
+  assert.equal(p.el('stateBadge').dataset.active, 'true');
+  assert.match(p.el('guideStatus').textContent, /已启动并启用/);
+  await p.el('localDisconnectManager').onclick();
+
+  // Older runtime without /pair/manage/request falls back to legacy single-model pairing cleanly
+  const legacy = await settings(initial, {
+    pairing: {
+      ...helper,
+      requestManage: async () => { throw Object.assign(new Error('版本较旧'), { code: 'MANAGE_UNSUPPORTED', status: 404 }); },
       connect: async (profile, { notify }) => {
         notify({ preparing: false, stage: null });
         notify({ preparing: true, stage: 'install' });
@@ -604,15 +647,10 @@ test('one-click guide button connects Yuchen 582500, opens manager tab, and save
       }
     }
   });
-  await p.el('quickSelectBestMortal').onclick();
-  assert.equal(p.calls.some(c => c[0] === 'tab' && c[1].url === 'http://127.0.0.1:17343/'), true);
-  assert.equal(p.data.modelConfig.provider, 'mjai');
-  assert.equal(p.data.modelConfig.engineProfile, 'yuchen-582500');
-  assert.equal(p.data.modelConfig.enabled, true);
-  assert.equal(p.data.modelConfig.apiKey, 'YUCHEN_AUTO_TOKEN');
-  assert.equal(p.data.analysisProviders.chat.apiKey, initial.modelConfig.apiKey);
-  assert.equal(p.el('stateBadge').dataset.active, 'true');
-  assert.match(p.el('guideStatus').textContent, /已完成连接并开启/);
+  await legacy.el('quickSelectBestMortal').onclick();
+  assert.equal(legacy.data.modelConfig.apiKey, 'YUCHEN_AUTO_TOKEN');
+  assert.equal(legacy.data.modelConfig.enabled, true);
+  assert.match(legacy.el('guideStatus').textContent, /已完成连接并开启/);
 });
 
 test('one-click guide button reports missing runtime cleanly without opening manager tab or saving', async () => {
@@ -621,6 +659,7 @@ test('one-click guide button reports missing runtime cleanly without opening man
   const p = await settings(initial, {
     pairing: {
       ...helper,
+      requestManage: async () => { throw new Error('Failed to fetch'); },
       connect: async () => { throw new Error('Failed to fetch'); }
     }
   });
@@ -1026,4 +1065,107 @@ test('unified custom preset reveals protocol selector while thinking effort and 
   await reloaded.submit();
   assert.equal('timeoutSec' in reloaded.data.modelConfig, false);
   assert.equal('thinkingEffort' in reloaded.data.modelConfig, false);
+});
+
+test('opening local manager reuses and focuses an existing 127.0.0.1:17343 tab and falls back to create if update fails', async () => {
+  const token = 'e'.repeat(64);
+  const makePairing = () => ({
+    supports: () => true,
+    apply: (s, r, p) => require('../extension/local-runtime-pairing.js').apply(s, r, p),
+    createManagerSession: () => require('../extension/local-runtime-pairing.js').createManagerSession(),
+    async requestManage({ notify }) {
+      notify({ pending: true, id: '1'.repeat(64) });
+      await new Promise(resolve => setImmediate(resolve));
+      return { format: 'local-manager-session-v1', token, origin: 'chrome-extension://' + 'a'.repeat(32) };
+    },
+    async managerRequest() {
+      return { format: 'local-model-manager-v1', models: [], runtimes: [], bridge: { state: 'stopped' }, operation: null };
+    },
+    disconnectManage: async () => ({ ok: true })
+  });
+
+  const reused = await settings({}, {
+    pairing: makePairing(),
+    existingTabs: [{ id: 42, windowId: 7, url: 'http://127.0.0.1:17343/' }]
+  });
+  await reused.el('takeoverManager').onclick();
+  assert.equal(reused.calls.some(c => c[0] === 'tabQuery' && c[1].url === 'http://127.0.0.1:17343/*'), true);
+  assert.equal(reused.calls.some(c => c[0] === 'tabUpdate' && c[1] === 42 && c[2].active === true), true);
+  assert.equal(reused.calls.some(c => c[0] === 'windowUpdate' && c[1] === 7 && c[2].focused === true), true);
+  assert.equal(reused.calls.some(c => c[0] === 'tab'), false);
+  await reused.el('localDisconnectManager').onclick();
+
+  const fallback = await settings({}, {
+    pairing: makePairing(),
+    existingTabs: [{ id: 99, windowId: 8, url: 'http://127.0.0.1:17343/' }],
+    failTabUpdate: true
+  });
+  await fallback.el('takeoverManager').onclick();
+  assert.equal(fallback.calls.some(c => c[0] === 'tabUpdate' && c[1] === 99), true);
+  assert.equal(fallback.calls.some(c => c[0] === 'tab' && c[1].url === 'http://127.0.0.1:17343/'), true);
+  await fallback.el('localDisconnectManager').onclick();
+});
+
+test('in-page management token takeover skips external tab, clears secret input, and completes pending quick enable', async () => {
+  const helper = require('../extension/local-runtime-pairing.js');
+  const sessionToken = 'f'.repeat(64);
+  let running = false;
+  const pendingTakeover = new Promise(() => {});
+  const snap = () => ({
+    format: 'local-model-manager-v1',
+    dataDir: 'C:\\managed',
+    models: [{ id: 'yuchen-582500', name: 'Yuchen 582500', installable: true, installed: true, state: running ? 'running' : 'installed' }],
+    runtimes: [],
+    operation: { state: 'succeeded', profile: 'yuchen-582500' },
+    bridge: running
+      ? { state: 'running', profile: 'yuchen-582500', url: 'http://127.0.0.1:17344/analyze', token: 'TOKEN_EXCHANGED_ENGINE_KEY' }
+      : { state: 'stopped', profile: null, url: null, token: null }
+  });
+  const p = await settings({}, {
+    pairing: {
+      ...helper,
+      requestManage: async ({ signal }) => new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('授权已取消。')), { once: true });
+        pendingTakeover.catch(() => {});
+      }),
+      exchangeManageToken: async raw => {
+        if (raw === 'BAD_MANAGEMENT_TOKEN_0000') throw Object.assign(new Error('管理 Token 无效或运行包已重启'), { code: 'INVALID_MANAGEMENT_TOKEN', status: 401 });
+        return { format: 'local-manager-session-v1', token: sessionToken, origin: 'chrome-extension://' + 'a'.repeat(32) };
+      },
+      managerRequest: async (token, path) => {
+        assert.equal(token, sessionToken);
+        if (path === '/api/models/yuchen-582500/start') running = true;
+        return snap();
+      },
+      disconnectManage: async () => ({ ok: true })
+    }
+  });
+
+  // Invalid token reports clear error and keeps workspace hidden
+  p.select('mjai');
+  p.el('managerManualToken').value = 'BAD_MANAGEMENT_TOKEN_0000';
+  await p.el('connectManagerWithToken').onclick();
+  assert.equal(p.el('localManagerWorkspace').hidden, true);
+  assert.match(p.el('localManagerStatus').textContent, /管理 Token 无效/);
+
+  // Clicking quick button starts waiting, then pasting terminal token takes over without opening any tab and auto-enables Yuchen 582500
+  const quickPromise = p.el('quickSelectBestMortal').onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  p.el('managerManualToken').value = 'VALID_MANAGEMENT_TOKEN_1234567890';
+  await p.el('connectManagerWithToken').onclick();
+  await quickPromise;
+
+  assert.equal(p.calls.some(c => c[0] === 'tab'), false);
+  assert.equal(p.el('managerManualToken').value, '');
+  assert.equal(p.sessionData.localManagerSessionV1, sessionToken);
+  assert.equal(p.el('localManagerWorkspace').hidden, false);
+  assert.equal(p.data.modelConfig.engineProfile, 'yuchen-582500');
+  assert.equal(p.data.modelConfig.enabled, true);
+  assert.equal(p.data.modelConfig.apiKey, 'TOKEN_EXCHANGED_ENGINE_KEY');
+
+  // Re-clicking quick button when already connected never opens any tab
+  p.calls.length = 0;
+  await p.el('quickSelectBestMortal').onclick();
+  assert.equal(p.calls.some(c => c[0] === 'tab'), false);
+  await p.el('localDisconnectManager').onclick();
 });

@@ -955,6 +955,31 @@ function selectEngineDraft(profile) {
   show('mjai');
   if ($('engineProfile')) $('engineProfile').value = engineProfiles?.activeId || profile;
 }
+const LOCAL_MANAGER_URL = 'http://127.0.0.1:17343/';
+async function openOrFocusManagerTab() {
+  try {
+    if (typeof ext?.tabs?.query === 'function' && typeof ext?.tabs?.update === 'function') {
+      const existing = await ext.tabs.query({ url: 'http://127.0.0.1:17343/*' });
+      const target = Array.isArray(existing)
+        ? (existing.find(tab => Number.isInteger(tab?.id) && tab.url === LOCAL_MANAGER_URL) || existing.find(tab => Number.isInteger(tab?.id)))
+        : null;
+      if (target) {
+        await ext.tabs.update(target.id, { active: true });
+        if (Number.isInteger(target.windowId) && typeof ext?.windows?.update === 'function') {
+          try { await ext.windows.update(target.windowId, { focused: true }); } catch (_) {}
+        }
+        return true;
+      }
+    }
+  } catch (_) {}
+  try {
+    if (typeof ext?.tabs?.create === 'function') {
+      await ext.tabs.create({ url: LOCAL_MANAGER_URL });
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
 async function startRuntimePairing({ profile, autoEnableAndSave = false, openManager = false, feedbackEls = [] } = {}) {
   const targets = feedbackEls.filter(Boolean);
   const report = text => {
@@ -989,7 +1014,7 @@ async function startRuntimePairing({ profile, autoEnableAndSave = false, openMan
         }
         if (openManager && !managerOpened) {
           managerOpened = true;
-          try { Promise.resolve(ext?.tabs?.create?.({ url: 'http://127.0.0.1:17343/' })).catch(() => {}); } catch (_) {}
+          openOrFocusManagerTab().catch(() => {});
         }
         report(autoEnableAndSave
           ? '已发送连接请求，请在管理页点一下「一键安装、启动并允许连接」（已安装模型点「启动并允许连接」），完成后将自动启用。'
@@ -1042,9 +1067,13 @@ if ($('connectRuntime')) $('connectRuntime').onclick = () => startRuntimePairing
   openManager: true,
   feedbackEls: [$('enginePairStatus')]
 });
+let quickEnableLocalModel = null;
 if ($('quickSelectBestMortal')) $('quickSelectBestMortal').onclick = () => {
   if (!engineProfiles?.profiles?.some(p => p.id === 'yuchen-582500')) return;
   selectEngineDraft('yuchen-582500');
+  if (typeof quickEnableLocalModel === 'function') {
+    return quickEnableLocalModel('yuchen-582500', [$('guideStatus'), $('enginePairStatus')]);
+  }
   return startRuntimePairing({
     profile: 'yuchen-582500',
     autoEnableAndSave: true,
@@ -1079,7 +1108,9 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
   let managerPollTimer = null;
   let managerGeneration = 0;
   let takeoverController = null;
+  let tokenExchangeController = null;
   let pendingAutoApplyProfile = null;
+  let pendingAutoPrepareProfile = null;
   let lastManagerModelsKey = null;
   let managerStorage = Promise.resolve();
   let managerPageHidden = false;
@@ -1103,10 +1134,10 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
     clearManagerPoll();
     if (!managerToken || managerPageHidden || managerMutation || managerSession.refreshing) return;
     const activeOp = managerSnapshot?.operation?.state === 'running' || ['starting', 'stopping'].includes(managerSnapshot?.bridge?.state);
-    if (currentProvider !== 'mjai' && !activeOp && !pendingAutoApplyProfile) return;
+    if (currentProvider !== 'mjai' && !activeOp && !pendingAutoApplyProfile && !pendingAutoPrepareProfile) return;
     managerPollTimer = setTimeout(() => { refreshLocalManager({ silent: true }); }, managerSession.retryDelay() || (activeOp ? 1200 : 2500));
   };
-  const syncManagerHeader = (state = managerToken ? managerSession.state : (takeoverController ? 'waiting' : 'idle')) => {
+  const syncManagerHeader = (state = managerToken ? managerSession.state : ((takeoverController || tokenExchangeController) ? 'waiting' : 'idle')) => {
     const hasSession = ['checking', 'connected', 'reconnecting'].includes(state);
     const labels = { checking: '正在验证', connected: '已连接', reconnecting: '正在重连', waiting: '等待确认', idle: '未连接' };
     const badge = $('localManagerBadge');
@@ -1117,7 +1148,8 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
     if ($('localManagerConnectBox')) $('localManagerConnectBox').hidden = hasSession;
     if ($('localManagerWorkspace')) $('localManagerWorkspace').hidden = !hasSession;
     if ($('takeoverManager')) $('takeoverManager').disabled = state === 'waiting' || hasSession;
-    if ($('cancelTakeover')) $('cancelTakeover').hidden = state !== 'waiting';
+    if ($('cancelTakeover')) $('cancelTakeover').hidden = !takeoverController;
+    if ($('connectManagerWithToken')) $('connectManagerWithToken').disabled = Boolean(tokenExchangeController) || hasSession;
   };
   const isBridgeApplied = (profile, bridge) => Boolean(
     bridge?.state === 'running' && bridge.profile === profile && bridge.url && bridge.token &&
@@ -1148,6 +1180,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
       if (isCurrent()) {
         status(msg);
         setManagerFeedback(msg);
+        if ($('guideStatus')) applyFeedback($('guideStatus'), msg);
         lastManagerModelsKey = null;
         renderLocalManager();
       }
@@ -1288,7 +1321,10 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
     managerMutation = null;
     takeoverController?.abort();
     takeoverController = null;
+    tokenExchangeController?.abort();
+    tokenExchangeController = null;
     pendingAutoApplyProfile = null;
+    pendingAutoPrepareProfile = null;
     managerToken = '';
     managerSnapshot = null;
     lastManagerModelsKey = null;
@@ -1328,13 +1364,15 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
     renderLocalManager();
     const generation = managerGeneration;
     const isCurrent = () => generation === managerGeneration && managerSession.owns(signal);
+    let followUpAction = null;
     try {
       const next = await MJLocalRuntimePairing.managerRequest(managerToken, '/api/status', { signal });
       if (!isCurrent()) return;
       const previousState = managerSession.state;
       managerSession.connected();
       managerSnapshot = next;
-      if (pendingAutoApplyProfile && next.operation?.state !== 'running' && !['starting', 'stopping'].includes(next.bridge?.state)) {
+      const idle = next.operation?.state !== 'running' && !['starting', 'stopping'].includes(next.bridge?.state);
+      if (pendingAutoApplyProfile && idle) {
         const target = pendingAutoApplyProfile;
         pendingAutoApplyProfile = null;
         if (next.bridge?.state === 'running' && next.bridge.profile === target && next.bridge.url && next.bridge.token) {
@@ -1345,8 +1383,37 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
           setManagerFeedback('启动失败：' + (next.operation.error || '请查看运行包终端。'));
           return;
         }
-      }
-      if (next.operation?.state === 'failed') {
+      } else if (pendingAutoPrepareProfile && idle) {
+        const target = pendingAutoPrepareProfile;
+        const model = next.models.find(m => m.id === target);
+        if (next.operation?.state === 'failed' && (!next.operation.profile || next.operation.profile === target)) {
+          pendingAutoPrepareProfile = null;
+          setManagerFeedback('操作失败：' + (next.operation.error || '请查看运行包终端。'));
+        } else if (!model || model.installable !== true || model.state === 'invalid') {
+          pendingAutoPrepareProfile = null;
+          setManagerFeedback('该模型当前不可自动安装或启动，请在下方检查安装状态。');
+        } else if (next.bridge?.state === 'running' && next.bridge.profile === target && next.bridge.url && next.bridge.token) {
+          pendingAutoPrepareProfile = null;
+          await applyRunningBridge(target, next.bridge, model.name, isCurrent);
+        } else if (!model.installed) {
+          followUpAction = () => mutateLocalManager(
+            '/api/models/' + encodeURIComponent(target) + '/install',
+            {},
+            '正在安装 ' + (model.name || target) + '，安装完成后将自动启动并启用…',
+            null,
+            target
+          );
+        } else {
+          pendingAutoPrepareProfile = null;
+          followUpAction = () => mutateLocalManager(
+            '/api/models/' + encodeURIComponent(target) + '/start',
+            {},
+            '正在启动 ' + (model.name || target) + '，启动完成后将自动启用…',
+            target,
+            null
+          );
+        }
+      } else if (next.operation?.state === 'failed') {
         setManagerFeedback('操作失败：' + (next.operation.error || '请查看运行包终端。'));
       } else if (next.operation?.state === 'running') {
         setManagerFeedback(LM_STAGES[next.operation.stage] || '操作进行中，请稍候…');
@@ -1365,25 +1432,42 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
       if (isCurrent()) {
         managerSession.finish(signal);
         renderLocalManager();
-        scheduleManagerPoll();
+        if (!followUpAction) scheduleManagerPoll();
       }
     }
+    if (followUpAction && generation === managerGeneration) {
+      await followUpAction();
+    }
   };
-  const mutateLocalManager = async (path, body = {}, pendingText = '已发送操作，等待本机服务响应…', autoApplyProfile = null) => {
+  const mutateLocalManager = async (path, body = {}, pendingText = '已发送操作，等待本机服务响应…', autoApplyProfile = null, autoPrepareProfile = null) => {
     if (!managerToken || managerMutation || managerSession.state !== 'connected' || managerPageHidden) return;
     const controller = new AbortController();
     managerMutation = controller;
     pendingAutoApplyProfile = autoApplyProfile;
+    pendingAutoPrepareProfile = autoPrepareProfile;
     clearManagerPoll();
     managerSession.cancel();
     renderLocalManager();
     setManagerFeedback(pendingText);
     const generation = managerGeneration;
+    let shouldAdvance = false;
     try {
       const next = await MJLocalRuntimePairing.managerRequest(managerToken, path, { method: 'POST', body, signal: controller.signal });
       if (generation !== managerGeneration) return;
       managerSnapshot = next;
-      if (next.operation?.state === 'failed') setManagerFeedback('操作失败：' + (next.operation.error || '请重试。'));
+      if (next.operation?.state === 'failed') {
+        pendingAutoApplyProfile = null;
+        pendingAutoPrepareProfile = null;
+        setManagerFeedback('操作失败：' + (next.operation.error || '请重试。'));
+      } else if (next.operation?.state !== 'running' && !['starting', 'stopping'].includes(next.bridge?.state)) {
+        if (pendingAutoPrepareProfile) {
+          const targetModel = next.models?.find(m => m.id === pendingAutoPrepareProfile);
+          if (targetModel?.installed) shouldAdvance = true;
+          else pendingAutoPrepareProfile = null;
+        } else if (pendingAutoApplyProfile && next.bridge?.state === 'running' && next.bridge.profile === pendingAutoApplyProfile) {
+          shouldAdvance = true;
+        }
+      }
     } catch (error) {
       if (generation !== managerGeneration) return;
       if (managerSessionExpired(error)) {
@@ -1393,23 +1477,41 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
       if (!error?.status || error.status >= 500) managerUnavailable();
       else {
         pendingAutoApplyProfile = null;
+        pendingAutoPrepareProfile = null;
         setManagerFeedback(error.message || '操作失败，请重试。');
       }
     } finally {
       if (generation === managerGeneration) {
         managerMutation = null;
         renderLocalManager();
-        scheduleManagerPoll();
+        if (!shouldAdvance) scheduleManagerPoll();
       }
     }
+    if (shouldAdvance && generation === managerGeneration) {
+      await refreshLocalManager({ silent: true });
+    }
   };
-  const startManagerTakeover = async () => {
-    if (takeoverController || managerToken) return;
+  const activateManagerSession = async (token, gen) => {
+    managerToken = token;
+    managerSession.reset();
+    renderLocalManager();
+    setManagerFeedback('正在验证本机管理会话并读取模型目录…');
+    await queueManagerStorage(() => ext?.storage?.session?.set?.({ [LOCAL_MANAGER_SESSION_KEY]: token }));
+    if (gen !== managerGeneration) return;
+    await refreshLocalManager({ silent: true });
+  };
+  const startManagerTakeover = async ({ autoPrepareProfile = null, fallbackLegacyPair = false, feedbackEls = [] } = {}) => {
+    if (takeoverController || tokenExchangeController || managerToken) return;
+    const reportAll = text => {
+      setManagerFeedback(text);
+      for (const el of feedbackEls) if (el) applyFeedback(el, text);
+    };
     const controller = new AbortController();
     takeoverController = controller;
+    if (autoPrepareProfile) pendingAutoPrepareProfile = autoPrepareProfile;
     const gen = ++managerGeneration;
     syncManagerHeader('waiting');
-    setManagerFeedback('正在请求本机访问权限…');
+    reportAll('正在请求本机访问权限…');
     let opened = false;
     try {
       const allowed = await ext.permissions.request({ origins: ['http://127.0.0.1/*'] });
@@ -1421,39 +1523,109 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
           if (gen !== managerGeneration || controller.signal.aborted) return;
           if (!opened) {
             opened = true;
-            try { Promise.resolve(ext?.tabs?.create?.({ url: 'http://127.0.0.1:17343/' })).catch(() => {}); } catch (_) {}
+            openOrFocusManagerTab().catch(() => {});
           }
-          setManagerFeedback('已自动打开本机确认页，请在页面顶部点击允许；确认后可关闭该页，之后全程在此页内管理。');
+          reportAll('已自动打开本机确认页，请在页面顶部点击允许（跨浏览器或不想跳转也可直接展开下方粘贴终端管理 Token）；确认后全程在此页内管理。');
         }
       });
       if (gen !== managerGeneration || controller.signal.aborted) return;
       takeoverController = null;
-      managerToken = result.token;
-      managerSession.reset();
-      renderLocalManager();
-      setManagerFeedback('正在验证本机管理会话并读取模型目录…');
-      await queueManagerStorage(() => ext?.storage?.session?.set?.({ [LOCAL_MANAGER_SESSION_KEY]: result.token }));
-      if (gen !== managerGeneration) return;
-      await refreshLocalManager({ silent: true });
+      await activateManagerSession(result.token, gen);
     } catch (error) {
       if (gen !== managerGeneration) return;
       takeoverController = null;
       syncManagerHeader('idle');
       if (controller.signal.aborted) {
-        setManagerFeedback('已取消等待连接授权。');
+        pendingAutoPrepareProfile = null;
+        reportAll('已取消等待连接授权。');
       } else if (error.message === 'Failed to fetch') {
-        setManagerFeedback('未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1～2 步：下载解压并双击 start.cmd，再回来点「连接并管理模型」。');
+        pendingAutoPrepareProfile = null;
+        reportAll('未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1～2 步：下载解压并双击 start.cmd，再回来点「连接并管理模型」。');
       } else if (error.code === 'MANAGE_UNSUPPORTED') {
+        pendingAutoPrepareProfile = null;
         if ($('legacyPairDetails')) $('legacyPairDetails').open = true;
-        setManagerFeedback(error.message);
+        if (fallbackLegacyPair && autoPrepareProfile) {
+          return startRuntimePairing({
+            profile: autoPrepareProfile,
+            autoEnableAndSave: true,
+            openManager: true,
+            feedbackEls
+          });
+        }
+        reportAll(error.message);
       } else {
-        setManagerFeedback(error.message || '连接授权未完成，请重试。');
+        pendingAutoPrepareProfile = null;
+        reportAll(error.message || '连接授权未完成，请重试。');
       }
     }
   };
+  const connectManagerWithToken = async () => {
+    if (tokenExchangeController || managerToken || typeof MJLocalRuntimePairing?.exchangeManageToken !== 'function') return;
+    const rawToken = ($('managerManualToken')?.value || '').trim();
+    if (!rawToken) {
+      setManagerFeedback('请先粘贴 start.cmd 终端显示的完整管理 Token。');
+      return;
+    }
+    if (takeoverController) {
+      takeoverController.abort();
+      takeoverController = null;
+    }
+    const controller = new AbortController();
+    tokenExchangeController = controller;
+    const gen = ++managerGeneration;
+    syncManagerHeader('waiting');
+    setManagerFeedback('正在请求本机访问权限…');
+    try {
+      const allowed = await ext.permissions.request({ origins: ['http://127.0.0.1/*'] });
+      if (gen !== managerGeneration || controller.signal.aborted) return;
+      if (!allowed) throw new Error('未授予本机访问权限，无法连接本机服务。');
+      setManagerFeedback('正在使用管理 Token 验证并接管本机服务…');
+      const result = await MJLocalRuntimePairing.exchangeManageToken(rawToken, { signal: controller.signal });
+      if (gen !== managerGeneration || controller.signal.aborted) return;
+      tokenExchangeController = null;
+      if ($('managerManualToken')) $('managerManualToken').value = '';
+      await activateManagerSession(result.token, gen);
+    } catch (error) {
+      if (gen !== managerGeneration) return;
+      tokenExchangeController = null;
+      syncManagerHeader('idle');
+      if (controller.signal.aborted) {
+        setManagerFeedback('已取消本机管理连接。');
+      } else if (error.message === 'Failed to fetch') {
+        setManagerFeedback('未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1～2 步：下载解压并双击 start.cmd，再重试。');
+      } else {
+        setManagerFeedback(error.message || '管理 Token 授权未完成，请重试。');
+      }
+    }
+  };
+  quickEnableLocalModel = async (profile, feedbackEls = []) => {
+    if (!MJLocalRuntimePairing.supports(profile)) return;
+    if (managerToken) {
+      pendingAutoPrepareProfile = profile;
+      if (!managerMutation) await refreshLocalManager({ silent: true });
+      return;
+    }
+    return startManagerTakeover({ autoPrepareProfile: profile, fallbackLegacyPair: true, feedbackEls });
+  };
 
   if ($('takeoverManager')) $('takeoverManager').onclick = () => startManagerTakeover();
-  if ($('cancelTakeover')) $('cancelTakeover').onclick = () => { takeoverController?.abort(); };
+  if ($('cancelTakeover')) $('cancelTakeover').onclick = () => { pendingAutoPrepareProfile = null; takeoverController?.abort(); };
+  if ($('connectManagerWithToken')) $('connectManagerWithToken').onclick = () => connectManagerWithToken();
+  if ($('managerManualToken')) {
+    $('managerManualToken').onkeydown = event => {
+      if (event?.key === 'Enter') { event.preventDefault?.(); connectManagerWithToken(); }
+    };
+  }
+  if ($('toggleManagerManualToken') && $('managerManualToken')) {
+    $('toggleManagerManualToken').onclick = () => {
+      const input = $('managerManualToken');
+      const btn = $('toggleManagerManualToken');
+      const revealed = input.type === 'text';
+      input.type = revealed ? 'password' : 'text';
+      btn.textContent = revealed ? '显示' : '隐藏';
+      btn.setAttribute?.('aria-pressed', String(!revealed));
+    };
+  }
   if ($('localRefreshManager')) $('localRefreshManager').onclick = () => refreshLocalManager({ silent: false });
   if ($('localStopEngine')) $('localStopEngine').onclick = () => mutateLocalManager('/api/stop', {}, '正在停止分析服务…');
   if ($('localDisconnectManager')) $('localDisconnectManager').onclick = () => disconnectLocalManager({ notifyServer: true, messageText: '已断开本机服务连接。' });

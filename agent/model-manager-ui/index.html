@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>本机模型管理 · 雀魂助手</title>
+<title>本机模型管理 · Majsoul Agent</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -12,19 +12,21 @@
   <aside class="sidebar" aria-label="服务导航">
     <div class="sidebar-brand">
       <div class="brand">
-        <span class="mark" aria-hidden="true">雀</span>
-        <span class="brand-text"><strong>雀魂助手</strong><span class="brand-sub">本机管理</span></span>
+        <span class="brand-mark" aria-hidden="true">雀</span>
+        <span class="brand-text"><strong>Majsoul Agent</strong></span>
       </div>
     </div>
     <div class="sidebar-nav-wrap">
-      <p class="nav-group-label" aria-hidden="true">管理面板</p>
+      <p class="nav-group-label" aria-hidden="true">本机服务</p>
       <nav class="navigation" aria-label="当前位置">
         <span class="nav-item" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4M18 9h4m-4 6h4"/></svg><span class="nav-copy"><span class="nav-title">本机模型管理</span><span class="nav-sub">安装、校验与启停本地引擎</span></span></span>
       </nav>
     </div>
     <div class="sidebar-footer">
-      <span id="connection" class="badge">未连接</span>
-      <button type="button" id="themeToggle" class="icon-btn" aria-label="切换深色模式" title="切换深色模式">深色</button>
+      <div class="sidebar-footer-row">
+        <span id="connection" class="status-pill" data-active="false">未连接</span>
+        <button type="button" id="themeToggle" class="icon-btn" aria-label="切换到黑夜模式" title="切换到黑夜模式">深色</button>
+      </div>
     </div>
   </aside>
 
@@ -35,87 +37,125 @@
           <h1>本机模型管理</h1>
           <p class="subtitle">安装与启停本机麻将引擎，仅对已授权扩展开放。</p>
         </div>
-        <button type="button" id="disconnect" class="secondary" hidden>断开连接</button>
+        <div class="heading-actions">
+          <button type="button" id="disconnect" class="secondary" hidden>断开连接</button>
+        </div>
       </div>
 
-      <section id="access" class="card access" aria-labelledby="accessTitle">
-        <h2 id="accessTitle">手动连接</h2>
-        <p class="hint">双击 <code>start.cmd</code> 会自动连接；手动启动时可在此粘贴管理 Token。</p>
-        <form id="connectForm">
-          <label for="managementToken">管理 Token</label>
-          <div class="connect-row">
-            <div class="secret-row">
-              <input id="managementToken" class="mono-input" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴终端显示的管理 Token" required maxlength="4096">
-              <button type="button" id="toggleManagementToken" class="secret-toggle" aria-pressed="false">显示</button>
+      <p class="notice"><span class="notice-mark" aria-hidden="true">提示</span><span>本地引擎仅在本机运行，不上传第三方且不产生 API 费用。兼容东风、半庄等四麻局面，社区权重不等同官网 Mortal 4.1。</span></p>
+
+      <p id="message" class="feedback-line" role="status" aria-live="polite">未连接，不会安装或运行任何模型。</p>
+
+      <div class="workspace-grid">
+        <div class="primary-column">
+          <section id="access" class="config-card access" aria-labelledby="accessTitle">
+            <div class="section-head">
+              <h2 id="accessTitle">手动连接</h2>
             </div>
-            <button type="submit" id="connect">连接本机服务</button>
-          </div>
-        </form>
-      </section>
-
-      <p id="message" role="status" aria-live="polite">未连接，不会安装或运行任何模型。</p>
-
-      <div id="workspace" hidden>
-        <section id="pairing" class="pairing-area" aria-label="扩展连接请求"></section>
-
-        <details class="card guide-banner" open>
-          <summary>首次使用：配置推荐模型 Yuchen1457/mortal-582500</summary>
-          <p class="hint">社区 Mortal v4 权重（124.7 MiB，四麻半庄）；轻量免 Python 可选 Akagi v3。</p>
-          <ol class="guide-steps">
-            <li>在扩展点击「连接并启用 Yuchen 582500」发起连接。</li>
-            <li>回到本页顶部提示卡片，点击「一键安装、启动并允许连接」（已安装模型将直接启动并批准）。</li>
-            <li>完成后扩展自动保存并开启分析，回牌局面板勾选「调用模型」即可使用。</li>
-          </ol>
-        </details>
-
-        <section class="card running" aria-labelledby="runningTitle">
-          <div class="running-copy">
-            <h2 id="runningTitle">当前分析服务</h2>
-            <p id="runningState">未运行</p>
-          </div>
-          <div class="running-actions">
-            <button id="stop" type="button" class="danger" disabled>停止分析服务</button>
-          </div>
-          <details id="analysisConfig" hidden>
-            <summary>手动查看分析凭据</summary>
-            <p class="hint">推荐直接在扩展设置点击「连接所选模型」自动配对。</p>
-            <label for="analysisEndpoint">分析接口</label>
-            <div class="copy-row">
-              <input id="analysisEndpoint" class="mono-input" readonly>
-              <button type="button" id="copyEndpoint" class="secondary">复制接口</button>
+            <div class="section-content">
+              <p class="hint">双击 <code>start.cmd</code> 会在系统默认浏览器自动连接；若跨浏览器、不同配置文件、无痕窗口或手动启动未自动登录，可在此粘贴终端显示的管理 Token。</p>
+              <form id="connectForm">
+                <div class="field-group">
+                  <label for="managementToken">管理 Token</label>
+                  <div class="connect-row">
+                    <div class="secret-row">
+                      <input id="managementToken" class="mono-input" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴终端显示的管理 Token" required maxlength="4096">
+                      <button type="button" id="toggleManagementToken" class="secret-toggle" aria-pressed="false" aria-label="显示管理 Token" title="显示"><svg class="icon-eye" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg><svg class="icon-eye-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg></button>
+                    </div>
+                    <button type="submit" id="connect">连接本机服务</button>
+                  </div>
+                </div>
+              </form>
             </div>
-            <label for="analysisToken">分析 Bearer Token</label>
-            <div class="copy-row">
-              <div class="secret-row">
-                <input id="analysisToken" class="mono-input" type="password" readonly autocomplete="off">
-                <button type="button" id="toggleAnalysisToken" class="secret-toggle" aria-pressed="false">显示</button>
+          </section>
+
+          <div id="workspace" hidden>
+            <section id="pairing" class="pairing-area" aria-label="扩展连接请求"></section>
+
+            <section class="config-card catalog-card" aria-labelledby="directoryTitle">
+              <div class="section-head">
+                <div class="section-head-copy">
+                  <h2 id="directoryTitle">模型目录</h2>
+                  <p id="directorySummary" class="section-lead"></p>
+                </div>
+                <button id="refresh" type="button" class="secondary">刷新状态</button>
               </div>
-              <button type="button" id="copyToken" class="secondary">复制分析 Token</button>
-            </div>
-            <p class="hint">停止服务后此 Token 自动失效。</p>
-          </details>
-        </section>
 
-        <section class="catalog-section" aria-labelledby="directoryTitle">
-          <div class="section-heading">
-            <div>
-              <h2 id="directoryTitle">模型目录</h2>
-              <p id="directorySummary" class="hint"></p>
-            </div>
-            <button id="refresh" type="button" class="secondary">刷新状态</button>
+              <section class="lm-running running" aria-labelledby="runningTitle">
+                <div class="lm-running-copy">
+                  <span id="runningTitle" class="lm-running-label">当前分析服务</span>
+                  <strong id="runningState">未运行</strong>
+                </div>
+                <div class="running-actions">
+                  <button id="stop" type="button" class="danger-ghost" disabled>停止服务</button>
+                </div>
+                <details id="analysisConfig" class="inline-details" hidden>
+                  <summary>手动查看分析凭据</summary>
+                  <p class="hint">推荐直接在扩展设置点击「连接并管理模型」或「连接所选模型」自动配对。</p>
+                  <div class="field-group">
+                    <label for="analysisEndpoint">分析接口</label>
+                    <div class="copy-row">
+                      <input id="analysisEndpoint" class="mono-input" readonly>
+                      <button type="button" id="copyEndpoint" class="secondary">复制接口</button>
+                    </div>
+                  </div>
+                  <div class="field-group">
+                    <label for="analysisToken">分析 Bearer Token</label>
+                    <div class="copy-row">
+                      <div class="secret-row">
+                        <input id="analysisToken" class="mono-input" type="password" readonly autocomplete="off">
+                        <button type="button" id="toggleAnalysisToken" class="secret-toggle" aria-pressed="false" aria-label="显示分析 Token" title="显示"><svg class="icon-eye" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg><svg class="icon-eye-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg></button>
+                      </div>
+                      <button type="button" id="copyToken" class="secondary">复制分析 Token</button>
+                    </div>
+                  </div>
+                  <p class="hint">停止服务后此 Token 自动失效。</p>
+                </details>
+              </section>
+
+              <div id="models" class="models"></div>
+            </section>
           </div>
-          <div id="models" class="models"></div>
-        </section>
+        </div>
 
-        <details class="card assets">
-          <summary id="assetsTitle">安装目录与运行环境</summary>
-          <dl>
-            <dt>安装目录</dt>
-            <dd id="dataDirectory" class="mono-text">未提供</dd>
-          </dl>
-          <p class="hint">删除模型时保留共享运行环境。</p>
-          <div id="runtimes"></div>
-        </details>
+        <aside class="side-rail" aria-label="推荐指南与运行环境">
+          <details class="lower-section onboarding-card" open>
+            <summary>推荐：首次配置本地模型</summary>
+            <div class="section-body">
+              <div class="guide-recommend">
+                <span class="guide-tag">推荐</span>
+                <strong>Yuchen1457/mortal-582500</strong>
+                <p class="hint">社区 Mortal v4 权重（124.7 MiB），本机免费运行，不消耗 API 费用。</p>
+              </div>
+              <ol class="guide-steps">
+                <li>
+                  <strong>在扩展发起连接</strong>
+                  <span>在扩展设置页点击「连接并管理模型」或「连接并启用 Yuchen 582500」。</span>
+                </li>
+                <li>
+                  <strong>在本页确认授权</strong>
+                  <span>回到本页顶部提示卡片，点击允许连接或一键安装、启动并允许连接。</span>
+                </li>
+                <li>
+                  <strong>回到牌局开启分析</strong>
+                  <span>扩展将自动保存并开启分析，回到牌局面板勾选「调用模型」即可使用。</span>
+                </li>
+              </ol>
+            </div>
+          </details>
+
+          <details id="assetsSection" class="lower-section assets" hidden>
+            <summary id="assetsTitle">安装目录与运行环境</summary>
+            <div class="section-body">
+              <dl class="assets-dl">
+                <dt>安装目录</dt>
+                <dd id="dataDirectory" class="mono-text">未提供</dd>
+              </dl>
+              <p class="hint">删除模型时保留共享运行环境。</p>
+              <div id="runtimes" class="runtimes-list"></div>
+            </div>
+          </details>
+        </aside>
       </div>
 
       <footer>模型与推理默认关闭；社区权重不等同官网 Mortal 4.1。</footer>

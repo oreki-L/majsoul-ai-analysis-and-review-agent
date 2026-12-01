@@ -80,6 +80,7 @@ async function createManager({ root = path.join(__dirname, '../research/evidence
   for (const p of catalog.models) states.set(p.id, await installation.inspect(p.id));
   await refreshRuntimes();
   const access = createAccess(accessOptions);
+  const rawSecret = Buffer.from(token);
   const secret = Buffer.from('Bearer ' + token);
   function status() {
     const currentBridge = bridge.state === 'running' && active?.ready === false ? { ...bridge, state: 'error', error: 'ENGINE_UNAVAILABLE' } : bridge;
@@ -189,6 +190,15 @@ async function createManager({ root = path.join(__dirname, '../research/evidence
         else if (req.url === '/pair/manage/claim') {
           reply(200, access.claimManage(body.id, origin, body.nonce));
         }
+        else if (req.url === '/pair/manage/exchange') {
+          const submitted = typeof body?.token === 'string' ? body.token.trim() : '';
+          const given = Buffer.from(submitted);
+          if (!submitted || given.length !== rawSecret.length || !crypto.timingSafeEqual(rawSecret, given)) {
+            reply(401, { error: 'INVALID_MANAGEMENT_TOKEN' });
+            return;
+          }
+          reply(200, access.issueExtSession(origin));
+        }
         else reply(404, { error: 'NOT_FOUND' });
       } catch (e) { reply(400, { error: publicError(e) }); }
       return;
@@ -285,13 +295,22 @@ async function main(argv, { opener = openBrowser, managerFactory = createManager
   let manager;
   try { manager = await managerFactory(options); }
   catch (error) {
-    if (open && error.code === 'EADDRINUSE') { await openBrowser(`http://127.0.0.1:${options.port ?? 17343}/`); console.log('Manager already running; opened its page.'); return; }
+    if (open && error.code === 'EADDRINUSE') {
+      const existingPort = options.port ?? 17343;
+      await opener(`http://127.0.0.1:${existingPort}/`);
+      console.log(`Manager already running on http://127.0.0.1:${existingPort}/; opened its page.`);
+      console.log('检测到已有管理服务正在运行，未重新签发登录会话。若管理页提示 UNAUTHORIZED（例如旧服务未带 --open 启动、浏览器曾重启或切换了浏览器/配置文件），请先关闭原来的管理终端或占用端口的旧进程，再重新双击 start.cmd。');
+      return;
+    }
     throw error;
   }
   console.log(`Model manager: http://127.0.0.1:${manager.server.address().port}/`);
   try {
-    if (open) await opener(manager.launchUrl());
-    else console.log(`Management bearer token (advanced manual access; not saved): ${manager.token}`);
+    if (open) {
+      await opener(manager.launchUrl());
+      console.log(`Management bearer token (fallback for another browser/profile; not saved): ${manager.token}`);
+      console.log('若扩展所在浏览器未自动登录（跨浏览器、不同配置文件或无痕窗口），可直接在扩展设置页粘贴上方管理 Token 免跳转接管，或回到默认浏览器管理页确认/手动连接。');
+    } else console.log(`Management bearer token (advanced manual access; not saved): ${manager.token}`);
   } catch (error) { await manager.close(); throw error; }
   let stopping = false; const shutdown = () => { if (stopping) return; stopping = true; manager.close().catch(() => { process.exitCode = 1; }); };
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, shutdown);
