@@ -195,7 +195,7 @@ export function buildExtensions(destination = join(root, 'dist'), options = {}) 
   const pkg = json(join(root, 'package.json'));
   const project = pkg.name;
   const runtimeReleaseVersion = options.runtimeReleaseVersion !== undefined
-    ? options.runtimeReleaseVersion
+    ? (options.runtimeReleaseVersion || undefined)
     : (typeof pkg.modelManagerRelease === 'string' && pkg.modelManagerRelease ? pkg.modelManagerRelease : undefined);
   if (runtimeReleaseVersion !== undefined && (!/^\d+\.\d+\.\d+$/.test(runtimeReleaseVersion) ||
       profiles.some(({ manifest }) => compareSemver(runtimeReleaseVersion, manifest.version) > 0))) {

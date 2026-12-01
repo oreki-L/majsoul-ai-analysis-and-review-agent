@@ -200,9 +200,12 @@ test('all target builds all 6 Chromium and Firefox directories and CLI defaults 
       assert.equal('service_worker' in manifest.background, false);
       assert.equal(manifest.browser_specific_settings?.gecko?.strict_min_version, '128.0');
     }
+    const expectedDefaultRuntime = typeof pkg.modelManagerRelease === 'string' ? pkg.modelManagerRelease : '';
     for (const index of [0, 2, 3, 5]) {
-      assert.match(readFileSync(join(outputs[index], 'options.html'), 'utf8'), /data-model-manager-release=""/);
+      assert.ok(readFileSync(join(outputs[index], 'options.html'), 'utf8').includes(`data-model-manager-release="${expectedDefaultRuntime}"`));
     }
+    const noRuntime = buildExtensions(join(temporary, 'no-runtime'), { target: 'chromium', runtimeReleaseVersion: '' });
+    assert.ok(readFileSync(join(noRuntime[0], 'options.html'), 'utf8').includes('data-model-manager-release=""'));
     assert.throws(() => buildExtensions(temporary, { runtimeReleaseVersion: '9.9.9' }), /not newer than the extension version/);
     assert.throws(() => buildExtensions(temporary, { runtimeReleaseVersion: 'bad' }), /valid semver/);
     const earlier = buildExtensions(join(temporary, 'earlier'), { target: 'chromium', runtimeReleaseVersion: '0.16.10' });
