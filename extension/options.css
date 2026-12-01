@@ -269,15 +269,6 @@ body {
   content: "飞书与 Webhook 战绩推送";
 }
 
-#navUpdate::before {
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m15.5 11.5-3.5-3.5-3.5 3.5'/%3E%3Cpath d='M12 16V8'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m15.5 11.5-3.5-3.5-3.5 3.5'/%3E%3Cpath d='M12 16V8'/%3E%3C/svg%3E");
-}
-
-#navUpdate::after {
-  content: "检查版本与升级说明";
-}
-
 .navigation button:hover,
 .navigation a:hover {
   background: var(--surface-soft);
@@ -442,13 +433,19 @@ main,
   color: var(--accent);
 }
 
-.header-update-btn[data-has-update="true"] {
+.header-update-btn[data-has-update="true"],
+.header-update-btn[aria-current="page"] {
   border-color: var(--accent-pill-border);
   background: var(--accent-soft);
   color: var(--accent);
 }
 
-.header-update-btn[data-has-update="true"]:hover:not(:disabled) {
+.header-update-btn[aria-current="page"] {
+  font-weight: 700;
+}
+
+.header-update-btn[data-has-update="true"]:hover:not(:disabled),
+.header-update-btn[aria-current="page"]:hover:not(:disabled) {
   border-color: var(--accent);
 }
 

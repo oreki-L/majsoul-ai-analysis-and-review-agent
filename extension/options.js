@@ -118,7 +118,7 @@ function engineProfileLabel(item) {
   return MJModelConfigStore.engineProfileLabels?.[item.id] || item.name;
 }
 function syncNavCurrent(activeId) {
-  for (const id of ['navChat', 'navEngine', 'navUpdate', 'navChannels']) {
+  for (const id of ['navChat', 'navEngine', 'headerCheckUpdate', 'navChannels']) {
     const tab = $(id);
     if (!tab) continue;
     if (id === activeId) tab.setAttribute('aria-current', 'page');
@@ -129,7 +129,7 @@ function showUpdateView() {
   if ($('modelSettings')) $('modelSettings').hidden = true;
   if ($('channelSettings')) $('channelSettings').hidden = true;
   if ($('updateSettings')) $('updateSettings').hidden = false;
-  syncNavCurrent('navUpdate');
+  syncNavCurrent('headerCheckUpdate');
 }
 function show(provider) {
   const c = drafts[provider] || defaults(provider), engine = provider === 'mjai';
@@ -202,7 +202,6 @@ for (const [id, provider] of [['navChat', 'chat'], ['navEngine', 'mjai']]) {
     else syncNavCurrent(id);
   };
 }
-if ($('navUpdate')) $('navUpdate').onclick = () => { showUpdateView(); };
 $('engineProfile').onchange = () => {
   cancelDiagnostic(); configStore.invalidate();
   const next = $('engineProfile').value;
