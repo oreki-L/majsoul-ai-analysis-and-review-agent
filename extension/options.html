@@ -112,23 +112,32 @@
 </div>
 </main>
 <section id="updateSettings" class="settings-panel" hidden aria-labelledby="updatePageTitle">
-<div class="page-heading"><div class="heading-copy"><h1 id="updatePageTitle">版本与更新</h1><p>核对扩展正式版更新、查看更新说明与升级指引。</p></div></div>
+<div class="page-heading"><div class="heading-copy"><h1 id="updatePageTitle">版本与更新</h1><p>检查与更新扩展版本。</p></div></div>
 <div class="update-page-grid">
 <section id="updateSection" class="config-card update-card">
 <div class="section-head"><h2>版本状态</h2></div>
 <div class="section-body">
 <p id="updateMeta" class="hint update-meta"></p>
 <label class="switch-line compact-switch"><span>每日自动检查</span><input id="autoCheckUpdate" type="checkbox"></label>
-<div class="actions compact update-actions"><button type="button" id="checkUpdate" class="primary-secondary">检查更新</button><a id="updateReleasePage" class="action-link" target="_blank" rel="noopener noreferrer">查看发布页</a></div>
+<div class="actions compact update-actions"><button type="button" id="checkUpdate" class="primary-secondary">检查更新</button><button type="button" id="reloadExtension">重载扩展</button><a id="updateReleasePage" class="action-link" target="_blank" rel="noopener noreferrer">查看发布页</a></div>
 <p id="updateStatus" class="feedback-line" role="status" aria-live="polite"></p>
 <div id="updateResult" class="update-result" hidden>
 <p id="updateHeadline" class="update-headline"></p>
-<p class="link-row update-links"><a id="updateDownload" class="action-link" target="_blank" rel="noopener noreferrer" hidden>下载更新包</a><button type="button" id="reloadExtension" class="primary-secondary" hidden>重载扩展</button></p>
-<div id="updateNotes" class="update-notes" hidden></div>
-<p class="hint update-upgrade-guide">更新方法：在扩展文件夹内双击 <code>update.cmd</code>（macOS/Linux 运行 <code>update.sh</code>）自动校验并覆盖原来的扩展文件夹，或点「下载更新包」手动解压覆盖；完成后点<strong>重载扩展</strong>（或到浏览器扩展管理页点刷新）即可生效。请勿先删除旧扩展或移动文件夹，以免已保存的配置与数据丢失。</p>
+<p class="link-row update-links"><a id="updateDownload" class="action-link" target="_blank" rel="noopener noreferrer" hidden>下载更新包</a></p>
+<details id="updateNotesDetails" class="inline-details update-notes-details" hidden><summary>查看更新说明</summary><div id="updateNotes" class="update-notes" hidden></div></details>
 </div>
 </div>
 </section>
+<aside class="config-card update-guide-card" aria-labelledby="updateGuideTitle">
+<div class="section-head"><h2 id="updateGuideTitle">更新方法</h2></div>
+<div class="hint update-upgrade-guide">
+<p class="update-guide-warn"><strong>请勿先删除旧扩展、移动或更换扩展文件夹路径</strong>，否则扩展 ID 会变化，导致已保存的配置、密钥与历史记录丢失。</p>
+<ol class="update-guide-steps">
+<li><strong>覆盖文件（二选一）</strong>：<ul class="update-guide-options"><li><strong>自动覆盖（推荐）</strong>：打开<strong>浏览器当前加载的原扩展文件夹</strong>，直接双击 <code>update.cmd</code>（macOS/Linux 运行 <code>update.sh</code>）自动校验并覆盖原来的扩展文件夹；<strong>请勿将脚本拖到桌面或其他目录运行</strong>。</li><li><strong>手动覆盖</strong>：点「下载更新包」，解压后直接<strong>覆盖原来的扩展文件夹</strong>。</li></ul></li>
+<li><strong>重载生效</strong>：覆盖完成后点左侧<strong>重载扩展</strong>（或到浏览器扩展管理页点刷新）。</li>
+</ol>
+</div>
+</aside>
 </div>
 </section>
 </div>

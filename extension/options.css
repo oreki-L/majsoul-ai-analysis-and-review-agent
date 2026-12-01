@@ -1483,7 +1483,11 @@ pre {
 }
 
 .update-page-grid {
-  max-width: 780px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
+  gap: 20px;
+  align-items: start;
+  max-width: 1180px;
 }
 
 #updateSection .section-body {
@@ -1529,6 +1533,17 @@ pre {
 
 .update-links {
   margin: 10px 0 0;
+}
+
+.update-notes-details {
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+.update-notes-details > summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
 }
 
 .update-notes {
@@ -1597,9 +1612,33 @@ pre {
 }
 
 .update-upgrade-guide {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  margin-top: 14px;
+}
+
+.update-guide-warn {
+  margin: 0 0 10px;
+  line-height: 1.65;
+}
+
+.update-guide-warn strong,
+.update-guide-steps strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.update-guide-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  line-height: 1.65;
+}
+
+.update-guide-options {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
 }
 
 .memory-entries > div {
@@ -1776,7 +1815,8 @@ pre {
 }
 
 @media (max-width: 1140px) {
-  .workspace-grid {
+  .workspace-grid,
+  .update-page-grid {
     grid-template-columns: 1fr;
   }
   main,

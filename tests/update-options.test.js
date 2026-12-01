@@ -460,6 +460,8 @@ test('options UI requests github api permission before manual check and renders 
   assert.match(page.el('updateHeadline').textContent, /发现新版本 v0\.17\.0/);
   assert.equal(page.el('updateDownload').hidden, false);
   assert.equal(page.el('updateDownload').href, latest.asset.url);
+  assert.equal(page.el('updateNotesDetails').hidden, false);
+  assert.equal(page.el('updateNotesDetails').open, false);
   assert.equal(page.el('updateNotes').hidden, false);
   const notesEl = page.el('updateNotes');
   assert.equal(notesEl.children[0].tagName, 'H4');
@@ -611,6 +613,8 @@ test('options UI triggers silent auto check on load only when autoCheck and perm
   assert.equal(page.el('autoCheckUpdate').checked, true);
   assert.equal(page.el('updateResult').hidden, false);
   assert.equal(page.el('updateDownload').hidden, true);
+  assert.equal(page.el('updateNotesDetails').hidden, true);
+  assert.equal(page.el('updateNotesDetails').open, false);
   assert.equal(page.el('updateNotes').hidden, true);
 });
 
@@ -729,8 +733,12 @@ test('headerCheckUpdate opens update section, runs manual update check and updat
   assert.equal(fromPanel.el('headerCheckUpdateLabel').textContent, '发现新版本 v0.19.0');
 });
 
-test('reloadExtension stays hidden when up-to-date, blocks reload on unsaved changes, and calls runtime.reload when clean', async () => {
+test('reloadExtension stays visible when runtime.reload is supported, blocks reload on unsaved changes, and calls runtime.reload when clean', async () => {
   const releasesPageUrl = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases';
+  const withoutReload = createOptionsFixture();
+  await flush();
+  assert.equal(withoutReload.el('reloadExtension').hidden, true);
+
   let reloads = 0;
   const page = createOptionsFixture({
     onReload: () => { reloads++; },
@@ -742,20 +750,8 @@ test('reloadExtension stays hidden when up-to-date, blocks reload on unsaved cha
         target: 'chromium',
         autoCheck: false,
         hasPermission: true,
-        lastCheckedAt: 1796100000000,
-        latest: {
-          hasUpdate: true,
-          currentVersion: '0.18.3',
-          latestVersion: '0.19.0',
-          tagName: 'v0.19.0',
-          title: 'v0.19.0',
-          publishedAt: '2026-12-01T12:00:00Z',
-          releaseUrl: `${releasesPageUrl}/tag/v0.19.0`,
-          notes: '',
-          asset: { name: 'majsoul-ai-analysis-and-review-agent-0.19.0.zip', url: `${releasesPageUrl}/download/v0.19.0/majsoul-ai-analysis-and-review-agent-0.19.0.zip`, size: 12345 },
-          checksumAsset: null,
-          runtimeAsset: null
-        },
+        lastCheckedAt: null,
+        latest: null,
         lastError: null,
         rateLimitedUntil: null,
         releasesPageUrl,

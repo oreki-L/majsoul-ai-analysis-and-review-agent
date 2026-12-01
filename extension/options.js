@@ -1114,21 +1114,27 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
           const prefix = latest.hasUpdate ? '发现新版本 ' : '最新正式版 ';
           $('updateHeadline').textContent = prefix + (latest.tagName || '') + (published ? ' · ' + published.split(' ')[0] : '');
         }
-        const showReload = latest.hasUpdate === true && typeof ext?.runtime?.reload === 'function';
-        if ($('reloadExtension')) $('reloadExtension').hidden = !showReload;
         setUpdateLink($('updateDownload'), latest.asset, '下载更新包');
         if ($('updateDownload')) {
           if (latest.asset?.name) $('updateDownload').title = latest.asset.name;
-          if ($('updateDownload').parentElement) $('updateDownload').parentElement.hidden = !latest.asset?.url && !showReload;
+          if ($('updateDownload').parentElement) $('updateDownload').parentElement.hidden = !latest.asset?.url;
         }
         if ($('updateNotes')) {
           if (typeof latest.notes === 'string' && latest.notes) {
             renderMarkdownNotes($('updateNotes'), latest.notes);
             $('updateNotes').hidden = false;
+            if ($('updateNotesDetails')) {
+              $('updateNotesDetails').hidden = false;
+              $('updateNotesDetails').open = false;
+            }
           } else {
             if (typeof $('updateNotes').replaceChildren === 'function') $('updateNotes').replaceChildren();
             else $('updateNotes').textContent = '';
             $('updateNotes').hidden = true;
+            if ($('updateNotesDetails')) {
+              $('updateNotesDetails').open = false;
+              $('updateNotesDetails').hidden = true;
+            }
           }
         }
       } else {
@@ -1219,6 +1225,7 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
     return false;
   };
   if ($('updateReleasePage')) $('updateReleasePage').href = DEFAULT_RELEASES_PAGE_URL;
+  if ($('reloadExtension')) $('reloadExtension').hidden = typeof ext?.runtime?.reload !== 'function';
   if (typeof ext?.runtime?.sendMessage === 'function') {
     const initialGeneration = ++updateGeneration;
     Promise.all([
