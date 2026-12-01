@@ -20,7 +20,23 @@
     const analysis = root.MJFloatingPanel.create({ id: 'mj-agent-host', title: 'Majsoul Agent', positionKey: 'mj-agent-panel-position-v1',
       pages: [{ id: 'analysis', label: '牌局分析' }, { id: 'tools', label: '工具与历史' }],
       onCheckUpdate: () => {
-        try { Promise.resolve(ext?.runtime?.sendMessage?.({ type: 'model:check-update' })).catch(() => {}); } catch (_) {}
+        const fail = error => {
+          const message = !ext?.runtime?.id || /Extension context invalidated|Receiving end does not exist/i.test(String(error?.message || error || ''))
+            ? '扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。'
+            : (error?.message || '无法打开更新页面，请刷新游戏页面后重试。');
+          root.MJAnalysisPanel?.reportConnectionError?.(message);
+        };
+        if (!ext?.runtime?.id || typeof ext.runtime.sendMessage !== 'function') {
+          fail(new Error('Extension context invalidated.'));
+          return;
+        }
+        try {
+          Promise.resolve(ext.runtime.sendMessage({ type: 'model:check-update' })).then(response => {
+            if (response && response.ok === false) fail(new Error(response.error || '无法打开更新页面，请刷新游戏页面后重试。'));
+          }, fail);
+        } catch (error) {
+          fail(error);
+        }
       },
       onRender(container, render) {
         let analysisSlot = container.querySelector('[data-analysis-slot]');

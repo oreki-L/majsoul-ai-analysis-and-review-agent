@@ -62,6 +62,21 @@ ext.storage.onChanged.addListener((changes, area) => {
   memoryWorker.cancel();
   return Promise.allSettled([clearAgentData(false), memoryWorker.store.invalidate()]).then(notifyModelConfigChanged);
 });
+async function openExtensionOptionsPage() {
+  try {
+    await ext.runtime.openOptionsPage();
+    return { ok: true };
+  } catch (_) {
+    const url = ext.runtime.getURL?.('options.html');
+    if (url && typeof ext.tabs?.create === 'function') {
+      try {
+        await ext.tabs.create({ url });
+        return { ok: true };
+      } catch (_) {}
+    }
+    return { ok: false, error: '无法打开模型配置页，请前往浏览器扩展页打开。' };
+  }
+}
 async function notifyModelConfigChanged() {
   try {
     const tabs = await ext.tabs.query({ url: 'https://game.maj-soul.com/*' });
@@ -129,14 +144,15 @@ ext.runtime.onMessage.addListener((message, sender, respond) => {
       throw new Error('未知讨论操作。');
     })().then(respond).catch(e => respond({ ok: false, error: e.message })); return true;
   }
-  if (message?.type === 'model:settings' && game) { ext.runtime.openOptionsPage(); respond({ ok: true }); return; }
+  if (message?.type === 'model:settings' && game) {
+    openExtensionOptionsPage().then(respond);
+    return true;
+  }
   if (message?.type === 'model:check-update' && game) {
     Promise.resolve(ext.storage.local.set({ pendingOptionsAction: { type: 'check-update', at: Date.now() } }))
       .catch(() => {})
-      .finally(() => {
-        try { ext.runtime.openOptionsPage(); } catch (_) {}
-        respond({ ok: true });
-      });
+      .then(() => openExtensionOptionsPage())
+      .then(respond);
     return true;
   }
   if (message?.type === 'model:preferences' && game) {

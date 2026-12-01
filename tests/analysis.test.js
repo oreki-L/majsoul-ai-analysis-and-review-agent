@@ -54,7 +54,7 @@ test('chat base URLs normalize once while preserving prefixes and ports', () => 
 function worker(overrides = {}) {
   let listener, changed, requests = [], accessLevel, aborted = false, nextTimer = 0;
   const timers = new Map();
-  const notifications = [], tabQueries = [];
+  const notifications = [], tabQueries = [], createdTabs = [];
   const config = { enabled: true, model: 'mock-model', endpoint: 'https://provider.example/v1/chat/completions', apiKey: 'test-key', ...overrides.config };
   const storage = { modelConfig: config };
   const context = vm.createContext({ URL, TextEncoder, TextDecoder, Uint8Array, AbortController, DOMException, structuredClone, performance,
@@ -64,9 +64,10 @@ function worker(overrides = {}) {
       get: async keys => Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter(key => key in storage).map(key => [key, structuredClone(storage[key])])),
       set: async value => { Object.assign(storage, structuredClone(value)); } }, onChanged: { addListener: fn => { changed = fn; } } },
       tabs: { query: async query => { tabQueries.push(query); return [{ id: 7 }, { id: 8 }]; },
+        create: async options => { if (overrides.tabsCreateError) throw new Error('tabs create failed'); createdTabs.push(options); return { id: 99, ...options }; },
         sendMessage: async (...args) => { notifications.push(args); if (args[0] === 8) throw new Error('Tab closed'); } },
       permissions: { contains: async () => overrides.permission !== false },
-      runtime: { id: 'extension-id', getURL: path => 'chrome-extension://extension-id/' + path, openOptionsPage() {}, onMessage: { addListener: fn => { listener = fn; } } } },
+      runtime: { id: 'extension-id', getURL: path => 'chrome-extension://extension-id/' + path, openOptionsPage: overrides.openOptionsPage || (() => {}), onMessage: { addListener: fn => { listener = fn; } } } },
     fetch: async (url, options) => {
       requests.push({ url, options });
       if (overrides.wait) return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => { aborted = true; reject(new DOMException('abort', 'AbortError')); }));
@@ -78,7 +79,7 @@ function worker(overrides = {}) {
   const sender = { id: 'extension-id', tab: { id: 7 }, frameId: 0, url: 'https://game.maj-soul.com/1/' };
   const call = (message, from = sender) => new Promise(resolve => { if (listener(message, from, value => resolve(structuredClone(value))) !== true) resolve(undefined); });
   const analyze = (task = 'both', selection = { game: true, hand: true, rivers: 'all' }) => call({ type: 'model:analyze', task, snapshot: C.snapshot(state('live'), selection) });
-  return { call, analyze, requests, notifications, tabQueries, expire: () => {
+  return { call, analyze, requests, notifications, tabQueries, createdTabs, expire: () => {
     // Browser timers fire in deadline order, with registration order breaking ties.
     const [id, timer] = [...timers].sort((a, b) => a[1].delay - b[1].delay)[0];
     timers.delete(id); timer.fn();
@@ -398,4 +399,16 @@ test('analysis preferences persist only whitelisted booleans and bounded schedul
   assert.equal(status.preferences.useModel, true); assert.equal('consent' in status.preferences, false); assert.equal('apiKey' in status.preferences, false);
   assert.equal(w.requests.length, 0);
   assert.equal(await w.call({ type: 'model:preferences', preferences: {} }, { ...w.sender, frameId: 1 }), undefined);
+});
+
+test('model:settings falls back to opening options.html in a tab when openOptionsPage rejects and reports failure if both fail', async () => {
+  const wFallback = worker({ openOptionsPage: async () => { throw new Error('options unavailable'); } });
+  const fallbackResult = await wFallback.call({ type: 'model:settings' });
+  assert.deepEqual(fallbackResult, { ok: true });
+  assert.deepEqual(structuredClone(wFallback.createdTabs), [{ url: 'chrome-extension://extension-id/options.html' }]);
+
+  const wFail = worker({ openOptionsPage: async () => { throw new Error('options unavailable'); }, tabsCreateError: true });
+  const failResult = await wFail.call({ type: 'model:settings' });
+  assert.equal(failResult.ok, false);
+  assert.match(failResult.error, /无法打开模型配置页/);
 });

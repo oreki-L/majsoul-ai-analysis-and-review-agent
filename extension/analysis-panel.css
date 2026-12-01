@@ -93,6 +93,7 @@
 .analysis-share-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .analysis-share-btn svg{flex:none;opacity:.92}
 .analysis-settings-error{margin:0 0 10px;padding:6px 9px;border-radius:6px;background:var(--mj-alert-bg, #3c2524);border-left:3px solid var(--mj-warn, #f0897d);font-size:12px}
+.analysis-connection-error{margin:2px 0 8px}
 .analysis-rate-card{margin:14px 0;padding:12px;background:var(--mj-surface, #1d272d);border:1px solid var(--mj-border, #314149);border-radius:9px;transition:opacity .15s ease}
 .analysis-rate-card.is-inactive{opacity:.52}
 .analysis-rate-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--mj-border, #314149)}

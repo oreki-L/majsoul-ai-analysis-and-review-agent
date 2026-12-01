@@ -8,7 +8,7 @@
   let discussionRecords = [], currentDiscussionId = null, discussionLoaded = false, discussionBusy = null, discussionError = '';
   let historyOpen = false, historyFilter = '', historyAsked = false, selectedDecisionId = null;
   const ONBOARDING_KEY = 'mj-agent-onboarding-seen-v1';
-  let reviewOpen = false, reviewKey = '', reviewError = '', settingsError = '';
+  let reviewOpen = false, reviewKey = '', reviewError = '', settingsError = '', connectionError = '';
   let onboardingSeen = false, modelPromptNeeded = false;
   function readOnboardingSeen() {
     try { return globalThis.localStorage?.getItem(ONBOARDING_KEY) === '1'; } catch (_) { return false; }
@@ -434,7 +434,36 @@
   let focusTile = null, hooks = {}, detailsState = {}, current, context, repaint, requestId = 0, lifecycle = 0, statusRequestId = 0, connected = false;
   let focusExpanded = false, focusResizeObserver = null;
   let interruptedRound = null;
-  const send = message => ext.runtime.sendMessage(message);
+  const isContextInvalidated = error => !ext?.runtime?.id || /Extension context invalidated|Receiving end does not exist/i.test(String(error?.message || error || ''));
+  const send = message => {
+    if (!ext?.runtime?.id || typeof ext.runtime.sendMessage !== 'function') {
+      return Promise.reject(new Error('Extension context invalidated.'));
+    }
+    try {
+      return Promise.resolve(ext.runtime.sendMessage(message));
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  };
+  function reportConnectionError(message) {
+    connectionError = String(message || '').trim();
+    repaint?.();
+  }
+  function openModelSettings() {
+    settingsError = '';
+    connectionError = '';
+    send({ type: 'model:settings' }).then(response => {
+      if (response && response.ok === false) {
+        connectionError = response.error || '无法打开模型配置页，请刷新游戏页面后重试。';
+        repaint?.();
+      }
+    }).catch(error => {
+      connectionError = isContextInvalidated(error)
+        ? '扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。'
+        : '无法打开模型配置页，请刷新游戏页面后重试。';
+      repaint?.();
+    });
+  }
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function failureHtml(message, scope) {
     if (!message) return '';
@@ -533,8 +562,8 @@
       provider = nextProvider;
       enabled = !!status?.enabled;
       if (enabled) { markOnboardingSeen(); modelPromptNeeded = false; }
-      settingsError = ''; }
-    catch (_) { if (generation !== lifecycle || id !== statusRequestId) return; enabled = false; preferencesLoaded = true; }
+      settingsError = ''; connectionError = ''; }
+    catch (error) { if (generation !== lifecycle || id !== statusRequestId) return; enabled = false; preferencesLoaded = true; if (isContextInvalidated(error)) connectionError = '扩展已重新加载，当前页面连接失效，请刷新游戏页面。'; }
     repaint?.();
   }
   function configChanged(message, sender) {
@@ -549,7 +578,7 @@
       repaint?.(); return;
     }
     if (message?.type !== 'model:config-changed' || sender?.id !== ext.runtime.id || sender.tab) return;
-    lifecycle++; cancelWork(); result = null; failure = ''; settingsError = ''; modelPromptNeeded = false; lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
+    lifecycle++; cancelWork(); result = null; failure = ''; settingsError = ''; connectionError = ''; modelPromptNeeded = false; lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
     officialReport = null; officialError = '';
     hooks.onHints?.(null); globalResult = null; discussionRecords = []; currentDiscussionId = null; selectedDecisionId = null; discussionLoaded = false;
     // Block requests using the previous configuration while status is refreshed.
@@ -574,7 +603,7 @@
       window.removeEventListener('focus', refresh);
       if (busy) send({ type: 'model:cancel' }).catch(() => {});
     }
-    connected = false; enabled = false; busy = false; result = null; failure = ''; settingsError = ''; preview = false; provider = 'chat'; interruptedRound = null;
+    connected = false; enabled = false; busy = false; result = null; failure = ''; settingsError = ''; connectionError = ''; preview = false; provider = 'chat'; interruptedRound = null;
     onboardingSeen = readOnboardingSeen(); modelPromptNeeded = false;
     globalResult = null; globalFailure = ''; pendingAutomatic = false; questionDraft = '';
     discussionRecords = []; currentDiscussionId = null; discussionLoaded = false; discussionBusy = null; discussionError = ''; discussionDrafts.clear(); historyOpen = false; selectedDecisionId = null;
@@ -744,6 +773,7 @@
       <label><input id="model-use" type="checkbox" ${preferences.useModel ? 'checked' : ''}> 调用模型</label>
       <span class="analysis-model-config-wrap">${modelPromptHtml}<button type="button" id="model-settings" class="analysis-model-config${showOnboarding || showModelPrompt ? ' is-highlighted' : ''}" ${!available ? 'disabled' : ''}>模型配置</button></span>
       </div>
+      ${connectionError ? `<p class="warn analysis-settings-error analysis-connection-error" role="status">${escape(connectionError)}</p>` : ''}
       ${coachHtml}
       ${disclosure('controls', '分析设置', settings)}
       <footer class="analysis-footer"><button id="analysis-collector">牌局获取器</button><button type="button" id="analysis-open-tools" class="analysis-tools-jump">工具与历史 →</button></footer>
@@ -797,14 +827,13 @@
       if (!event?.isTrusted && event !== undefined && 'isTrusted' in event) return;
       event?.currentTarget?.blur?.();
       markOnboardingSeen();
-      settingsError = '';
-      send({ type: 'model:settings' }).catch(() => { settingsError = '扩展连接失效，请刷新游戏。'; render(); });
+      openModelSettings();
       render();
     };
     if ($('analysis-onboarding-skip')) $('analysis-onboarding-skip').onclick = () => { markOnboardingSeen(); render(); };
     if ($('analysis-onboarding-close')) $('analysis-onboarding-close').onclick = () => { markOnboardingSeen(); render(); };
     if ($('model-use-dismiss')) $('model-use-dismiss').onclick = () => { modelPromptNeeded = false; render(); };
-    $('model-settings').onclick = event => { if (event.isTrusted) { event.currentTarget?.blur?.(); $('model-settings')?.blur?.(); const hadHint = showOnboarding || modelPromptNeeded; modelPromptNeeded = false; if (showOnboarding) markOnboardingSeen(); settingsError = ''; send({ type: 'model:settings' }).catch(() => { settingsError = '扩展连接失效，请刷新游戏。'; render(); }); if (hadHint) render(); } };
+    $('model-settings').onclick = event => { if (event.isTrusted) { event.currentTarget?.blur?.(); $('model-settings')?.blur?.(); const hadHint = showOnboarding || modelPromptNeeded || !!connectionError; modelPromptNeeded = false; if (showOnboarding) markOnboardingSeen(); openModelSettings(); if (hadHint) render(); } };
     if (available) hooks.settingsActions?.($('model-refresh'), error => { settingsError = error; render(); });
     $('model-refresh').onclick = refresh;
     for (const key of ['danger', 'efficiency', 'strategy']) $('feature-' + key).onchange = e => { if (e.isTrusted) changePreferences({ [key]: e.target.checked }); };
@@ -844,5 +873,5 @@
     }
     try { scheduleAnalysis(selectedSnapshot); } catch (_) { /* Missing or invalid hands wait for a valid decision. */ }
   }
-  globalThis.MJAnalysisPanel = { mount, destroy };
+  globalThis.MJAnalysisPanel = { mount, destroy, reportConnectionError };
 })();

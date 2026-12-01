@@ -21,7 +21,9 @@ function panel(options = {}) {
   const context = { MJAnalysis: A, MJSnapshotContract: Contract, MJPostgameReview: Review, URL, setTimeout: options.manualTimers ? (fn, delay) => { const id = ++timerId; timers.set(id, { fn, delay }); return id; } : setTimeout,
     clearTimeout: options.manualTimers ? id => timers.delete(id) : clearTimeout,
     document: { currentScript: { src: 'https://fixture/extension/analysis-panel.js' } }, location: { href: 'https://fixture/tests/preview.html' }, window: { addEventListener() {}, removeEventListener() {} },
-    chrome: { runtime: { id: 'fixture', getURL: p => 'chrome-extension://fixture/' + p, sendMessage: async m => {
+    chrome: { runtime: { id: 'fixture', getURL: p => 'chrome-extension://fixture/' + p, sendMessage: m => {
+      if (options.sendMessage) return options.sendMessage(m, messages);
+      return (async () => {
       messages.push(m);
       if (options.reviewRecords && m.type === 'discussion:list') return { ok: true, records: structuredClone(options.reviewRecords) };
       if (options.chatReply && m.type === 'chat:prepare-share') return options.chatReply;
@@ -32,6 +34,7 @@ function panel(options = {}) {
       if (m.type === 'model:status') return options.status ? options.status() : { enabled: true, provider: options.provider || 'chat', preferences: options.preferences || { useModel: true, consent: true } };
       if (m.type === 'model:prepare') return { ok: true, data: m.provider === 'mjai' ? m.engineRequest : A.prepare(m.snapshot, m.task).data };
       if (m.type === 'model:analyze') return new Promise(resolve => { resolveAnalysis = async value => { if (options.discussions && m.discussionId) await discussions.answer(m.discussionId, m.discussionToken, value); resolve(value); }; }); return { ok: true };
+      })();
     }, onMessage: { addListener: fn => { configChanged = fn; }, removeListener: fn => { if (configChanged === fn) configChanged = null; } } } } };
   if (options.offline) delete context.chrome;
   let shareButton;
@@ -48,7 +51,7 @@ function panel(options = {}) {
     onCursor: cursor => { position.cursor = cursor; render(); }, onSelfSeat: seat => { state.selfSeat = seat; render(); }, onRoundStart: () => roundStartCalls++,
     onCollector: () => collectorCalls++, onHistory: () => historyCalls++, onCalibrateHints: () => calibrateCalls++ }, position, render, { onHints: value => hints.push(value), reviewActions: context.majsoulAddon?.reviewActions, settingsActions: options.settingsActions });
   render();
-  return { timers, fireTimer: () => { const [id, timer] = timers.entries().next().value; timers.delete(id); return timer.fn(); }, render, state, messages, hints, position, details, section, shareButton: () => shareButton, calls: () => [collectorCalls, historyCalls, calibrateCalls], roundStartCalls: () => roundStartCalls, destroy: () => context.MJAnalysisPanel.destroy(), element: id => elements.get('#' + id), html: () => container.innerHTML.replace('<div data-analysis-content></div>', '<div data-analysis-content>' + content.innerHTML + '</div>'), stage: message => configChanged?.({ type: 'model:stage', ...message }, { id: 'fixture' }), configChanged: (sender = { id: 'fixture' }) => configChanged?.({ type: 'model:config-changed' }, sender), resolve: value => resolveAnalysis(value) };
+  return { timers, fireTimer: () => { const [id, timer] = timers.entries().next().value; timers.delete(id); return timer.fn(); }, render, state, messages, hints, position, details, section, chrome: context.chrome, reportConnectionError: msg => context.MJAnalysisPanel.reportConnectionError(msg), shareButton: () => shareButton, calls: () => [collectorCalls, historyCalls, calibrateCalls], roundStartCalls: () => roundStartCalls, destroy: () => context.MJAnalysisPanel.destroy(), element: id => elements.get('#' + id), html: () => container.innerHTML.replace('<div data-analysis-content></div>', '<div data-analysis-content>' + content.innerHTML + '</div>'), stage: message => configChanged?.({ type: 'model:stage', ...message }, { id: 'fixture' }), configChanged: (sender = { id: 'fixture' }) => configChanged?.({ type: 'model:config-changed' }, sender), resolve: value => resolveAnalysis(value) };
 }
 test('chat review shares only the currently selected group and shows a safe error', async () => {
   const state = S.initial('live', 1);
@@ -1017,5 +1020,61 @@ test('usage disclosure shows cache hit rate and falls back to approxTotalCost wh
   await run;
   assert.match(p.html(), /缓存读取 800（命中 80%）/);
   assert.match(p.html(), /≤ CNY 0\.002600（按输入价估算）/);
+  p.destroy();
+});
+
+test('model-settings catches synchronous Extension context invalidated throws and displays visible error outside collapsed controls', async () => {
+  let invalidated = false;
+  const p = panel({
+    sendMessage(message, messages) {
+      messages.push(message);
+      if (invalidated) throw new Error('Extension context invalidated.');
+      if (message.type === 'model:status') return Promise.resolve({ enabled: true, provider: 'chat', preferences: { useModel: false } });
+      return Promise.resolve({ ok: true });
+    }
+  });
+  await flush();
+
+  // Simulate reloading the extension while the game page stays open.
+  invalidated = true;
+  assert.doesNotThrow(() => {
+    p.element('model-settings').onclick({ isTrusted: true });
+  });
+  await flush();
+
+  const html = p.html();
+  const switchesToControls = html.slice(html.indexOf('class="analysis-switches"'), html.indexOf('data-section="controls"'));
+  const controlsBlock = html.slice(html.indexOf('data-section="controls"'));
+  assert.match(switchesToControls, /class="warn analysis-settings-error analysis-connection-error"[^>]*>扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。/);
+  assert.doesNotMatch(controlsBlock, /扩展已重新加载/);
+  p.destroy();
+});
+
+test('model-settings surfaces runtime.id loss and failed background openOptionsPage responses outside collapsed controls', async () => {
+  const p = panel({
+    sendMessage(message, messages) {
+      messages.push(message);
+      if (message.type === 'model:status') return Promise.resolve({ enabled: true, provider: 'chat', preferences: { useModel: false } });
+      if (message.type === 'model:settings') return Promise.resolve({ ok: false, error: '无法打开模型配置页，请前往浏览器扩展页打开。' });
+      return Promise.resolve({ ok: true });
+    }
+  });
+  await flush();
+
+  p.element('model-settings').onclick({ isTrusted: true });
+  await flush();
+  let html = p.html();
+  let switchesToControls = html.slice(html.indexOf('class="analysis-switches"'), html.indexOf('data-section="controls"'));
+  assert.match(switchesToControls, /无法打开模型配置页，请前往浏览器扩展页打开。/);
+
+  // Dropping runtime.id also triggers visible reload guidance without throwing.
+  delete p.chrome.runtime.id;
+  assert.doesNotThrow(() => {
+    p.element('model-settings').onclick({ isTrusted: true });
+  });
+  await flush();
+  html = p.html();
+  switchesToControls = html.slice(html.indexOf('class="analysis-switches"'), html.indexOf('data-section="controls"'));
+  assert.match(switchesToControls, /扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。/);
   p.destroy();
 });
