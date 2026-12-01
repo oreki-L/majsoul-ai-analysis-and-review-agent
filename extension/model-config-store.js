@@ -2,12 +2,12 @@
   'use strict';
   const Profiles = typeof module !== 'undefined' && module.exports ? require('./model-profiles.js') : root.MJModelProfiles;
   const providerOf = c => c?.provider === 'mjai' ? 'mjai' : 'chat';
-  const defaults = provider => ({ provider, enabled: false, endpoint: provider === 'mjai' ? 'http://127.0.0.1:17341/analyze' : '', model: provider === 'mjai' ? 'mjai' : '', apiKey: '' });
+  const defaults = provider => ({ provider, enabled: false, endpoint: provider === 'mjai' ? 'http://127.0.0.1:17344/analyze' : '', model: provider === 'mjai' ? 'mjai' : '', apiKey: '' });
   const keys = ['modelConfig', 'analysisProviders', 'llmProfilesV1', 'mjaiEngineProfilesV1'];
   const engineProfileOrder = ['yuchen-582500', 'voidshine-298k', 'akagi-v3-native', 'akagi-v2', 'custom', 'legacy'];
   const engineProfileLabels = {
-    'yuchen-582500': 'Yuchen1457 Mortal v4 · 582.5k 步 · 192ch·40层（推荐）',
-    'voidshine-298k': 'VoidShine Mortal v4 · 298k 步 · 192ch·40层',
+    'yuchen-582500': 'Yuchen1457 Mortal v4 · 582.5k 步 · 192ch·40层 · 124.7 MiB（推荐）',
+    'voidshine-298k': 'VoidShine Mortal v4 · 298k 步 · 192ch·40层 · 124.7 MiB',
     'akagi-v3-native': 'Akagi v3 Native · 64ch·3层 · 2.5 MiB（免 Python）',
     'akagi-v2': 'Akagi v2 Mortal · 4.9 MiB（旧版弱示例）',
     custom: '自定义 mjai 服务',
@@ -20,8 +20,8 @@
       { id: 'yuchen-582500', name: engineProfileLabels['yuchen-582500'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17344/analyze', engineProfile: 'yuchen-582500' } },
       { id: 'voidshine-298k', name: engineProfileLabels['voidshine-298k'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17342/analyze', engineProfile: 'voidshine-298k' } },
       { id: 'akagi-v3-native', name: engineProfileLabels['akagi-v3-native'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17345/analyze', engineProfile: 'akagi-v3-native' } },
-      { id: 'akagi-v2', name: engineProfileLabels['akagi-v2'], config: { ...defaults('mjai'), engineProfile: 'akagi-v2' } },
-      { id: 'custom', name: engineProfileLabels.custom, config: { ...defaults('mjai'), engineProfile: 'custom' } }
+      { id: 'akagi-v2', name: engineProfileLabels['akagi-v2'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17341/analyze', engineProfile: 'akagi-v2' } },
+      { id: 'custom', name: engineProfileLabels.custom, config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17341/analyze', engineProfile: 'custom' } }
     ];
     if (saved?.version === 1 && Array.isArray(saved.profiles) && saved.profiles.length && saved.profiles.some(p => p.id === saved.activeId)) {
       const migrated = structuredClone(saved);
@@ -29,7 +29,7 @@
       return migrated;
     }
     if (old) profiles.push({ id: 'legacy', name: engineProfileLabels.legacy, config: { ...old, engineProfile: 'legacy' } });
-    return { version: 1, activeId: old ? 'legacy' : 'custom', profiles };
+    return { version: 1, activeId: old ? 'legacy' : 'yuchen-582500', profiles };
   }
   function create({ storage, clearAgentData = async () => {} }) {
     // One settings-page instance owns this queue; this is not a cross-window transaction.

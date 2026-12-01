@@ -13,7 +13,7 @@ async function settings(initial = {}, { permission = true, permissionContains = 
     replaceChildren(...items) { this.children = items; }, appendChild(item) { this.children.push(item); return item; },
     click() { if (tag === 'a') { Object.assign(downloads.at(-1), { href: this.href, filename: this.download }); calls.push(['download']); } }, remove() {}
   });
-  for (const id of ['stateBadge', 'privacyNoticeText', 'mortalGuideSection', 'guideOpenEngineTab', 'runtimeDownload', 'engineProfileSummary', 'enginePairStatus', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'providerPresetGroup', 'providerPreset', 'protocolRow', 'apiProtocol', 'modelSuggestions', 'presetModelChips', 'discoveredModelsRow', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'thinkingEffortRow', 'thinkingEffort', 'timeoutSec', 'fillRefPricing', 'refPricingHint', 'priceCurrency', 'priceMultiplier', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'budgetDailyCost', 'budgetDailyTokensW', 'usageSection', 'usageDashboard', 'refreshUsage', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage', 'localManagerPanel', 'localManagerBadge', 'localManagerConnectBox', 'takeoverManager', 'cancelTakeover', 'localManagerWorkspace', 'localRunningBar', 'localRunningState', 'localRefreshManager', 'localStopEngine', 'localDisconnectManager', 'localModelsList', 'localDataDir', 'localRuntimesList', 'localManagerStatus', 'legacyPairDetails']) elements.set(id, makeNode());
+  for (const id of ['stateBadge', 'privacyNoticeText', 'mortalGuideSection', 'guideOpenEngineTab', 'runtimeDownload', 'engineProfileSummary', 'enginePairStatus', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'providerPresetGroup', 'providerPreset', 'protocolRow', 'apiProtocol', 'modelSuggestions', 'presetModelChips', 'discoveredModelsRow', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'manualConnection', 'manualConnectionSummary', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'thinkingEffortRow', 'thinkingEffort', 'timeoutSec', 'fillRefPricing', 'refPricingHint', 'priceCurrency', 'priceMultiplier', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'budgetDailyCost', 'budgetDailyTokensW', 'usageSection', 'usageDashboard', 'refreshUsage', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage', 'localManagerPanel', 'localManagerBadge', 'localManagerConnectBox', 'takeoverManager', 'cancelTakeover', 'localManagerWorkspace', 'localRunningBar', 'localRunningState', 'localRefreshManager', 'localStopEngine', 'localDisconnectManager', 'localModelsList', 'localDataDir', 'localRuntimesList', 'localManagerStatus', 'legacyPairDetails']) elements.set(id, makeNode());
   elements.get('localManagerWorkspace').hidden = true;
   elements.get('cancelTakeover').hidden = true;
   for (const id of ['navChat', 'navEngine']) elements.set(id, { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
@@ -50,6 +50,9 @@ test('settings navigation keeps model management first and switches the local mo
   assert.equal(page.el('pageTitle').textContent, '模型管理');
   assert.equal(page.el('navChat').attributes['aria-current'], 'page');
   assert.equal(page.el('mortalGuideSection').hidden, false);
+  assert.equal(page.el('manualConnection').hidden, false);
+  assert.equal(page.el('manualConnection').open, true);
+  assert.equal(page.el('manualConnectionSummary').hidden, true);
   page.el('guideOpenEngineTab').onclick();
   assert.equal(page.el('pageTitle').textContent, '本地麻将模型');
   assert.equal(page.el('navEngine').attributes['aria-current'], 'page');
@@ -57,17 +60,31 @@ test('settings navigation keeps model management first and switches the local mo
   assert.equal(page.el('engineSetup').hidden, false);
   assert.equal(page.el('mortalGuideSection').hidden, true);
   assert.equal(page.el('cancelRuntime').hidden, true);
-  assert.match(page.el('engineProfileSummary').textContent, /自备 mjai 服务/);
-  page.el('engineProfile').value = 'yuchen-582500';
-  page.el('engineProfile').onchange();
+  assert.equal(page.el('engineProfile').value, 'yuchen-582500');
+  assert.equal(page.el('manualConnection').hidden, true);
+  assert.equal(page.el('connectRuntime').hidden, false);
   assert.match(page.el('engineProfileSummary').textContent, /124\.7 MiB/);
+  page.el('engineProfile').value = 'custom';
+  page.el('engineProfile').onchange();
+  assert.equal(page.el('manualConnection').hidden, false);
+  assert.equal(page.el('manualConnection').open, true);
+  assert.equal(page.el('manualConnectionSummary').hidden, false);
+  assert.equal(page.el('connectRuntime').hidden, true);
+  assert.match(page.el('engineProfileSummary').textContent, /自备 mjai 服务/);
   assert.match(page.el('privacyNoticeText').textContent, /本地引擎/);
   assert.equal(page.el('stateBadge').dataset.active, 'false');
   assert.equal(page.el('modelManager').href, 'http://127.0.0.1:17343/');
+  page.el('engineProfile').value = 'yuchen-582500';
+  page.el('engineProfile').onchange();
+  assert.equal(page.el('manualConnection').hidden, true);
+  assert.equal(page.el('connectRuntime').hidden, false);
   page.el('navChat').onclick();
   assert.equal(page.el('pageTitle').textContent, '模型管理');
   assert.equal(page.el('engineSetup').hidden, true);
   assert.equal(page.el('mortalGuideSection').hidden, false);
+  assert.equal(page.el('manualConnection').hidden, false);
+  assert.equal(page.el('manualConnection').open, true);
+  assert.equal(page.el('manualConnectionSummary').hidden, true);
 });
 
 test('v4, v2 and custom engine profiles keep separate tokens, disable on switch and clear all drafts', async () => {
@@ -95,6 +112,8 @@ test('unknown existing local service migrates as legacy without guessing model f
   const config={provider:'mjai',enabled:true,endpoint:'http://127.0.0.1:17341/analyze',model:'mjai',apiKey:'OLD'};
   const page=await settings({modelConfig:config});
   assert.equal(page.el('engineProfile').value,'legacy'); assert.equal(page.el('stateBadge').dataset.active,'true');
+  assert.equal(page.el('manualConnection').hidden, false); assert.equal(page.el('manualConnection').open, true);
+  assert.equal(page.el('connectRuntime').hidden, true);
   assert.equal(page.data.mjaiEngineProfilesV1,undefined);
   await page.submit(); assert.equal(page.data.modelConfig.engineProfile,'legacy'); assert.equal(page.data.modelConfig.apiKey,'OLD');
 });
@@ -134,7 +153,7 @@ test('settings default to disabled chat and old configurations remain chat only'
   assert.equal(legacy.el('engineGuide').href, 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/blob/main/docs/guides/MJAI.md');
   assert.equal(legacy.el('modelManager').href, 'http://127.0.0.1:17343/');
   assert.equal(legacy.el('stateBadge').dataset.active, 'false'); assert.equal(legacy.el('key').value, '');
-  assert.equal(legacy.el('endpoint').value, 'http://127.0.0.1:17341/analyze');
+  assert.equal(legacy.el('endpoint').value, 'http://127.0.0.1:17344/analyze');
   assert.equal(legacy.el('model').value, 'mjai'); assert.equal(legacy.el('model').readOnly, true);
   assert.match(legacy.el('providerHint').textContent, /手动启动/); assert.match(legacy.el('providerHint').textContent, /不捆绑权重/);
   legacy.el('key').value = 'ENGINE_SECRET'; legacy.select('chat');
@@ -158,14 +177,22 @@ test('chat settings resolve request URL internally while preserving raw user inp
 
 test('mjai token is required and permission runs before asynchronous storage', async () => {
   const page = await settings(); page.select('mjai');
-  await page.submit(); assert.match(page.el('status').textContent, /Bearer Token/);
+  await page.submit();
+  assert.match(page.el('status').textContent, /连接并管理模型.*Bearer Token/);
+  assert.equal(page.el('manualConnection').hidden, true);
   assert.equal(page.calls.some(c => c[0] === 'permission'), false); assert.equal('modelConfig' in page.data, false);
+  page.el('engineProfile').value = 'custom'; page.el('engineProfile').onchange();
+  await page.submit();
+  assert.match(page.el('status').textContent, /自备服务的 Bearer Token/);
+  assert.equal(page.el('manualConnection').hidden, false);
+  assert.equal(page.el('manualConnection').open, true);
+  page.el('engineProfile').value = 'yuchen-582500'; page.el('engineProfile').onchange();
   page.el('key').value = 'ENGINE_SECRET';
   const before = page.calls.length, pending = page.submit();
   assert.equal(page.calls[before][0], 'permission');
   assert.deepEqual(JSON.parse(JSON.stringify(page.calls[before][1])), { origins: ['http://127.0.0.1/*'] });
   await pending;
-  assert.deepEqual(page.data.modelConfig, { provider: 'mjai', enabled: true, endpoint: 'http://127.0.0.1:17341/analyze', model: 'mjai', apiKey: 'ENGINE_SECRET', workflow: 'engine', engineProfile: 'custom' });
+  assert.deepEqual(page.data.modelConfig, { provider: 'mjai', enabled: true, endpoint: 'http://127.0.0.1:17344/analyze', model: 'mjai', apiKey: 'ENGINE_SECRET', workflow: 'engine', engineProfile: 'yuchen-582500' });
   assert.equal(page.data.analysisProviders.mjai.apiKey, 'ENGINE_SECRET');
 });
 
@@ -281,7 +308,7 @@ test('chat context, tools and prices survive provider drafts, save and reload wh
   page.select('mjai');
   assert.equal(page.el('priceInput').disabled, true);
   page.el('key').value = 'ENGINE'; await page.submit();
-  assert.deepEqual(page.data.modelConfig, { provider: 'mjai', enabled: true, endpoint: 'http://127.0.0.1:17341/analyze', model: 'mjai', apiKey: 'ENGINE', workflow: 'engine', engineProfile: 'custom' });
+  assert.deepEqual(page.data.modelConfig, { provider: 'mjai', enabled: true, endpoint: 'http://127.0.0.1:17344/analyze', model: 'mjai', apiKey: 'ENGINE', workflow: 'engine', engineProfile: 'yuchen-582500' });
   const page2 = await settings(page.data); page2.select('chat');
   assert.equal(page2.el('priceInput').disabled, false); assert.equal(page2.el('priceInput').value, '2');
   await page2.submit();
@@ -743,18 +770,18 @@ test('local manager retries transient status failures and forgets the saved toke
   assert.equal(page.el('localManagerBadge').textContent, '正在重连');
   assert.equal(page.el('localManagerWorkspace').hidden, false);
   assert.equal(page.el('localStopEngine').disabled, true);
-  assert.match(page.el('localManagerStatus').textContent, /已保留接管授权/);
+  assert.match(page.el('localManagerStatus').textContent, /已保留连接授权/);
   assert.equal(page.sessionData.localManagerSessionV1, token);
   page.select('mjai');
   await new Promise(resolve => setImmediate(resolve));
   await tick(5000);
   assert.equal(page.sessionData.localManagerSessionV1, token);
   await tick(10000);
-  assert.equal(page.el('localManagerBadge').textContent, '已接管');
+  assert.equal(page.el('localManagerBadge').textContent, '已连接');
   assert.match(page.el('localManagerStatus').textContent, /已恢复/);
   assert.equal(page.el('localModelsList').children.length, 1);
   await tick(2500);
-  assert.equal(page.el('localManagerBadge').textContent, '未接管');
+  assert.equal(page.el('localManagerBadge').textContent, '未连接');
   assert.match(page.el('localManagerStatus').textContent, /会话已失效/);
   assert.equal(page.sessionData.localManagerSessionV1, undefined);
   assert.equal(activeTimers.size, 0);
@@ -793,7 +820,7 @@ test('local manager coalesces refreshes and ignores a stale 401 after disconnect
   rejectRefresh({ status: 401 });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(page.sessionData.localManagerSessionV1, newToken);
-  assert.equal(page.el('localManagerBadge').textContent, '已接管');
+  assert.equal(page.el('localManagerBadge').textContent, '已连接');
   await page.el('localDisconnectManager').onclick();
 });
 

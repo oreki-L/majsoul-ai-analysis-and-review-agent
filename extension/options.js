@@ -369,7 +369,7 @@ function fields(provider) {
   const rawTimeout = $('timeoutSec')?.value?.trim() ?? '';
   const effort = $('thinkingEffort')?.value || 'medium';
   return { provider, enabled: currentEnabled, endpoint: endpointVal, model: provider === 'mjai' ? 'mjai' : $('model').value, apiKey: $('key').value.trim(),
-    ...(provider === 'mjai' ? { workflow: $('engineExplain').checked ? 'mortal-explain' : 'engine', engineProfile: engineProfiles?.activeId || 'custom' } : {}),
+    ...(provider === 'mjai' ? { workflow: $('engineExplain').checked ? 'mortal-explain' : 'engine', engineProfile: engineProfiles?.activeId || 'yuchen-582500' } : {}),
     ...(provider === 'chat' ? { ...(resolvedProto !== 'openai-chat' ? { apiProtocol: resolvedProto } : {}), endpointInput: endpointVal, thinking: thinkingOn,
       ...(thinkingOn && ['low', 'high'].includes(effort) ? { thinkingEffort: effort } : {}),
       ...(rawTimeout !== '' ? { timeoutSec: Number(rawTimeout) } : {}),
@@ -436,12 +436,18 @@ function show(provider) {
   $('profilesPanel').hidden = engine;
   $('engineSetup').hidden = !engine;
   if ($('mortalGuideSection')) $('mortalGuideSection').hidden = engine;
-  if ($('manualConnection')) { $('manualConnection').open = !engine; $('manualConnectionSummary').hidden = !engine; }
   const engineSelect = $('engineProfile'); engineSelect.replaceChildren();
   for (const item of orderedEngineProfiles(engineProfiles?.profiles || [])) { const option = document.createElement('option'); option.value = item.id; option.textContent = engineProfileLabel(item); engineSelect.appendChild(option); }
-  const activeEngineId = engineProfiles?.activeId || 'custom';
+  const activeEngineId = engineProfiles?.activeId || 'yuchen-582500';
   engineSelect.value = activeEngineId;
+  const isCustomEngine = engine && (activeEngineId === 'custom' || activeEngineId === 'legacy');
+  if ($('manualConnection')) {
+    $('manualConnection').hidden = engine && !isCustomEngine;
+    $('manualConnection').open = !engine || isCustomEngine;
+    if ($('manualConnectionSummary')) $('manualConnectionSummary').hidden = !isCustomEngine;
+  }
   if ($('engineProfileSummary')) $('engineProfileSummary').textContent = ENGINE_PROFILE_SUMMARIES[activeEngineId] || '';
+  if ($('connectRuntime')) $('connectRuntime').hidden = isCustomEngine;
   if ($('cancelRuntime')) $('cancelRuntime').hidden = !pairingController;
   $('engineGuide').href = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/blob/main/docs/guides/MJAI.md';
   $('modelManager').href = 'http://127.0.0.1:17343/';
@@ -581,8 +587,16 @@ $('config').onsubmit = async event => {
     }
     if (!c.model.trim()) throw new Error('请填写模型名称。');
     if (c.provider === 'mjai' && !c.apiKey) {
-      if ($('manualConnection')) $('manualConnection').open = true;
-      throw new Error('请填写本地桥接服务的 Bearer Token。');
+      const isCustomEngine = c.engineProfile === 'custom' || c.engineProfile === 'legacy';
+      if (isCustomEngine) {
+        if ($('manualConnection')) {
+          $('manualConnection').hidden = false;
+          $('manualConnection').open = true;
+        }
+        $('key')?.focus?.();
+        throw new Error('请填写自备服务的 Bearer Token。');
+      }
+      throw new Error('请先点击「连接并管理模型」完成连接并启用模型（或展开「单模型配对」获取本地 Bearer Token）。');
     }
     if (c.provider === 'chat') MJModelProfiles.validateName($('profileName').value);
     // Request inside the submit gesture, before any asynchronous storage work.
@@ -1049,7 +1063,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
   const LM_STAGES = { install: '正在下载并安装模型与运行环境（首次可能需要几分钟）…', 'verify-model': '正在校验模型文件…', 'verify-runtime': '正在校验运行环境…', 'load-model': '正在加载模型…', warmup: '正在检查模型推理…', listen: '正在开启分析接口…' };
   const managerSession = MJLocalRuntimePairing.createManagerSession();
   const managerSessionExpired = error => error?.status === 401;
-  const managerExpiredMessage = '本机管理会话已失效，请重新点「接管本机管理」。';
+  const managerExpiredMessage = '本机管理会话已失效，请重新点「连接并管理模型」。';
   let managerToken = '';
   let managerSnapshot = null;
   let managerMutation = null;
@@ -1085,7 +1099,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
   };
   const syncManagerHeader = (state = managerToken ? managerSession.state : (takeoverController ? 'waiting' : 'idle')) => {
     const hasSession = ['checking', 'connected', 'reconnecting'].includes(state);
-    const labels = { checking: '正在验证', connected: '已接管', reconnecting: '正在重连', waiting: '等待确认', idle: '未接管' };
+    const labels = { checking: '正在验证', connected: '已连接', reconnecting: '正在重连', waiting: '等待确认', idle: '未连接' };
     const badge = $('localManagerBadge');
     if (badge) {
       badge.textContent = labels[state];
@@ -1295,7 +1309,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
   const managerUnavailable = () => {
     const wasReconnecting = managerSession.state === 'reconnecting';
     managerSession.unavailable();
-    if (!wasReconnecting) setManagerFeedback('暂时无法同步本机管理状态，已保留接管授权并自动重试。请确认 start.cmd 正在运行，或点「刷新」立即重试。');
+    if (!wasReconnecting) setManagerFeedback('暂时无法同步本机管理状态，已保留连接授权并自动重试。请确认 start.cmd 正在运行，或点「刷新」立即重试。');
   };
   const refreshLocalManager = async ({ silent = false } = {}) => {
     if (!managerToken || managerMutation || managerPageHidden) return;
@@ -1330,7 +1344,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
       } else if (previousState === 'reconnecting') {
         setManagerFeedback('已恢复本机管理连接，模型状态已同步。');
       } else if (previousState === 'checking') {
-        setManagerFeedback('已接管本机模型管理，可直接在下方安装、启停和切换模型。');
+        setManagerFeedback('已连接本机模型服务，可直接在下方安装、启停和切换模型。');
       } else if (!silent) {
         setManagerFeedback('已同步本机模型状态。');
       }
@@ -1391,7 +1405,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
     try {
       const allowed = await ext.permissions.request({ origins: ['http://127.0.0.1/*'] });
       if (gen !== managerGeneration || controller.signal.aborted) return;
-      if (!allowed) throw new Error('未授予本机访问权限，无法接管管理。');
+      if (!allowed) throw new Error('未授予本机访问权限，无法连接本机服务。');
       const result = await MJLocalRuntimePairing.requestManage({
         signal: controller.signal,
         notify: () => {
@@ -1400,7 +1414,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
             opened = true;
             try { Promise.resolve(ext?.tabs?.create?.({ url: 'http://127.0.0.1:17343/' })).catch(() => {}); } catch (_) {}
           }
-          setManagerFeedback('已自动打开本机确认页，请在页面顶部点「允许扩展接管管理」；确认后可关闭该页，之后全程在此页内管理。');
+          setManagerFeedback('已自动打开本机确认页，请在页面顶部点击允许；确认后可关闭该页，之后全程在此页内管理。');
         }
       });
       if (gen !== managerGeneration || controller.signal.aborted) return;
@@ -1417,14 +1431,14 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
       takeoverController = null;
       syncManagerHeader('idle');
       if (controller.signal.aborted) {
-        setManagerFeedback('已取消等待接管授权。');
+        setManagerFeedback('已取消等待连接授权。');
       } else if (error.message === 'Failed to fetch') {
-        setManagerFeedback('未检测到本机运行包（127.0.0.1:17343 未运行）。请先下载解压运行包并双击 start.cmd，再回来点「接管本机管理」。');
+        setManagerFeedback('未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1～2 步：下载解压并双击 start.cmd，再回来点「连接并管理模型」。');
       } else if (error.code === 'MANAGE_UNSUPPORTED') {
         if ($('legacyPairDetails')) $('legacyPairDetails').open = true;
         setManagerFeedback(error.message);
       } else {
-        setManagerFeedback(error.message || '接管授权未完成，请重试。');
+        setManagerFeedback(error.message || '连接授权未完成，请重试。');
       }
     }
   };
@@ -1433,7 +1447,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
   if ($('cancelTakeover')) $('cancelTakeover').onclick = () => { takeoverController?.abort(); };
   if ($('localRefreshManager')) $('localRefreshManager').onclick = () => refreshLocalManager({ silent: false });
   if ($('localStopEngine')) $('localStopEngine').onclick = () => mutateLocalManager('/api/stop', {}, '正在停止分析服务…');
-  if ($('localDisconnectManager')) $('localDisconnectManager').onclick = () => disconnectLocalManager({ notifyServer: true, messageText: '已断开本机管理接管。' });
+  if ($('localDisconnectManager')) $('localDisconnectManager').onclick = () => disconnectLocalManager({ notifyServer: true, messageText: '已断开本机服务连接。' });
 
   const restoreGeneration = managerGeneration;
   Promise.resolve().then(async () => {
