@@ -128,14 +128,15 @@ body {
 
 .brand-text {
   display: flex;
-  align-items: baseline;
-  gap: 7px;
+  align-items: center;
+  min-width: 0;
 }
 
 .brand-text strong {
-  font-size: 15px;
+  font-size: 15.5px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
 }
 
 .brand-sub {
