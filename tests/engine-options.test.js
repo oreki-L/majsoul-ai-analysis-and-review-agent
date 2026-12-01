@@ -13,7 +13,7 @@ async function settings(initial = {}, { permission = true, permissionContains = 
     replaceChildren(...items) { this.children = items; }, appendChild(item) { this.children.push(item); return item; },
     click() { if (tag === 'a') { Object.assign(downloads.at(-1), { href: this.href, filename: this.download }); calls.push(['download']); } }, remove() {}
   });
-  for (const id of ['stateBadge', 'privacyNoticeText', 'mortalGuideSection', 'guideOpenEngineTab', 'runtimeDownload', 'engineProfileSummary', 'enginePairStatus', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'maxTokens', 'priceCurrency', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage', 'localManagerPanel', 'localManagerBadge', 'localManagerConnectBox', 'takeoverManager', 'cancelTakeover', 'localManagerWorkspace', 'localRunningBar', 'localRunningState', 'localRefreshManager', 'localStopEngine', 'localDisconnectManager', 'localModelsList', 'localDataDir', 'localRuntimesList', 'localManagerStatus', 'legacyPairDetails']) elements.set(id, makeNode());
+  for (const id of ['stateBadge', 'privacyNoticeText', 'mortalGuideSection', 'guideOpenEngineTab', 'runtimeDownload', 'engineProfileSummary', 'enginePairStatus', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'providerPresetGroup', 'providerPreset', 'modelSuggestions', 'presetModelChips', 'discoveredModelsRow', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'maxTokens', 'priceCurrency', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage', 'localManagerPanel', 'localManagerBadge', 'localManagerConnectBox', 'takeoverManager', 'cancelTakeover', 'localManagerWorkspace', 'localRunningBar', 'localRunningState', 'localRefreshManager', 'localStopEngine', 'localDisconnectManager', 'localModelsList', 'localDataDir', 'localRuntimesList', 'localManagerStatus', 'legacyPairDetails']) elements.set(id, makeNode());
   elements.get('localManagerWorkspace').hidden = true;
   elements.get('cancelTakeover').hidden = true;
   for (const id of ['navChat', 'navEngine']) elements.set(id, { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
@@ -710,4 +710,62 @@ test('older runtime returning MANAGE_UNSUPPORTED opens legacy pair fallback clea
   assert.equal(p.el('legacyPairDetails').open, true);
   assert.equal(p.el('localManagerBadge').dataset.active, 'false');
   assert.match(p.el('localManagerStatus').textContent, /版本较旧/);
+});
+
+test('provider presets prefill endpoint and quick model chips while preserving custom hand-typed models and syncing live list', async () => {
+  const page = await settings({}, { modelResult: { ok: true, models: [{ id: 'qwen3-max-live', name: 'Qwen3 Max' }] } });
+  assert.equal(page.el('providerPreset').value, 'custom');
+  assert.equal(page.el('presetModelChips').hidden, true);
+
+  // Select DeepSeek preset -> fills official endpoint & deepseek-flash + chips
+  page.el('providerPreset').value = 'deepseek';
+  page.el('providerPreset').onchange();
+  assert.equal(page.el('endpoint').value, 'https://api.deepseek.com');
+  assert.equal(page.el('model').value, 'deepseek-flash');
+  assert.equal(page.el('thinking').disabled, false);
+  assert.equal(page.el('presetModelChips').hidden, false);
+  const v4ProChip = page.el('presetModelChips').children.find(c => c.textContent === 'deepseek-v4-pro');
+  assert.ok(v4ProChip);
+  v4ProChip.onclick();
+  assert.equal(page.el('model').value, 'deepseek-v4-pro');
+
+  // Switch to Qwen CN preset -> updates endpoint & preset model and supports Qwen thinking toggle
+  page.el('providerPreset').value = 'qwen-cn';
+  page.el('providerPreset').onchange();
+  assert.equal(page.el('endpoint').value, 'https://dashscope.aliyuncs.com/compatible-mode/v1');
+  assert.equal(page.el('model').value, 'qwen-plus');
+  assert.equal(page.el('thinking').disabled, false);
+
+  // Fetch live models -> unhides discoveredModelsRow and adds live models to datalist suggestions
+  await page.el('loadModels').onclick();
+  assert.equal(page.el('discoveredModelsRow').hidden, false);
+  assert.equal(page.el('modelSuggestions').children.some(o => o.value === 'qwen3-max-live'), true);
+
+  // Custom hand-typed model survives switching preset; OpenRouter disables built-in thinking toggle
+  page.el('model').value = 'my-private-finetune';
+  page.el('model').oninput();
+  page.el('providerPreset').value = 'openrouter';
+  page.el('providerPreset').onchange();
+  assert.equal(page.el('endpoint').value, 'https://openrouter.ai/api/v1');
+  assert.equal(page.el('model').value, 'my-private-finetune');
+  assert.equal(page.el('thinking').disabled, true);
+
+  // Anthropic official preset switches protocol to anthropic and saves /v1/messages
+  page.el('providerPreset').value = 'anthropic';
+  page.el('providerPreset').onchange();
+  assert.equal(page.el('endpoint').value, 'https://api.anthropic.com');
+  assert.equal(page.el('thinking').disabled, false);
+  page.el('model').value = 'claude-sonnet-4-6';
+  await page.submit();
+  assert.equal(page.data.modelConfig.apiProtocol, 'anthropic');
+  assert.equal(page.data.modelConfig.endpoint, 'https://api.anthropic.com/v1/messages');
+  assert.equal(page.el('endpoint').value, 'https://api.anthropic.com');
+
+  // Typing custom endpoint switches preset selector back to custom
+  page.el('providerPreset').value = 'custom';
+  page.el('providerPreset').onchange();
+  page.el('endpoint').value = 'https://my-opencode-proxy.example/v1';
+  page.el('endpoint').oninput();
+  assert.equal(page.el('providerPreset').value, 'custom');
+  assert.equal(page.el('discoveredModelsRow').hidden, true);
 });

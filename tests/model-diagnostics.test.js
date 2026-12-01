@@ -119,3 +119,141 @@ test('CC Switch directory bounds, errors and aborts use the common discovery lim
   const slow = fixture([], { fetchModel: () => new Promise(() => {}) });
   const running = slow.run(cc()); await Promise.resolve(); slow.cancel('test-1'); assert.equal((await running).code, 'CANCELLED');
 });
+
+test('multi-provider options handle Qwen empty content, OpenAI max_completion_tokens, Gemini, Zhipu, Kimi and Doubao', () => {
+  const Endpoint = require('../extension/adapters/model-endpoint.js');
+  const Transport = require('../extension/model-session-transport.js');
+
+  // Qwen / DashScope: enable_thinking + non-null empty string content on assistant tool_calls
+  const qwenOff = Endpoint.outputOptions({ endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus', thinking: false });
+  assert.deepEqual(qwenOff, { max_tokens: 8192, enable_thinking: false });
+  const qwenOn = Endpoint.outputOptions({ endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3-max', thinking: true });
+  assert.deepEqual(qwenOn, { max_tokens: 32768, enable_thinking: true });
+  const msgs = Transport.messages({
+    systemPrompt: 'sys',
+    messages: [
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: [{ type: 'toolCall', id: 'c1', name: 'compare_discards', arguments: {} }] },
+      { role: 'toolResult', toolCallId: 'c1', content: '{}' }
+    ]
+  });
+  assert.equal(msgs[2].content, '');
+
+  // OpenAI GPT-5 / o4-mini: max_completion_tokens instead of max_tokens + reasoning_effort when thinking enabled
+  const oai = Endpoint.outputOptions({ endpoint: 'https://api.openai.com/v1', model: 'gpt-5.4', thinking: true });
+  assert.deepEqual(oai, { max_completion_tokens: 32768, reasoning_effort: 'medium' });
+  assert.equal('max_tokens' in oai, false);
+  assert.equal(Endpoint.isThinkingEnabled(oai), true);
+
+  // Gemini, Kimi, Zhipu, Doubao
+  assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-3-flash', thinking: true }), { max_tokens: 32768, reasoning_effort: 'medium' });
+  assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://api.moonshot.cn/v1', model: 'kimi-k3', thinking: true }), { max_tokens: 32768, reasoning_effort: 'medium' });
+  assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-5.3', thinking: false }), { max_tokens: 8192 });
+  assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-5.3', thinking: true }), { max_tokens: 32768, thinking: { type: 'enabled' } });
+  assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seed-1.8', thinking: true }), { max_tokens: 32768, thinking: { type: 'enabled' } });
+});
+
+test('Anthropic native /v1/messages protocol handles headers, model discovery, tool_use + thinkingBlocks replay and usage', async () => {
+  const Usage = require('../extension/model-usage.js');
+  const anthropicConfig = { endpoint: 'https://api.anthropic.com', model: 'claude-sonnet-4-6', apiKey: 'sk-ant-test', apiProtocol: 'anthropic', thinking: true };
+  const thinkingBlock = { type: 'thinking', thinking: 'internal step', signature: 'sig-123' };
+  const w = fixture([
+    { data: [{ id: 'claude-sonnet-4-6', display_name: 'Claude Sonnet 4.6' }] },
+    { type: 'message', stop_reason: 'tool_use', content: [thinkingBlock, { type: 'tool_use', id: 'toolu_1', name: 'diagnostic_echo', input: { value: 'ping' } }], usage: { input_tokens: 120, output_tokens: 40 } },
+    { type: 'message', stop_reason: 'end_turn', content: [{ type: 'text', text: '{"ok":true,"echo":"pong"}' }], usage: { input_tokens: 180, output_tokens: 20 } }
+  ]);
+
+  const discovered = await w.run(message('model:discover', { action: 'models', config: anthropicConfig }));
+  assert.equal(discovered.ok, true);
+  assert.equal(w.calls[0].url, 'https://api.anthropic.com/v1/models');
+  assert.equal(w.calls[0].init.headers['x-api-key'], 'sk-ant-test');
+  assert.equal(w.calls[0].init.headers['anthropic-version'], '2023-06-01');
+  assert.equal(w.calls[0].init.headers['anthropic-dangerous-direct-browser-access'], 'true');
+  assert.equal(w.calls[0].init.headers.Authorization, undefined);
+  assert.deepEqual(discovered.models, [{ id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' }]);
+
+  const diag = await w.run(message('model:diagnose', { config: anthropicConfig }));
+  assert.equal(diag.ok, true);
+  assert.equal(w.calls[1].url, 'https://api.anthropic.com/v1/messages');
+  const turn1 = JSON.parse(w.calls[1].init.body);
+  assert.equal(turn1.model, 'claude-sonnet-4-6');
+  assert.equal(typeof turn1.system, 'string');
+  assert.equal(turn1.tools[0].input_schema.type, 'object');
+  const turn2 = JSON.parse(w.calls[2].init.body);
+  assert.equal(turn2.messages[1].role, 'assistant');
+  assert.deepEqual(turn2.messages[1].content[0], thinkingBlock);
+  assert.equal(turn2.messages[1].content[1].type, 'tool_use');
+  assert.equal(turn2.messages[2].role, 'user');
+  assert.equal(turn2.messages[2].content[0].type, 'tool_result');
+  assert.equal(turn2.messages[2].content[0].tool_use_id, 'toolu_1');
+
+  // Anthropic usage without cache_* keys normalizes inputTokens cleanly
+  const normalized = Usage.normalizeUsage({ usage: { input_tokens: 180, output_tokens: 20 } }, { format: 'anthropic' });
+  assert.deepEqual(normalized, { inputTokens: 180, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: null, uncachedInputTokens: 180 });
+});
+
+test('OpenAI Responses protocol handles /v1/responses, reasoning replay, function_call_output and model discovery', async () => {
+  const responsesConfig = { endpoint: 'https://api.openai.com/v1/responses', model: 'gpt-5.4', apiKey: 'sk-oai-test', thinking: true };
+  const reasoningItem = { id: 'rs_1', type: 'reasoning', summary: [] };
+  const w = fixture([
+    { data: [{ id: 'gpt-5.4' }] },
+    { status: 'completed', output: [reasoningItem, { type: 'function_call', call_id: 'call_resp_1', name: 'diagnostic_echo', arguments: '{"value":"ping"}' }] },
+    { status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '{"ok":true,"echo":"pong"}' }] }] }
+  ]);
+
+  const discovered = await w.run(message('model:discover', { action: 'models', config: responsesConfig }));
+  assert.equal(discovered.ok, true);
+  assert.equal(w.calls[0].url, 'https://api.openai.com/v1/models');
+  assert.equal(w.calls[0].init.headers.Authorization, 'Bearer sk-oai-test');
+
+  const diag = await w.run(message('model:diagnose', { config: responsesConfig }));
+  assert.equal(diag.ok, true);
+  assert.equal(w.calls[1].url, 'https://api.openai.com/v1/responses');
+  const turn1 = JSON.parse(w.calls[1].init.body);
+  assert.equal(turn1.store, false);
+  assert.equal(turn1.max_output_tokens, 1024);
+  assert.deepEqual(turn1.reasoning, { effort: 'medium' });
+  assert.equal(typeof turn1.instructions, 'string');
+  assert.equal(turn1.tools[0].name, 'diagnostic_echo');
+  const turn2 = JSON.parse(w.calls[2].init.body);
+  assert.deepEqual(turn2.input[1], reasoningItem);
+  assert.equal(turn2.input[2].type, 'function_call');
+  assert.equal(turn2.input[2].call_id, 'call_resp_1');
+  assert.equal(turn2.input[3].type, 'function_call_output');
+  assert.equal(turn2.input[3].call_id, 'call_resp_1');
+});
+
+test('Gemini native protocol handles x-goog-api-key, /v1beta/models, schema sanitization, thoughtSignature replay and usageMetadata', async () => {
+  const Usage = require('../extension/model-usage.js');
+  const geminiConfig = { endpoint: 'https://generativelanguage.googleapis.com', model: 'gemini-3-flash', apiKey: 'AIza-test-key', thinking: true };
+  const fnPart = { functionCall: { name: 'diagnostic_echo', args: { value: 'ping' } }, thoughtSignature: 'sig-gemini-xyz' };
+  const w = fixture([
+    { models: [{ name: 'models/gemini-3-flash', displayName: 'Gemini 3 Flash' }, { name: 'models/gemini-2.5-pro', displayName: 'Gemini 2.5 Pro' }] },
+    { candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ thought: true, text: 'checking tool' }, fnPart] } }] },
+    { candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: '{"ok":true,"echo":"pong"}' }] } }], usageMetadata: { promptTokenCount: 300, candidatesTokenCount: 25, thoughtsTokenCount: 75, cachedContentTokenCount: 100 } }
+  ]);
+
+  const discovered = await w.run(message('model:discover', { action: 'models', config: geminiConfig }));
+  assert.equal(discovered.ok, true);
+  assert.equal(w.calls[0].url, 'https://generativelanguage.googleapis.com/v1beta/models');
+  assert.equal(w.calls[0].init.headers['x-goog-api-key'], 'AIza-test-key');
+  assert.equal(w.calls[0].init.headers.Authorization, undefined);
+  assert.deepEqual(discovered.models, [{ id: 'gemini-3-flash', name: 'Gemini 3 Flash' }, { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' }]);
+
+  const diag = await w.run(message('model:diagnose', { config: geminiConfig }));
+  assert.equal(diag.ok, true);
+  assert.equal(w.calls[1].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash:generateContent');
+  const turn1 = JSON.parse(w.calls[1].init.body);
+  assert.equal(typeof turn1.systemInstruction.parts[0].text, 'string');
+  assert.equal('additionalProperties' in turn1.tools[0].functionDeclarations[0].parameters, false);
+  assert.deepEqual(turn1.generationConfig, { maxOutputTokens: 1024, thinkingConfig: { includeThoughts: true } });
+  const turn2 = JSON.parse(w.calls[2].init.body);
+  assert.equal(turn2.contents[1].role, 'model');
+  assert.deepEqual(turn2.contents[1].parts[1], fnPart);
+  assert.equal(turn2.contents[2].role, 'user');
+  assert.equal(turn2.contents[2].parts[0].functionResponse.name, 'diagnostic_echo');
+  assert.deepEqual(turn2.contents[2].parts[0].functionResponse.response, { value: 'pong' });
+
+  const normalized = Usage.normalizeUsage({ usageMetadata: { promptTokenCount: 300, candidatesTokenCount: 25, thoughtsTokenCount: 75, cachedContentTokenCount: 100 } }, { format: 'gemini' });
+  assert.deepEqual(normalized, { inputTokens: 300, outputTokens: 100, cacheReadTokens: 100, cacheWriteTokens: 0, reasoningTokens: 75, uncachedInputTokens: 200 });
+});

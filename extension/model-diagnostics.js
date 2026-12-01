@@ -52,14 +52,19 @@
         const config = message.config;
         if (!config || config.provider === 'mjai' || typeof config.endpoint !== 'string' || config.endpoint.length > 2048 ||
           (config.apiKey !== undefined && (typeof config.apiKey !== 'string' || config.apiKey.length > 4096))) throw fail('INVALID');
+        const protocol = typeof endpoint.apiProtocol === 'function' ? endpoint.apiProtocol(config) : 'openai-chat';
         let url;
-        try { url = endpoint.endpoint(config.endpoint); } catch (_) { throw fail('INVALID'); }
-        if (!await wait(permissions.contains({ origins: [endpoint.permissionOrigin(url.href)] }))) throw fail('PERMISSION');
+        try { url = endpoint.endpoint(config.endpoint, protocol); } catch (_) { throw fail('INVALID'); }
+        if (!await wait(permissions.contains({ origins: [endpoint.permissionOrigin(url.href, protocol)] }))) throw fail('PERMISSION');
         check();
-        const headers = { 'Content-Type': 'application/json', ...(config.apiKey ? { Authorization: 'Bearer ' + config.apiKey } : {}) };
+        const headers = typeof endpoint.headers === 'function'
+          ? endpoint.headers(config)
+          : { 'Content-Type': 'application/json', ...(config.apiKey ? { Authorization: 'Bearer ' + config.apiKey } : {}) };
         if (message.type === 'model:discover') {
           if (!['hello', 'models', 'cc-switch-models'].includes(message.action)) throw fail('INVALID');
-          const address = message.action === 'hello' ? new URL('/api/hello', url).href : url.href.replace(/\/chat\/completions$/, '/models');
+          const address = message.action === 'hello'
+            ? new URL('/api/hello', url).href
+            : (typeof endpoint.modelsUrl === 'function' ? endpoint.modelsUrl(config.endpoint, protocol) : url.href.replace(/\/chat\/completions$/, '/models'));
           const data = await json(address, { method: 'GET', headers });
           if (message.action === 'hello') {
             if (![data?.name, data?.service, data?.app, data?.app_name].some(value => typeof value === 'string' && value.toLowerCase() === 'magpie')) throw fail('IDENTITY');
@@ -69,13 +74,16 @@
           // CC Switch's ordinary Codex catalog is opt-in; never infer this
           // schema from a generic OpenAI/Magpie discovery response.
           const codexCatalog = message.action === 'cc-switch-models';
-          const entries = codexCatalog ? data?.models : data?.data;
+          const geminiCatalog = !codexCatalog && protocol === 'gemini';
+          const entries = codexCatalog ? data?.models : geminiCatalog ? data?.models : data?.data;
           if (!Array.isArray(entries) || (codexCatalog && Object.hasOwn(data, 'data'))) throw fail('RESPONSE');
           const models = [], seen = new Set();
           for (const item of entries.slice(0, 1000)) {
-            const id = codexCatalog ? item?.slug : item?.id;
+            const rawId = codexCatalog ? item?.slug : geminiCatalog ? (typeof item?.name === 'string' ? item.name.replace(/^models\//, '') : null) : item?.id;
+            const id = rawId;
             if (typeof id !== 'string' || !id.trim() || id.length > 200 || /[\u0000-\u001f\u007f]/.test(id) || seen.has(id)) continue;
-            const name = typeof item.display_name === 'string' && item.display_name.length <= 200 && !/[\u0000-\u001f\u007f]/.test(item.display_name) ? item.display_name : null;
+            const rawName = geminiCatalog ? item?.displayName : item?.display_name;
+            const name = typeof rawName === 'string' && rawName.length <= 200 && !/[\u0000-\u001f\u007f]/.test(rawName) ? rawName : null;
             seen.add(id); models.push({ id, ...(name ? { name } : {}) });
             if (models.length >= 200) break;
           }
@@ -83,21 +91,27 @@
           return { ok: true, requestId, models };
         }
         if (message.type !== 'model:diagnose' || typeof config.model !== 'string' || !config.model.trim() || config.model.length > 200) throw fail('INVALID');
+        let postUrl;
+        try { postUrl = typeof endpoint.requestUrl === 'function' ? endpoint.requestUrl(config) : url; } catch (_) { throw fail('INVALID'); }
         let outputOptions;
         try { outputOptions = endpoint.outputOptions(config); } catch (_) { throw fail('INVALID'); }
         const request = { maxTokens: 1024, systemPrompt: 'This is an artificial connectivity diagnostic. First call diagnostic_echo with {"value":"ping"}. After its tool result, reply only with {"ok":true,"echo":"pong"}. Do not perform other actions.',
           messages: [{ role: 'user', content: 'Run the fixed artificial diagnostic now.' }],
           tools: [{ name: 'diagnostic_echo', description: 'Return the fixed harmless diagnostic response. No side effects.', parameters: { type: 'object', properties: { value: { type: 'string', enum: ['ping'] } }, required: ['value'], additionalProperties: false } }] };
-        const post = req => json(url.href, { method: 'POST', headers, body: JSON.stringify(transport.body(req, config, outputOptions)) });
+        const post = req => json(postUrl.href, { method: 'POST', headers, body: JSON.stringify(transport.body(req, config, outputOptions)) });
         let first;
-        try { first = transport.result(await post(request), true); } catch (error) { if (errors[error.code]) throw error; throw fail('TOOLS'); }
+        try { first = transport.result(await post(request), true, config); } catch (error) { if (errors[error.code]) throw error; throw fail('TOOLS'); }
         const call = first.toolCalls?.[0];
         if (first.toolCalls?.length !== 1 || call.name !== 'diagnostic_echo' || call.arguments.value !== 'ping' || Object.keys(call.arguments).length !== 1) throw fail('TOOLS');
-        request.messages.push({ role: 'assistant', content: [{ type: 'toolCall', ...call }], ...(first.reasoning_content ? { reasoning_content: first.reasoning_content } : {}) },
-          { role: 'toolResult', toolCallId: call.id, content: JSON.stringify({ value: 'pong' }) });
+        request.messages.push({ role: 'assistant', content: [{ type: 'toolCall', ...call }],
+          ...(first.reasoning_content ? { reasoning_content: first.reasoning_content } : {}),
+          ...(first.thinkingBlocks ? { thinkingBlocks: first.thinkingBlocks } : {}),
+          ...(first.reasoningItems ? { reasoningItems: first.reasoningItems } : {}),
+          ...(first.geminiParts ? { geminiParts: first.geminiParts } : {}) },
+          { role: 'toolResult', toolCallId: call.id, toolName: call.name, content: JSON.stringify({ value: 'pong' }) });
         request.tools = [];
         let final;
-        try { final = JSON.parse(transport.result(await post(request), false).text); } catch (error) { if (errors[error.code]) throw error; throw fail('JSON'); }
+        try { final = JSON.parse(transport.result(await post(request), false, config).text); } catch (error) { if (errors[error.code]) throw error; throw fail('JSON'); }
         if (!final || final.ok !== true || final.echo !== 'pong' || Object.keys(final).length !== 2) throw fail('JSON');
         check();
         return { ok: true, requestId, checks: { connection: true, tools: true, json: true }, elapsedMs: Date.now() - started };

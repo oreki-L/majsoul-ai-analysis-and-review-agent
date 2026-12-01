@@ -456,6 +456,8 @@ test('options UI requests github api permission before manual check and renders 
   assert.deepEqual(checkCalls[0], ['permission', { origins: ['https://api.github.com/*'] }]);
   assert.deepEqual(checkCalls[1], ['message', { type: 'update:check', manual: true }]);
 
+  assert.equal(page.el('updateStateBadge').hidden, false);
+  assert.equal(page.el('updateStateBadge').textContent, '有新版本 v0.17.0');
   assert.equal(page.el('updateResult').hidden, false);
   assert.match(page.el('updateHeadline').textContent, /发现新版本 v0\.17\.0/);
   assert.equal(page.el('updateDownload').hidden, false);
@@ -611,6 +613,9 @@ test('options UI triggers silent auto check on load only when autoCheck and perm
     ['message', { type: 'update:check', manual: false }]
   ]);
   assert.equal(page.el('autoCheckUpdate').checked, true);
+  assert.equal(page.el('updateStateBadge').hidden, false);
+  assert.equal(page.el('updateStateBadge').textContent, '已是最新版本');
+  assert.equal(page.el('updateStatus').textContent, '');
   assert.equal(page.el('updateResult').hidden, false);
   assert.equal(page.el('updateDownload').hidden, true);
   assert.equal(page.el('updateNotesWrap').hidden, true);

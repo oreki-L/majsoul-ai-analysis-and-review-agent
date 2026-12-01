@@ -128,11 +128,15 @@
           }
           if (hybrid && !c?.model?.trim()) throw new Error('独立 LLM 解释服务未配置。');
           // Each service has its own endpoint, credential and permission check.
-          const llmUrl = root.MJModelEndpoint.endpoint(c.endpoint);
-          if (!await permissions.contains({ origins: [root.MJModelEndpoint.permissionOrigin(llmUrl.href)] })) throw new Error('LLM 解释接口权限未授予。');
+          const llmProtocol = root.MJModelEndpoint.apiProtocol ? root.MJModelEndpoint.apiProtocol(c) : 'openai-chat';
+          const llmUrl = root.MJModelEndpoint.requestUrl ? root.MJModelEndpoint.requestUrl(c) : root.MJModelEndpoint.endpoint(c.endpoint, llmProtocol);
+          if (!await permissions.contains({ origins: [root.MJModelEndpoint.permissionOrigin(llmUrl.href, llmProtocol)] })) throw new Error('LLM 解释接口权限未授予。');
           checkCancelled();
           const outputOptions = root.MJModelEndpoint.outputOptions(c);
-          if (outputOptions.thinking?.type === 'enabled') {
+          const thinkingEnabled = root.MJModelEndpoint.isThinkingEnabled
+            ? root.MJModelEndpoint.isThinkingEnabled(outputOptions)
+            : outputOptions.thinking?.type === 'enabled';
+          if (thinkingEnabled) {
             clearTimeout(timer); timer = setTimeout(() => controller.abort(), 120000);
           }
           const lane = message.lane === 'live' ? 'live' : 'manual-review';
@@ -169,23 +173,29 @@
               runtime, sessionContext, question, engineDecision: boundEngine ? { engine: boundEngine.engine, provenance: boundEngine.engineIdentity } : null, toolCalling: true,
               contextPolicy: lane === 'live' && !question && !message.discussionId ? (boundEngine ? 'live-selective' : 'live-xf') : 'full',
               maxTurns: lane === 'manual-review' ? 3 : 2,
-              timeoutMs: outputOptions.thinking?.type === 'enabled' ? 120000 : 25000,
+              timeoutMs: thinkingEnabled ? 120000 : 25000,
               transport: async request => {
                 checkCancelled(); attempts++;
                 // A failed or unreadable attempt may still have been billed. Its missing usage is unknown.
                 const record = { usage: root.MJModelUsage.normalizeUsage(null) }; records.push(record);
+                const reqHeaders = root.MJModelEndpoint.headers
+                  ? root.MJModelEndpoint.headers(c)
+                  : { 'Content-Type': 'application/json', ...(c.apiKey ? { Authorization: 'Bearer ' + c.apiKey } : {}) };
                 const response = await fetchModel(llmUrl.href, { method: 'POST', signal: request.signal, credentials: 'omit', redirect: 'error',
-                  headers: { 'Content-Type': 'application/json', ...(c.apiKey ? { Authorization: 'Bearer ' + c.apiKey } : {}) },
+                  headers: reqHeaders,
                   body: JSON.stringify(root.MJModelSessionTransport.body(request, c, outputOptions)) });
                 if (!response.ok) throw new Error('模型接口返回 HTTP ' + response.status + '，请检查地址、密钥、模型及额度。');
                 const data = await readJson(response, '模型');
-                const usage = root.MJModelUsage.normalizeUsage(data);
+                const usageFmt = llmProtocol === 'anthropic' ? { format: 'anthropic' } : llmProtocol === 'gemini' ? { format: 'gemini' } : undefined;
+                const usage = root.MJModelUsage.normalizeUsage(data, usageFmt);
                 record.usage = usage;
                 checkCancelled();
-                const choice = data?.choices?.[0], content = choice?.message?.content;
-                if (typeof content === 'string') rawModelResult = { content: content.slice(0, 32000), truncated: content.length > 32000,
-                  model: c.model, capturedAt: new Date().toISOString(), finishReason: typeof choice?.finish_reason === 'string' ? choice.finish_reason.slice(0, 100) : null };
-                const result = root.MJModelSessionTransport.result(data, request.tools.length > 0);
+                const preview = root.MJModelSessionTransport.rawPreview
+                  ? root.MJModelSessionTransport.rawPreview(data, c)
+                  : { content: typeof data?.choices?.[0]?.message?.content === 'string' ? data.choices[0].message.content : null, finishReason: typeof data?.choices?.[0]?.finish_reason === 'string' ? data.choices[0].finish_reason : null };
+                if (typeof preview.content === 'string') rawModelResult = { content: preview.content.slice(0, 32000), truncated: preview.content.length > 32000,
+                  model: c.model, capturedAt: new Date().toISOString(), finishReason: typeof preview.finishReason === 'string' ? preview.finishReason.slice(0, 100) : null };
+                const result = root.MJModelSessionTransport.result(data, request.tools.length > 0, c);
                 return { ...result, usage: { input: usage.uncachedInputTokens ?? usage.inputTokens ?? 0, output: usage.outputTokens ?? 0,
                   cacheRead: usage.uncachedInputTokens === null ? 0 : usage.cacheReadTokens ?? 0, cacheWrite: usage.cacheWriteTokens ?? 0,
                   totalTokens: (usage.inputTokens || 0) + (usage.outputTokens || 0) } };
@@ -196,7 +206,7 @@
               if (!await roundContexts.isCurrent(session)) throw new Error('分析上下文已变化，请重新分析。');
             }
             checkCancelled(); status = 'completed'; accounting = totals();
-            if (!await permissions.contains({ origins: [root.MJModelEndpoint.permissionOrigin(llmUrl.href)] })) throw new Error('解释接口授权已失效。');
+            if (!await permissions.contains({ origins: [root.MJModelEndpoint.permissionOrigin(llmUrl.href, llmProtocol)] })) throw new Error('解释接口授权已失效。');
             if (JSON.stringify((await storage.get('modelConfig')).modelConfig) !== JSON.stringify(sourceConfig)) throw new Error('配置已变化，未挂载解释。');
             checkCancelled();
             const { sessionTurn: internalTurn, ...publicAnalysis } = analysis;

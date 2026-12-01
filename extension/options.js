@@ -57,16 +57,147 @@ function cancelPairing() {
 }
 // This identity stays in page memory only: never persist or display credentials.
 let modelDirectoryIdentity = null;
+let discoveredModelsCache = [];
+let currentApiProtocol = 'openai-chat';
+const LLM_PROVIDER_PRESETS = [
+  { id: 'deepseek', name: 'DeepSeek（官方）', endpoint: 'https://api.deepseek.com', aliases: ['https://api.deepseek.com/v1'], models: ['deepseek-flash', 'deepseek-v4-pro'] },
+  { id: 'anthropic', name: 'Anthropic Claude（官方）', endpoint: 'https://api.anthropic.com', aliases: ['https://api.anthropic.com/v1'], apiProtocol: 'anthropic', models: ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5'] },
+  { id: 'openai', name: 'OpenAI', endpoint: 'https://api.openai.com/v1', models: ['gpt-5.4', 'gpt-5.4-mini', 'o4-mini'] },
+  { id: 'gemini', name: 'Google Gemini（官方）', endpoint: 'https://generativelanguage.googleapis.com', aliases: ['https://generativelanguage.googleapis.com/v1beta', 'https://generativelanguage.googleapis.com/v1beta/openai'], apiProtocol: 'gemini', models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3-flash'] },
+  { id: 'qwen-cn', name: '通义千问 Qwen（阿里云百炼·国内）', endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-max', 'qwen3-max'] },
+  { id: 'qwen-intl', name: '通义千问 Qwen（阿里云百炼·国际）', endpoint: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-max', 'qwen3-max'] },
+  { id: 'zhipu', name: '智谱 BigModel（GLM）', endpoint: 'https://open.bigmodel.cn/api/paas/v4', models: ['glm-5.3', 'glm-5.3-flash', 'glm-4.7'] },
+  { id: 'moonshot', name: 'Kimi（月之暗面）', endpoint: 'https://api.moonshot.cn/v1', models: ['kimi-k3', 'kimi-k2.5'] },
+  { id: 'doubao', name: '火山引擎·豆包（方舟 Ark）', endpoint: 'https://ark.cn-beijing.volces.com/api/v3', models: ['doubao-seed-1.8'] },
+  { id: 'openrouter', name: 'OpenRouter（多模型聚合）', endpoint: 'https://openrouter.ai/api/v1', models: ['anthropic/claude-sonnet-4.6', 'openai/gpt-5.4-mini', 'deepseek/deepseek-flash'] },
+  { id: 'siliconflow', name: '硅基流动 SiliconFlow', endpoint: 'https://api.siliconflow.cn/v1', models: ['deepseek-ai/DeepSeek-V3', 'Qwen/Qwen3-32B'] },
+  { id: 'ollama', name: 'Ollama（本机）', endpoint: 'http://127.0.0.1:11434/v1', aliases: ['http://localhost:11434/v1'], models: [] },
+  { id: 'lmstudio', name: 'LM Studio（本机）', endpoint: 'http://127.0.0.1:1234/v1', aliases: ['http://localhost:1234/v1'], models: [] },
+  { id: 'magpie', name: 'Magpie（本机网关）', endpoint: 'http://127.0.0.1:3425/v1', aliases: ['http://localhost:3425/v1'], defaultKey: 'magpie-majsoul-agent', models: [] },
+  { id: 'cc-switch', name: 'CC Switch（本机网关·实验）', endpoint: 'http://127.0.0.1:15721/v1', aliases: ['http://localhost:15721/v1'], models: [] },
+  { id: 'custom-anthropic', name: '自定义（Anthropic 协议中转）', endpoint: '', apiProtocol: 'anthropic', models: [] },
+  { id: 'custom', name: '自定义（OpenAI 兼容 / OpenCode 等）', endpoint: '', apiProtocol: 'openai-chat', models: [] }
+];
+const ALL_PRESET_MODELS = new Set(LLM_PROVIDER_PRESETS.flatMap(item => item.models));
+function normalizePresetBase(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    const p = u.pathname.replace(/\/+$/, '').replace(/\/(?:chat\/completions|messages|responses|models\/[^/]+:generatecontent)$/i, '');
+    return (u.origin + p).toLowerCase();
+  } catch (_) {
+    return raw.replace(/\/+$/, '').replace(/\/(?:chat\/completions|messages|responses)$/i, '').toLowerCase();
+  }
+}
+function matchProviderPreset(address, protocol = currentApiProtocol) {
+  const norm = normalizePresetBase(address);
+  if (!norm) return LLM_PROVIDER_PRESETS.find(p => p.id === (protocol === 'anthropic' ? 'custom-anthropic' : 'custom'));
+  const found = LLM_PROVIDER_PRESETS.find(p =>
+    (p.endpoint && normalizePresetBase(p.endpoint) === norm) ||
+    (Array.isArray(p.aliases) && p.aliases.some(alias => normalizePresetBase(alias) === norm))
+  );
+  if (found) return found;
+  const resolved = MJModelEndpoint.apiProtocol ? MJModelEndpoint.apiProtocol(address, protocol) : 'openai-chat';
+  return LLM_PROVIDER_PRESETS.find(p => p.id === (resolved === 'anthropic' ? 'custom-anthropic' : 'custom'));
+}
+function updateEndpointHint() {
+  if (!$('endpointHint')) return;
+  if (currentProvider === 'mjai') {
+    $('endpointHint').textContent = '仅支持 localhost / 127.0.0.1 的 HTTP /analyze 接口。';
+    return;
+  }
+  const proto = MJModelEndpoint.apiProtocol ? MJModelEndpoint.apiProtocol($('endpoint')?.value || '', currentApiProtocol) : 'openai-chat';
+  $('endpointHint').textContent = proto === 'anthropic'
+    ? '自动补全 /v1/messages，使用 x-api-key 鉴权（支持 Claude 官方与 Anthropic 格式中转）。'
+    : proto === 'gemini'
+      ? '使用 Gemini 原生接口（x-goog-api-key 鉴权）；填写 /v1beta/openai 则走 OpenAI 兼容模式。'
+      : proto === 'openai-responses'
+        ? '已识别为 OpenAI Responses 协议（/responses）。'
+        : '自动补全 /chat/completions，也可直接填写 /responses 或完整接口地址。';
+}
+function renderModelSuggestions(preset) {
+  const activePreset = preset || matchProviderPreset($('endpoint')?.value || '');
+  const listEl = $('modelSuggestions');
+  if (listEl && typeof listEl.replaceChildren === 'function') {
+    const seen = new Set();
+    const opts = [];
+    const addOpt = (id, label = '') => {
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      const opt = document.createElement('option');
+      opt.value = id;
+      if (label && label !== id) opt.textContent = label;
+      opts.push(opt);
+    };
+    for (const item of discoveredModelsCache) addOpt(item.id, item.name ? item.name + ' — ' + item.id : '');
+    for (const id of activePreset?.models || []) addOpt(id);
+    listEl.replaceChildren(...opts);
+  }
+  const chipsEl = $('presetModelChips');
+  if (!chipsEl || typeof chipsEl.replaceChildren !== 'function') return;
+  if (currentProvider !== 'chat' || !activePreset?.models?.length) {
+    chipsEl.replaceChildren();
+    chipsEl.hidden = true;
+    return;
+  }
+  const currentModel = $('model')?.value?.trim() || '';
+  const items = [];
+  const label = document.createElement('span');
+  label.className = 'model-chips-label';
+  label.textContent = '常用模型：';
+  items.push(label);
+  for (const id of activePreset.models) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'model-chip';
+    btn.textContent = id;
+    btn.setAttribute?.('aria-pressed', currentModel === id ? 'true' : 'false');
+    btn.onclick = () => {
+      $('model').value = id;
+      cancelDiagnostic();
+      configStore.invalidate();
+      updateThinking();
+      renderModelSuggestions(activePreset);
+      syncHeaderState(true);
+    };
+    items.push(btn);
+  }
+  chipsEl.replaceChildren(...items);
+  chipsEl.hidden = false;
+}
+function syncProviderPreset() {
+  const select = $('providerPreset');
+  const matched = matchProviderPreset($('endpoint')?.value || '', currentApiProtocol);
+  if (select) {
+    if (!select.children?.length && typeof select.replaceChildren === 'function') {
+      const opts = LLM_PROVIDER_PRESETS.map(p => {
+        const option = document.createElement('option');
+        option.value = p.id;
+        option.textContent = p.name;
+        return option;
+      });
+      select.replaceChildren(...opts);
+    }
+    select.value = matched.id;
+  }
+  updateEndpointHint();
+  renderModelSuggestions(matched);
+}
 function directoryIdentity() {
   let address = $('endpoint').value.trim();
-  try { address = MJModelEndpoint.endpoint(address).href; } catch (_) { /* Invalid drafts must also invalidate an old directory. */ }
-  return JSON.stringify([currentProvider, profiles?.activeId, address, $('key').value.trim()]);
+  const proto = MJModelEndpoint.apiProtocol ? MJModelEndpoint.apiProtocol(address, currentApiProtocol) : 'openai-chat';
+  try { address = MJModelEndpoint.endpoint(address, proto).href; } catch (_) { /* Invalid drafts must also invalidate an old directory. */ }
+  return JSON.stringify([currentProvider, profiles?.activeId, proto, address, $('key').value.trim()]);
 }
 function syncModelDirectory() {
   if (modelDirectoryIdentity !== null && modelDirectoryIdentity === directoryIdentity()) return;
   modelDirectoryIdentity = null;
+  discoveredModelsCache = [];
   const select = $('discoveredModels'); select.replaceChildren(); select.disabled = true;
-  const option = document.createElement('option'); option.value = ''; option.textContent = '点击右侧获取可用模型'; select.appendChild(option); select.value = '';
+  const option = document.createElement('option'); option.value = ''; option.textContent = '点击「获取列表」拉取可用模型'; select.appendChild(option); select.value = '';
+  if ($('discoveredModelsRow')) $('discoveredModelsRow').hidden = true;
+  renderModelSuggestions();
 }
 function cancelDiagnostic() {
   cancelPairing();
@@ -92,14 +223,22 @@ function pricingFields() {
   return { currency: $('priceCurrency').value.trim() || null,
     ...Object.fromEntries(Object.entries(priceFields).map(([key, id]) => [key, $(id).value.trim() === '' ? null : Number($(id).value)])) };
 }
-function fields(provider) { return { provider, enabled: currentEnabled, endpoint: $('endpoint').value.trim(), model: provider === 'mjai' ? 'mjai' : $('model').value, apiKey: $('key').value.trim(),
-  ...(provider === 'mjai' ? { workflow: $('engineExplain').checked ? 'mortal-explain' : 'engine', engineProfile: engineProfiles?.activeId || 'custom' } : {}),
-  ...(provider === 'chat' ? { endpointInput: $('endpoint').value.trim(), thinking: !$('thinking').disabled && $('thinking').checked, maxTokens: Number($('maxTokens').value),
-    contextMode: 'round', toolCalling: true, pricing: pricingFields() } : {}) }; }
+function fields(provider) {
+  const endpointVal = $('endpoint').value.trim();
+  const resolvedProto = provider === 'chat' && MJModelEndpoint.apiProtocol ? MJModelEndpoint.apiProtocol(endpointVal, currentApiProtocol) : 'openai-chat';
+  return { provider, enabled: currentEnabled, endpoint: endpointVal, model: provider === 'mjai' ? 'mjai' : $('model').value, apiKey: $('key').value.trim(),
+    ...(provider === 'mjai' ? { workflow: $('engineExplain').checked ? 'mortal-explain' : 'engine', engineProfile: engineProfiles?.activeId || 'custom' } : {}),
+    ...(provider === 'chat' ? { ...(resolvedProto !== 'openai-chat' ? { apiProtocol: resolvedProto } : {}), endpointInput: endpointVal, thinking: !$('thinking').disabled && $('thinking').checked, maxTokens: Number($('maxTokens').value),
+      contextMode: 'round', toolCalling: true, pricing: pricingFields() } : {}) };
+}
 function updateThinking() {
-  const supported = currentProvider === 'chat' && MJModelEndpoint.supportsThinking($('endpoint').value.trim(), $('model').value.trim());
+  const endpointVal = $('endpoint').value.trim();
+  const proto = MJModelEndpoint.apiProtocol ? MJModelEndpoint.apiProtocol(endpointVal, currentApiProtocol) : 'openai-chat';
+  const supported = currentProvider === 'chat' && MJModelEndpoint.supportsThinking(endpointVal, $('model').value.trim(), proto);
   $('thinking').disabled = !supported;
-  $('thinkingHint').textContent = supported ? '开启后可能增加耗时与费用。' : '仅支持 DeepSeek 官方接口；经网关请直接在网关侧配置。';
+  $('thinkingHint').textContent = supported
+    ? '开启后将按该服务商协议启用深度思考，可能增加耗时与费用。'
+    : '支持 DeepSeek / Claude / OpenAI 推理 / Gemini / Qwen / 智谱 / Kimi / 豆包；其他网关请在网关侧配置。';
 }
 const ENGINE_PROFILE_SUMMARIES = {
   'yuchen-582500': '推荐 · Mortal v4（192 通道 / 40 残差块 · 582.5k 步续训 · 124.7 MiB），首次需自动准备 Python 运行环境。',
@@ -163,8 +302,11 @@ function show(provider) {
   if ($('guideModelManager')) $('guideModelManager').href = 'http://127.0.0.1:17343/';
   if ($('guideRuntimeDownload')) $('guideRuntimeDownload').href = runtimeDownloadUrl;
   $('provider').value = provider; currentEnabled = !!c.enabled;
-  $('endpoint').value = engine ? (c.endpoint || '') : (c.endpointInput || c.endpoint || ''); $('endpoint').placeholder = engine ? 'http://127.0.0.1:17341/analyze' : 'https://api.deepseek.com/v1';
-  $('endpointHint').textContent = engine ? '仅支持 localhost / 127.0.0.1 的 HTTP /analyze 接口。' : '自动补全 /chat/completions，也可填写完整接口地址。';
+  currentApiProtocol = !engine && MJModelEndpoint.apiProtocol ? MJModelEndpoint.apiProtocol(c) : 'openai-chat';
+  if ($('providerPresetGroup')) $('providerPresetGroup').hidden = engine;
+  if ($('loadModels')) $('loadModels').hidden = engine;
+  $('endpoint').value = engine ? (c.endpoint || '') : (c.endpointInput || c.endpoint || ''); $('endpoint').placeholder = engine ? 'http://127.0.0.1:17341/analyze' : 'https://api.deepseek.com';
+  updateEndpointHint();
   $('model').value = engine ? 'mjai' : c.model || ''; $('model').readOnly = engine;
   $('chatOptions').hidden = engine; $('maxTokens').disabled = engine;
   for (const id of ['priceCurrency', ...Object.values(priceFields)]) $(id).disabled = engine;
@@ -179,6 +321,7 @@ function show(provider) {
   $('keyLabel').textContent = engine ? '分析 Bearer Token（不是管理 Token）' : 'API Key';
   $('providerHint').textContent = engine ? '扩展与运行包不捆绑权重，按需安装模型并手动启动；自备 mjai 服务也可手动填写。仅支持可验证的四麻局面与动作。关闭分析停止请求。' : '';
   syncModelDirectory();
+  syncProviderPreset();
   syncHeaderState();
 }
 async function load(generation = configStore.generation) {
@@ -215,7 +358,36 @@ $('engineProfile').onchange = () => {
   drafts.mjai = { ...chosen.config, enabled: false, engineProfile: next };
   show('mjai'); syncHeaderState(true); status('已切换草稿，分析关闭；请保存后明确开启。');
 };
-for (const id of ['endpoint', 'model', 'key', 'maxTokens', 'thinking']) $(id).oninput = () => { cancelDiagnostic(); configStore.invalidate(); syncModelDirectory(); updateThinking(); };
+if ($('providerPreset')) $('providerPreset').onchange = () => {
+  const preset = LLM_PROVIDER_PRESETS.find(p => p.id === $('providerPreset').value);
+  if (!preset || currentProvider !== 'chat') return;
+  currentApiProtocol = preset.apiProtocol || 'openai-chat';
+  if (preset.endpoint) $('endpoint').value = preset.endpoint;
+  if (preset.defaultKey && !$('key').value.trim()) $('key').value = preset.defaultKey;
+  const currentModel = $('model').value.trim();
+  if (preset.models.length && (!currentModel || ALL_PRESET_MODELS.has(currentModel))) {
+    $('model').value = preset.models[0];
+  }
+  cancelDiagnostic();
+  configStore.invalidate();
+  syncModelDirectory();
+  updateEndpointHint();
+  updateThinking();
+  renderModelSuggestions(preset);
+  syncHeaderState(true);
+};
+for (const id of ['endpoint', 'model', 'key', 'maxTokens', 'thinking']) $(id).oninput = () => {
+  if (id === 'endpoint' && currentProvider === 'chat') {
+    const detected = MJModelEndpoint.apiProtocol ? MJModelEndpoint.apiProtocol($('endpoint').value) : 'openai-chat';
+    if (detected !== 'openai-chat') currentApiProtocol = detected;
+    else {
+      const matched = matchProviderPreset($('endpoint').value, currentApiProtocol);
+      if (matched.endpoint) currentApiProtocol = matched.apiProtocol || 'openai-chat';
+    }
+  }
+  cancelDiagnostic(); configStore.invalidate(); syncModelDirectory(); updateThinking();
+  if (id === 'endpoint' || id === 'model') syncProviderPreset();
+};
 $('thinking').onchange = () => {
   const previousDefault = MJModelEndpoint.defaultMaxTokens(!$('thinking').checked);
   if (Number($('maxTokens').value) === previousDefault) $('maxTokens').value = MJModelEndpoint.defaultMaxTokens($('thinking').checked);
@@ -226,7 +398,7 @@ $('config').onsubmit = async event => {
   const generation = configStore.invalidate();
   try {
     const c = fields(currentProvider), adapter = c.provider === 'mjai' ? MJEngineEndpoint : MJModelEndpoint;
-    const url = adapter.endpoint(c.endpoint);
+    const url = c.provider === 'mjai' ? adapter.endpoint(c.endpoint) : adapter.endpoint(c.endpoint, c.apiProtocol);
     if (c.provider === 'chat') {
       MJModelEndpoint.outputOptions(c);
       if (Object.keys(priceFields).some(key => c.pricing[key] !== null && (!Number.isFinite(c.pricing[key]) || c.pricing[key] < 0))) throw new Error('每百万 token 的价格须为非负数字；未知价格请留空。');
@@ -239,12 +411,12 @@ $('config').onsubmit = async event => {
     }
     if (c.provider === 'chat') MJModelProfiles.validateName($('profileName').value);
     // Request inside the submit gesture, before any asynchronous storage work.
-    const origins = [adapter.permissionOrigin(url.href)];
+    const origins = [c.provider === 'mjai' ? adapter.permissionOrigin(url.href) : adapter.permissionOrigin(url.href, c.apiProtocol)];
     if (c.workflow === 'mortal-explain') {
       const llm = drafts.chat;
       if (!llm?.endpoint || !llm?.model?.trim()) throw new Error('请先保存独立的 LLM 解释服务配置。');
       MJModelEndpoint.outputOptions(llm);
-      origins.push(MJModelEndpoint.permissionOrigin(MJModelEndpoint.endpoint(llm.endpoint).href));
+      origins.push(MJModelEndpoint.permissionOrigin(MJModelEndpoint.endpoint(llm.endpoint, llm.apiProtocol).href, llm.apiProtocol));
     }
     const allowed = await ext.permissions.request({ origins });
     if (generation !== configStore.generation) return;
@@ -343,16 +515,16 @@ $('deleteProfile').onclick = () => {
     drafts.chat = { ...defaults('chat'), ...MJModelProfiles.active(profiles).config, enabled: false }; renderProfiles(); show('chat'); syncHeaderState(true); status('删除尚未保存；保存后应用。');
   } catch (error) { status(error.message); }
 };
-$('discoveredModels').onchange = () => { if (modelDirectoryIdentity !== directoryIdentity()) { syncModelDirectory(); return; } if ($('discoveredModels').value) { $('model').value = $('discoveredModels').value; cancelDiagnostic(); configStore.invalidate(); updateThinking(); syncHeaderState(true); } };
+$('discoveredModels').onchange = () => { if (modelDirectoryIdentity !== directoryIdentity()) { syncModelDirectory(); return; } if ($('discoveredModels').value) { $('model').value = $('discoveredModels').value; cancelDiagnostic(); configStore.invalidate(); updateThinking(); syncProviderPreset(); syncHeaderState(true); } };
 async function modelOperation(action) {
   cancelDiagnostic();
   syncModelDirectory();
   const generation = diagnosticGeneration, c = fields('chat'), requestIdentity = directoryIdentity();
   const setDiag = text => applyFeedback($('diagnosticStatus'), text);
   try {
-    const url = MJModelEndpoint.endpoint(c.endpoint); MJModelEndpoint.outputOptions(c);
+    const url = MJModelEndpoint.endpoint(c.endpoint, c.apiProtocol); MJModelEndpoint.outputOptions(c);
     if (action === 'diagnose' && !c.model) throw new Error('请先填写模型名称。');
-    const allowed = await ext.permissions.request({ origins: [MJModelEndpoint.permissionOrigin(url.href)] });
+    const allowed = await ext.permissions.request({ origins: [MJModelEndpoint.permissionOrigin(url.href, c.apiProtocol)] });
     if (generation !== diagnosticGeneration || requestIdentity !== directoryIdentity()) return;
     if (!allowed) { setDiag('未授予接口访问权限，未发送请求。'); return; }
     diagnosticRequestId = 'options-' + Date.now() + '-' + generation;
@@ -363,12 +535,15 @@ async function modelOperation(action) {
     if (!response?.ok) { setDiag(response?.error || '请求失败，请检查地址与密钥后重试。'); return; }
     if (action === 'models' || action === 'cc-switch-models') {
       modelDirectoryIdentity = requestIdentity;
+      discoveredModelsCache = response.models;
       const select = $('discoveredModels'); select.replaceChildren(); select.disabled = false;
-      const empty = document.createElement('option'); empty.value = ''; empty.textContent = '请选择模型（选中后自动填入上方）'; select.appendChild(empty);
+      const empty = document.createElement('option'); empty.value = ''; empty.textContent = '从已获取的 ' + response.models.length + ' 个模型中选择…'; select.appendChild(empty);
       for (const model of response.models) { const option = document.createElement('option'); option.value = model.id; option.textContent = model.name ? model.name + ' — ' + model.id : model.id; select.appendChild(option); }
+      if ($('discoveredModelsRow')) $('discoveredModelsRow').hidden = !response.models.length;
+      renderModelSuggestions();
       setDiag(action === 'cc-switch-models' && !response.models.length
         ? 'CC Switch 返回空目录；请检查 Codex 路由配置，也可直接手填模型名称。'
-        : '已加载 ' + response.models.length + ' 个模型，请在下拉框中选择。');
+        : '已加载 ' + response.models.length + ' 个模型，可在下拉框选择或在输入框内搜索。');
     } else setDiag(action === 'hello' ? '已识别 Magpie 网关。' : '连接测试通过：接口、工具调用与 JSON 返回正常。');
   } catch (error) {
     if (generation === diagnosticGeneration) setDiag(error?.message || '请求未完成，请检查服务地址、权限与网络。');
@@ -1130,6 +1305,22 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
       const checkedTime = formatUpdateTime(data.lastCheckedAt);
       $('updateMeta').textContent = '当前版本：' + versionLabel + '（' + targetLabel + profileSuffix + '） · ' + (checkedTime ? '上次检查更新：' + checkedTime : '尚未检查更新');
     }
+    if ($('updateStateBadge')) {
+      const badge = $('updateStateBadge');
+      if (data.latest && typeof data.latest === 'object') {
+        const hasUpdate = data.latest.hasUpdate === true;
+        badge.hidden = false;
+        badge.textContent = hasUpdate && data.latest.tagName ? '有新版本 ' + data.latest.tagName : '已是最新版本';
+        if (badge.dataset) {
+          badge.dataset.active = String(!hasUpdate);
+          badge.dataset.state = hasUpdate ? 'available' : 'latest';
+        }
+      } else {
+        badge.hidden = true;
+        badge.textContent = '';
+        if (badge.dataset) { delete badge.dataset.active; delete badge.dataset.state; }
+      }
+    }
     if ($('autoCheckUpdate') && typeof data.autoCheck === 'boolean') $('autoCheckUpdate').checked = data.autoCheck;
     if ($('updateResult')) {
       const latest = data.latest;
@@ -1141,9 +1332,8 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
           $('updateHeadline').textContent = prefix + (latest.tagName || '') + (published ? ' · ' + published.split(' ')[0] : '');
         }
         setUpdateLink($('updateDownload'), latest.asset, '下载更新包');
-        if ($('updateDownload')) {
-          if (latest.asset?.name) $('updateDownload').title = latest.asset.name;
-          if ($('updateDownload').parentElement) $('updateDownload').parentElement.hidden = !latest.asset?.url;
+        if ($('updateDownload') && latest.asset?.name) {
+          $('updateDownload').title = latest.asset.name;
         }
         if ($('updateNotes')) {
           if (typeof latest.notes === 'string' && latest.notes) {
@@ -1180,10 +1370,8 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
           : (data.error || '检查失败，可重试或点「查看发布页」查看。');
       } else if (source === 'configure') {
         text = data.autoCheck ? '已开启每日自动检查。' : '已关闭每日自动检查。';
-      } else if (data.latest?.hasUpdate) {
+      } else if (data.latest?.hasUpdate || source === 'check') {
         text = '';
-      } else if (source === 'check') {
-        text = data.cached || data.notModified ? '已是最新版本（缓存）。' : '已是最新版本。';
       } else if (data.lastError) {
         text = data.lastError;
       }

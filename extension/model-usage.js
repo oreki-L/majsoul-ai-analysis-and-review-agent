@@ -6,10 +6,10 @@
   const first = (...values) => values.map(number).find(value => value !== null) ?? null;
   const optional = (object, key) => Object.hasOwn(object, key) ? number(object[key]) : 0;
   function normalizeUsage(raw, { format } = {}) {
-    const candidate = raw?.usage && typeof raw.usage === 'object' ? raw.usage : raw;
+    const candidate = raw?.usage && typeof raw.usage === 'object' ? raw.usage : (raw?.usageMetadata && typeof raw.usageMetadata === 'object' ? raw.usageMetadata : raw);
     const u = candidate && typeof candidate === 'object' && !Array.isArray(candidate) ? candidate : {};
     const result = Object.fromEntries(fields.map(key => [key, null]));
-    const kind = format || ('cacheRead' in u || 'cacheWrite' in u ? 'pi' : 'cache_read_input_tokens' in u || 'cache_creation_input_tokens' in u ? 'anthropic' : 'prompt_tokens' in u ? 'chat' : 'input_tokens' in u ? 'responses' : 'unknown');
+    const kind = format || ('cacheRead' in u || 'cacheWrite' in u ? 'pi' : 'promptTokenCount' in u ? 'gemini' : 'cache_read_input_tokens' in u || 'cache_creation_input_tokens' in u ? 'anthropic' : 'prompt_tokens' in u ? 'chat' : 'input_tokens' in u ? 'responses' : 'unknown');
     if (kind === 'pi') {
       result.cacheReadTokens = number(u.cacheRead);
       result.cacheWriteTokens = number(u.cacheWrite);
@@ -17,9 +17,16 @@
       if (input !== null && result.cacheReadTokens !== null && result.cacheWriteTokens !== null) result.inputTokens = input + result.cacheReadTokens + result.cacheWriteTokens;
       result.outputTokens = number(u.output);
       result.reasoningTokens = first(u.reasoningTokens, u.reasoning);
+    } else if (kind === 'gemini') {
+      result.inputTokens = number(u.promptTokenCount);
+      const cand = number(u.candidatesTokenCount);
+      result.reasoningTokens = number(u.thoughtsTokenCount);
+      result.outputTokens = cand !== null ? cand + (result.reasoningTokens || 0) : null;
+      result.cacheReadTokens = optional(u, 'cachedContentTokenCount');
+      result.cacheWriteTokens = 0;
     } else if (kind === 'anthropic') {
-      result.cacheReadTokens = number(u.cache_read_input_tokens);
-      result.cacheWriteTokens = number(u.cache_creation_input_tokens);
+      result.cacheReadTokens = optional(u, 'cache_read_input_tokens');
+      result.cacheWriteTokens = optional(u, 'cache_creation_input_tokens');
       const input = number(u.input_tokens);
       if (input !== null && result.cacheReadTokens !== null && result.cacheWriteTokens !== null) result.inputTokens = input + result.cacheReadTokens + result.cacheWriteTokens;
       result.outputTokens = number(u.output_tokens);

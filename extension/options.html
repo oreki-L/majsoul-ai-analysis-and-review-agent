@@ -46,29 +46,23 @@
 <a id="engineGuide" class="text-link" target="_blank" rel="noopener noreferrer">完整安装与排障指南</a></details>
 </aside>
 <details id="manualConnection" class="connection-group"><summary id="manualConnectionSummary">手动连接自备服务</summary>
-<div class="field-group"><label for="endpoint">服务地址</label><input id="endpoint" class="mono-input" type="url" placeholder="https://api.deepseek.com/v1" required>
+<div id="providerPresetGroup" class="field-group"><label for="providerPreset">服务商</label><select id="providerPreset"></select>
+<p class="hint">选择常用服务商自动填入地址与推荐模型；其他中转站或 OpenCode 兼容接口选「自定义」。</p></div>
+<div class="field-group"><label for="endpoint">服务地址</label><input id="endpoint" class="mono-input" type="url" placeholder="https://api.deepseek.com" required>
 <p id="endpointHint" class="hint"></p></div>
-<div class="field-group"><label for="model">模型名称</label><input id="model" class="mono-input" placeholder="例如 deepseek-chat" maxlength="200" required></div>
 <div class="field-group"><label for="key" id="keyLabel">API Key</label><div class="secret-row"><input id="key" class="mono-input" type="password" autocomplete="off" placeholder="本地服务无需密钥时可留空" maxlength="4096"><button type="button" id="toggleKey" class="secret-toggle" aria-pressed="false" aria-label="显示密钥" title="显示"><svg class="icon-eye" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg><svg class="icon-eye-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg></button></div>
 <p class="hint">密钥仅保存在本机扩展存储中，不会上传到任何第三方中转。</p></div>
+<div class="field-group"><label for="model">模型名称</label><div class="model-input-row"><input id="model" class="mono-input" list="modelSuggestions" placeholder="例如 deepseek-flash" maxlength="200" required><button type="button" id="loadModels">获取列表</button></div><datalist id="modelSuggestions"></datalist>
+<div id="presetModelChips" class="model-chips" hidden></div>
+<div id="discoveredModelsRow" class="discovered-row" hidden><select id="discoveredModels" aria-label="从服务商返回的模型中选择"><option value="">点击「获取列表」拉取可用模型</option></select></div></div>
 <div id="chatOptions">
-<details class="inline-details"><summary>获取模型列表与测试连接</summary>
-<div class="diag-block">
-<div class="diag-head"><strong>1. 获取可用模型</strong><span class="diag-tag">选填</span></div>
-<p class="hint">先填好上方「服务地址」和「API Key」，点按钮拉取列表，选中后自动填入「模型名称」。</p>
-<div class="diag-fetch-row"><select id="discoveredModels" aria-label="可用模型列表"><option value="">点击右侧获取可用模型</option></select><button type="button" id="loadModels">获取模型列表</button></div>
-</div>
-<div class="diag-block">
-<div class="diag-head"><strong>2. 测试连接</strong></div>
-<p class="hint">发送一条极短测试消息验证配置是否可用（不含牌局数据，可能产生极少费用）。</p>
-<div class="actions compact"><button type="button" id="diagnose">测试连接</button><button type="button" id="cancelDiagnostic" hidden>取消测试</button></div>
-</div>
+<div class="diag-test-bar"><button type="button" id="diagnose">测试连接</button><button type="button" id="cancelDiagnostic" hidden>取消测试</button><span class="hint">发送极短测试消息验证配置（不含牌局数据，可能产生极少费用）</span></div>
 <p id="diagnosticStatus" class="feedback-line" role="status" aria-live="polite"></p>
-<details class="inline-details nested-details"><summary>本机网关工具（Magpie / CC Switch）</summary>
-<p class="hint">仅在使用本机 Magpie 或 CC Switch 代理网关时需要；普通 API（如 DeepSeek / OpenAI）无需操作。</p>
+<details class="inline-details"><summary>本机网关工具（Magpie / CC Switch）</summary>
+<p class="hint">仅在使用本机 Magpie 或 CC Switch 代理网关时需要；普通 API（如 DeepSeek / Qwen / OpenAI）无需操作。</p>
 <div class="actions compact"><button type="button" id="magpieHello">识别 Magpie</button><button type="button" id="loadCcSwitchModels">加载 CC Switch 目录</button></div>
 <p class="hint">Magpie 默认 <code>http://127.0.0.1:3425/v1</code>（标识 <code>magpie-majsoul-agent</code> 不含额度）；CC Switch 默认 <code>http://127.0.0.1:15721/v1</code>，需开启 Codex 路由并保留 <code>ccs-</code> 前缀。</p>
-</details></details>
+</details>
 <details class="inline-details"><summary>高级设置与费用估算</summary>
 <label class="switch-line compact-switch"><span>开启思考</span><input id="thinking" type="checkbox"></label><p id="thinkingHint" class="hint"></p>
 <label for="maxTokens">输出上限（tokens）</label><input id="maxTokens" class="mono-input" type="number" min="1" max="393216" step="1" required>
@@ -117,15 +111,14 @@
 <section id="updateSection" class="config-card update-card">
 <div class="section-head"><h2>版本状态</h2></div>
 <div class="section-body">
-<p id="updateMeta" class="hint update-meta"></p>
-<label class="switch-line compact-switch"><span>每日自动检查</span><input id="autoCheckUpdate" type="checkbox"></label>
+<div class="update-meta-bar"><p id="updateMeta" class="hint update-meta"></p><span id="updateStateBadge" class="status-pill update-state-badge" hidden></span></div>
 <div class="actions compact update-actions"><button type="button" id="checkUpdate" class="primary-secondary">检查更新</button><a id="updateReleasePage" class="action-link" target="_blank" rel="noopener noreferrer">查看发布页</a><button type="button" id="reloadExtension">重载扩展</button></div>
 <p id="updateStatus" class="feedback-line" role="status" aria-live="polite"></p>
 <div id="updateResult" class="update-result" hidden>
-<p id="updateHeadline" class="update-headline"></p>
-<p class="link-row update-links"><a id="updateDownload" class="action-link" target="_blank" rel="noopener noreferrer" hidden>下载更新包</a></p>
+<div class="update-result-head"><p id="updateHeadline" class="update-headline"></p><a id="updateDownload" class="action-link update-download-btn" target="_blank" rel="noopener noreferrer" hidden>下载更新包</a></div>
 <div id="updateNotesWrap" class="update-notes-wrap" data-expanded="false" hidden><div id="updateNotes" class="update-notes" hidden></div><button type="button" id="updateNotesToggle" class="inline-link-btn update-notes-toggle" aria-expanded="false" aria-controls="updateNotes" hidden>展开完整更新说明</button></div>
 </div>
+<label class="switch-line compact-switch update-auto-switch"><span>每日自动检查</span><input id="autoCheckUpdate" type="checkbox"></label>
 </div>
 </section>
 <aside class="config-card update-guide-card" aria-labelledby="updateGuideTitle">

@@ -13,8 +13,9 @@
         const source = settings.modelConfig;
         const config = source?.workflow === 'mortal-explain' ? { ...settings.analysisProviders?.chat, enabled: source.enabled } : source;
         if (busy() || !config?.enabled || config.provider === 'mjai') return;
-        const url = root.MJModelEndpoint.endpoint(config.endpoint);
-        if (!await permissions.contains({ origins: [root.MJModelEndpoint.permissionOrigin(url.href)] }) || busy()) return;
+        const protocol = root.MJModelEndpoint.apiProtocol ? root.MJModelEndpoint.apiProtocol(config) : 'openai-chat';
+        const url = root.MJModelEndpoint.requestUrl ? root.MJModelEndpoint.requestUrl(config) : root.MJModelEndpoint.endpoint(config.endpoint, protocol);
+        if (!await permissions.contains({ origins: [root.MJModelEndpoint.permissionOrigin(url.href, protocol)] }) || busy()) return;
         const controller = new AbortController(); active = controller;
         const claimed = await store.claim();
         if (!claimed) return;
@@ -27,14 +28,19 @@
               const { modelConfig: current } = await storage.get('modelConfig');
               if (controller.signal.aborted || busy() || JSON.stringify(current) !== JSON.stringify(source)) throw new Error('Memory configuration changed');
               calls++;
-              const body = root.MJModelSessionTransport.body(request, config, { max_tokens: 2048,
-                ...(root.MJModelEndpoint.supportsThinking(config.endpoint, config.model) ? { thinking: { type: 'disabled' } } : {}) });
+              const memOpts = root.MJModelEndpoint.outputOptions({ ...config, maxTokens: 2048, thinking: false });
+              const body = root.MJModelSessionTransport.body(request, config, memOpts);
+              const headers = root.MJModelEndpoint.headers
+                ? root.MJModelEndpoint.headers(config)
+                : { 'Content-Type': 'application/json', ...(config.apiKey ? { Authorization: 'Bearer ' + config.apiKey } : {}) };
               const response = await fetchModel(url.href, { method: 'POST', signal: request.signal, credentials: 'omit', redirect: 'error',
-                headers: { 'Content-Type': 'application/json', ...(config.apiKey ? { Authorization: 'Bearer ' + config.apiKey } : {}) }, body: JSON.stringify(body) });
+                headers, body: JSON.stringify(body) });
               if (!response.ok) throw new Error('Memory model HTTP failure');
-              const data = await readJson(response, '记忆'); usage = root.MJModelUsage.normalizeUsage(data);
-              if (controller.signal.aborted || !await permissions.contains({ origins: [root.MJModelEndpoint.permissionOrigin(url.href)] })) throw new Error('Memory permission changed');
-              return { ...root.MJModelSessionTransport.result(data, false), usage: {
+              const data = await readJson(response, '记忆');
+              const usageFmt = protocol === 'anthropic' ? { format: 'anthropic' } : protocol === 'gemini' ? { format: 'gemini' } : undefined;
+              usage = root.MJModelUsage.normalizeUsage(data, usageFmt);
+              if (controller.signal.aborted || !await permissions.contains({ origins: [root.MJModelEndpoint.permissionOrigin(url.href, protocol)] })) throw new Error('Memory permission changed');
+              return { ...root.MJModelSessionTransport.result(data, false, config), usage: {
                 input: usage.uncachedInputTokens ?? usage.inputTokens ?? 0, output: usage.outputTokens ?? 0,
                 cacheRead: usage.uncachedInputTokens === null ? 0 : usage.cacheReadTokens ?? 0,
                 cacheWrite: usage.cacheWriteTokens ?? 0,
