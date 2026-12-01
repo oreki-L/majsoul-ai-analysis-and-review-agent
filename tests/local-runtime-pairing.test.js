@@ -138,7 +138,7 @@ test('--open prints fallback management bearer token and EADDRINUSE gives clear 
     managerFactory: async () => { throw Object.assign(new Error('in use'), { code: 'EADDRINUSE' }); },
     opener: async url => { reusedUrl = url; }
   });
-  assert.equal(reusedUrl, 'http://127.0.0.1:17343/');
+  assert.equal(reusedUrl, 'http://127.0.0.1:17343/#reused=1');
   assert.equal(reuseLogs.some(line => line.includes('UNAUTHORIZED') && line.includes('start.cmd')), true);
 });
 

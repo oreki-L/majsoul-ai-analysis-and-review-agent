@@ -94,6 +94,21 @@ test('missing cookie 401 explains cross-browser/profile causes and manual token 
   assert.match(badToken.el('message').textContent, /管理 Token 无效或服务已重启/);
 });
 
+test('reused port launch clears #reused=1, connects seamlessly when session exists, and gives targeted port-in-use guidance on 401', async () => {
+  const ok = page(() => ({ ok: true, json: async () => blank() }), { hash: '#reused=1', pathname: '/' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ok.history[0][2], '/');
+  assert.equal(ok.el('workspace').hidden, false);
+
+  const stale = page(() => ({ ok: false, status: 401, json: async () => ({ error: 'UNAUTHORIZED' }) }), { hash: '#reused=1', pathname: '/' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(stale.history[0][2], '/');
+  assert.equal(stale.el('workspace').hidden, true);
+  assert.match(stale.el('message').textContent, /已有旧管理服务正在占用当前端口/);
+  assert.match(stale.el('message').textContent, /node\.exe/);
+  assert.match(stale.el('message').textContent, /管理 Token/);
+});
+
 
 test('native fourth card displays explicit source and asset role but never promotes a pending model', async () => {
   const state = { ...blank(), models: [

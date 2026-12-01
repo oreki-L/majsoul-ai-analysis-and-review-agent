@@ -280,7 +280,7 @@ async function createManager({ root = path.join(__dirname, '../research/evidence
   } };
 }
 async function openBrowser(url) {
-  if (!/^http:\/\/127\.0\.0\.1:\d+\/(?:#ticket=[a-f0-9]{64})?$/.test(url)) throw fail('INVALID_LAUNCH_URL');
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/(?:#(?:ticket=[a-f0-9]{64}|reused=1))?$/.test(url)) throw fail('INVALID_LAUNCH_URL');
   const { execFile } = require('node:child_process');
   // Pass a fixed, validated URL to PowerShell without cmd.exe or shell interpolation.
   const executable = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : process.platform === 'darwin' ? 'open' : 'xdg-open';
@@ -297,7 +297,7 @@ async function main(argv, { opener = openBrowser, managerFactory = createManager
   catch (error) {
     if (open && error.code === 'EADDRINUSE') {
       const existingPort = options.port ?? 17343;
-      await opener(`http://127.0.0.1:${existingPort}/`);
+      await opener(`http://127.0.0.1:${existingPort}/#reused=1`);
       console.log(`Manager already running on http://127.0.0.1:${existingPort}/; opened its page.`);
       console.log('检测到已有管理服务正在运行，未重新签发登录会话。若管理页提示 UNAUTHORIZED（例如旧服务未带 --open 启动、浏览器曾重启或切换了浏览器/配置文件），请先关闭原来的管理终端或占用端口的旧进程，再重新双击 start.cmd。');
       return;

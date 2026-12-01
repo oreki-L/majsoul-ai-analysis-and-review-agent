@@ -14,7 +14,7 @@
   const api = { actions, size, safeLink };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   const $ = id => document.getElementById(id);
-  let sessionConnected = false;
+  let sessionConnected = false, reusedLaunch = false;
   let managementToken = '', snapshot = null, timer = null, sending = false, generation = 0, modelView = null;
   function message(value, error = false) { $('message').textContent = value; $('message').classList.toggle('error', error); }
   function el(tag, value, className) { const node = document.createElement(tag); if (value != null) node.textContent = value; if (className) node.className = className; return node; }
@@ -212,7 +212,8 @@
   async function refresh() {
     const current = generation;
     const usedToken = Boolean(managementToken);
-    try { const next = await request('/api/status'); if (current !== generation) return; snapshot = next; render();
+    const wasReused = reusedLaunch;
+    try { const next = await request('/api/status'); if (current !== generation) return; reusedLaunch = false; snapshot = next; render();
       if (next.operation?.state === 'failed') message('操作失败：' + (next.operation.error || '请查看管理终端。'), true);
       else if (next.operation?.state === 'running') message(stageLabels[next.operation.stage] || '正在处理操作；等待服务确认完成。');
       else if (next.bridge?.error) message('分析服务失败：' + next.bridge.error, true);
@@ -224,7 +225,9 @@
       if (error.status === 401 || error.code === 'UNAUTHORIZED') {
         const guidance = usedToken
           ? '管理 Token 无效或服务已重启，请核对当前管理终端中显示的最新 Token 后重新粘贴。'
-          : '当前浏览器未继承管理会话或会话已过期（跨浏览器、不同配置文件、无痕窗口、重启浏览器或旧终端未关闭均可能触发）。可切回 start.cmd 自动打开的标签页操作，或在上方粘贴终端显示的管理 Token 连接，或先关闭所有管理终端后重新双击 start.cmd。';
+          : wasReused
+            ? '检测到本机已有旧管理服务正在占用当前端口，因此刚启动的 start.cmd 未签发新登录会话。请先关闭原来的管理终端（若已隐藏请在任务管理器结束旧的 node.exe），再重新双击 start.cmd；也可在上方粘贴原终端显示的管理 Token 连接。'
+            : '当前浏览器未继承管理会话或会话已过期（跨浏览器、不同配置文件、无痕窗口、重启浏览器或旧终端未关闭均可能触发）。可切回 start.cmd 自动打开的标签页操作，或在上方粘贴终端显示的管理 Token 连接，或先关闭所有管理终端后重新双击 start.cmd。';
         message(error.message + ' ' + guidance, true);
       } else {
         message(error.message + ' 会话过期时，请关闭管理终端并重新双击运行包。', true);
@@ -238,7 +241,7 @@
     finally { if (current === generation) { sending = false; render(); schedule(); } }
   }
   function disconnect() {
-    ++generation; sessionConnected = false; managementToken = '';
+    ++generation; sessionConnected = false; reusedLaunch = false; managementToken = '';
     $('access').hidden = false; snapshot = null; sending = false; modelView = null; clearTimeout(timer);
     $('workspace').hidden = true; $('models').replaceChildren(); $('analysisEndpoint').value = ''; $('analysisToken').value = ''; $('analysisConfig').hidden = true;
     $('managementToken').value = ''; $('disconnect').hidden = true; $('connection').textContent = '未连接'; $('connection').classList?.toggle?.('connected', false); if ($('connection').dataset) $('connection').dataset.active = 'false'; if ($('assetsSection')) $('assetsSection').hidden = true; $('connect').disabled = false;
@@ -263,7 +266,9 @@
     catch (_) { message('浏览器未允许复制，请选择字段内容后手动复制。', true); }
   };
   async function resume() {
-    const ticket = new URLSearchParams(root.location.hash.slice(1)).get('ticket');
+    const hashParams = new URLSearchParams(root.location.hash.slice(1));
+    const ticket = hashParams.get('ticket');
+    reusedLaunch = hashParams.get('reused') === '1';
     root.history.replaceState(null, '', root.location.pathname);
     try {
       if (ticket) {
