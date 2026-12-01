@@ -76,7 +76,7 @@
           }
           if (hybrid && (savedDecision || root.MJAnalysis.normalizeTask(message.task) !== 'combined' || message.engineEnabled === false)) c = { ...configured.analysisProviders?.chat, enabled: sourceConfig.enabled };
           checkCancelled();
-          if (!c?.enabled) throw new Error('请先在设置中开启模型分析。');
+          if (!c?.enabled) throw new Error('请先在设置中配置并保存模型。');
           const engine = c.provider === 'mjai';
           const requestedProvider = message.provider === undefined ? 'chat' : message.provider;
           if (!['chat', 'mjai'].includes(requestedProvider) || requestedProvider !== (sourceConfig.provider === 'mjai' && !message.discussionId ? 'mjai' : 'chat')) throw new Error('分析服务已变化，请刷新设置状态后重新分析。');

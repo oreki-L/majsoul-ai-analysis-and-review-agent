@@ -14,7 +14,7 @@ function inferTone(text) {
   if (!text) return '';
   if (/失败|无效|未授予|未找到|未检测到|不能|须为|请先|请填写|错误|拒绝|超时/.test(text)) return 'error';
   if (/尚未保存|草稿|取消|保持关闭|仍关闭/.test(text)) return 'warn';
-  if (/已保存|已关闭|已清除|已导出|已连接|已完成|通过|已加载|已识别/.test(text)) return 'ok';
+  if (/已保存|已关闭|已停用|已清除|已导出|已连接|已完成|通过|已加载|已识别/.test(text)) return 'ok';
   return '';
 }
 function applyFeedback(el, text) {
@@ -39,14 +39,13 @@ function syncHeaderState(dirty = null) {
   if (typeof dirty === 'boolean') hasUnsavedChanges = dirty;
   const badge = $('stateBadge');
   if (badge) {
-    const active = $('enabled')?.checked === true;
-    badge.textContent = active ? '分析已开启' : '分析已关闭';
-    if (badge.dataset) badge.dataset.active = active ? 'true' : 'false';
+    badge.textContent = currentEnabled ? '已启用' : '未启用';
+    if (badge.dataset) badge.dataset.active = currentEnabled ? 'true' : 'false';
   }
   if ($('dirtyBadge')) $('dirtyBadge').hidden = !hasUnsavedChanges;
 }
 const providerOf = c => c?.provider === 'mjai' ? 'mjai' : 'chat';
-let currentProvider = 'chat', drafts = {}, profiles, engineProfiles;
+let currentProvider = 'chat', currentEnabled = false, drafts = {}, profiles, engineProfiles;
 let diagnosticGeneration = 0, diagnosticRequestId = null;
 let pairingController = null;
 function cancelPairing() {
@@ -91,7 +90,7 @@ function pricingFields() {
   return { currency: $('priceCurrency').value.trim() || null,
     ...Object.fromEntries(Object.entries(priceFields).map(([key, id]) => [key, $(id).value.trim() === '' ? null : Number($(id).value)])) };
 }
-function fields(provider) { return { provider, enabled: $('enabled').checked, endpoint: $('endpoint').value.trim(), model: provider === 'mjai' ? 'mjai' : $('model').value, apiKey: $('key').value.trim(),
+function fields(provider) { return { provider, enabled: currentEnabled, endpoint: $('endpoint').value.trim(), model: provider === 'mjai' ? 'mjai' : $('model').value, apiKey: $('key').value.trim(),
   ...(provider === 'mjai' ? { workflow: $('engineExplain').checked ? 'mortal-explain' : 'engine', engineProfile: engineProfiles?.activeId || 'custom' } : {}),
   ...(provider === 'chat' ? { endpointInput: $('endpoint').value.trim(), thinking: !$('thinking').disabled && $('thinking').checked, maxTokens: Number($('maxTokens').value),
     contextMode: 'round', toolCalling: true, pricing: pricingFields() } : {}) }; }
@@ -121,7 +120,7 @@ function show(provider) {
   if ($('runtimeDownload')) $('runtimeDownload').href = runtimeDownloadUrl;
   if ($('guideModelManager')) $('guideModelManager').href = 'http://127.0.0.1:17343/';
   if ($('guideRuntimeDownload')) $('guideRuntimeDownload').href = runtimeDownloadUrl;
-  $('provider').value = provider; $('enabled').checked = !!c.enabled;
+  $('provider').value = provider; currentEnabled = !!c.enabled;
   $('endpoint').value = engine ? (c.endpoint || '') : (c.endpointInput || c.endpoint || ''); $('endpoint').placeholder = engine ? 'http://127.0.0.1:17341/analyze' : 'https://api.deepseek.com/v1';
   $('endpointHint').textContent = engine ? '仅支持 localhost / 127.0.0.1 的 HTTP /analyze 接口。' : '自动补全 /chat/completions，也可填写完整接口地址。';
   $('model').value = engine ? 'mjai' : c.model || ''; $('model').readOnly = engine;
@@ -204,6 +203,7 @@ $('config').onsubmit = async event => {
     if (!allowed) throw new Error('未授予接口访问权限，设置尚未保存。');
     const rawEndpoint = c.endpoint;
     c.endpoint = url.href;
+    c.enabled = true;
     if (c.provider === 'chat') {
       c.endpointInput = rawEndpoint;
       profiles = MJModelProfiles.upsert(profiles, { id: profiles.activeId, name: $('profileName').value, config: { ...MJModelProfiles.active(profiles).config, ...c } });
@@ -211,10 +211,11 @@ $('config').onsubmit = async event => {
     const providers = await configStore.save({ config: c, profiles, drafts, engineProfiles }, generation);
     if (providers && generation === configStore.generation) drafts = providers;
     if (generation === configStore.generation) {
+      currentEnabled = true;
       if (currentProvider === c.provider) $('endpoint').value = c.provider === 'chat' ? (c.endpointInput || c.endpoint) : c.endpoint;
       if (c.provider === 'chat') renderProfiles();
       syncHeaderState(false);
-      status(c.enabled ? '已保存。在牌局面板开启“调用模型”即可使用。' : '已保存，模型分析仍关闭；需要时开启并保存。');
+      status('已保存并启用。回到牌局面板勾选「调用模型」即可使用。');
     }
   } catch (error) { if (generation === configStore.generation) status(error.message); }
 };
@@ -226,14 +227,14 @@ $('config').addEventListener?.('invalid', event => {
 $('disable').onclick = async () => {
   let generation;
   cancelDiagnostic();
+  currentEnabled = false;
   profiles = { ...(profiles || MJModelProfiles.migrate({})), profiles: (profiles || MJModelProfiles.migrate({})).profiles.map(item => ({ ...item, config: { ...item.config, enabled: false } })) };
   for (const provider of ['chat', 'mjai']) if (drafts[provider]) drafts[provider].enabled = false;
-  $('enabled').checked = false;
   try {
     engineProfiles.profiles.forEach(p => { p.config.enabled = false; });
     const pending = configStore.disable({ drafts, profiles, engineProfiles }); generation = configStore.generation; await pending;
-    if (generation === configStore.generation) { syncHeaderState(false); status('模型分析已关闭，正在进行的请求将取消。'); }
-  } catch (_) { if (generation === configStore.generation) status('关闭失败，请重试。'); }
+    if (generation === configStore.generation) { syncHeaderState(false); status('已停用模型，正在进行的请求将取消。'); }
+  } catch (_) { if (generation === configStore.generation) status('停用失败，请重试。'); }
 };
 $('clear').onclick = async () => {
   let generation;
@@ -327,7 +328,6 @@ $('loadCcSwitchModels').onclick = () => modelOperation('cc-switch-models');
 $('cancelDiagnostic').onclick = () => { cancelDiagnostic(); $('diagnosticStatus').textContent = '测试已取消。'; };
 
 $('config').oninput = () => { cancelDiagnostic(); configStore.invalidate(); syncModelDirectory(); syncHeaderState(true); };
-if ($('enabled')) $('enabled').addEventListener?.('change', () => syncHeaderState(true));
 if ($('toggleKey')) $('toggleKey').onclick = () => {
   const input = $('key');
   if (!input) return;
@@ -517,6 +517,151 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
     if (!Number.isFinite(date.getTime())) return '';
     try { return date.toLocaleString('zh-CN', { hour12: false }); } catch (_) { return date.toISOString(); }
   };
+  const appendInlineMarkdown = (parent, text) => {
+    const tokenRe = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*/g;
+    let cursor = 0, match;
+    while ((match = tokenRe.exec(text)) !== null) {
+      if (match.index > cursor) parent.appendChild(document.createTextNode(text.slice(cursor, match.index)));
+      if (match[1] !== undefined) {
+        const code = document.createElement('code');
+        code.textContent = match[1];
+        parent.appendChild(code);
+      } else if (match[2] !== undefined && match[3] !== undefined) {
+        let safeHref = '';
+        try {
+          const parsed = new URL(match[3]);
+          if (parsed.protocol === 'https:' || parsed.protocol === 'http:') safeHref = parsed.href;
+        } catch (_) {}
+        if (safeHref) {
+          const link = document.createElement('a');
+          link.href = safeHref;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          appendInlineMarkdown(link, match[2]);
+          parent.appendChild(link);
+        } else {
+          parent.appendChild(document.createTextNode(match[0]));
+        }
+      } else if (match[4] !== undefined || match[5] !== undefined) {
+        const strong = document.createElement('strong');
+        appendInlineMarkdown(strong, match[4] ?? match[5]);
+        parent.appendChild(strong);
+      } else if (match[6] !== undefined) {
+        const em = document.createElement('em');
+        appendInlineMarkdown(em, match[6]);
+        parent.appendChild(em);
+      }
+      cursor = tokenRe.lastIndex;
+    }
+    if (cursor < text.length) parent.appendChild(document.createTextNode(text.slice(cursor)));
+  };
+  const renderMarkdownNotes = (container, markdown) => {
+    if (!container) return;
+    if (typeof document.createTextNode !== 'function' || typeof container.replaceChildren !== 'function') {
+      container.textContent = markdown;
+      return;
+    }
+    const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
+    const nodes = [];
+    let paraLines = [];
+    let listStack = [];
+    const flushLists = () => { listStack = []; };
+    const flushParagraph = () => {
+      if (!paraLines.length) return;
+      const p = document.createElement('p');
+      paraLines.forEach((line, idx) => {
+        if (idx > 0) p.appendChild(document.createElement('br'));
+        appendInlineMarkdown(p, line);
+      });
+      nodes.push(p);
+      paraLines = [];
+    };
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^\s*```/.test(line)) {
+        flushParagraph();
+        flushLists();
+        const codeLines = [];
+        for (i += 1; i < lines.length && !/^\s*```/.test(lines[i]); i++) codeLines.push(lines[i]);
+        const pre = document.createElement('pre');
+        const code = document.createElement('code');
+        code.textContent = codeLines.join('\n');
+        pre.appendChild(code);
+        nodes.push(pre);
+        continue;
+      }
+      if (/^\s*$/.test(line)) {
+        flushParagraph();
+        flushLists();
+        continue;
+      }
+      const heading = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*$/);
+      if (heading) {
+        flushParagraph();
+        flushLists();
+        const level = heading[1].length;
+        const h = document.createElement(level <= 2 ? 'h4' : 'h5');
+        h.className = level === 1 ? 'md-h1' : level === 2 ? 'md-h2' : 'md-h3';
+        appendInlineMarkdown(h, heading[2]);
+        nodes.push(h);
+        continue;
+      }
+      if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
+        flushParagraph();
+        flushLists();
+        nodes.push(document.createElement('hr'));
+        continue;
+      }
+      if (/^\s*>\s?/.test(line)) {
+        flushParagraph();
+        flushLists();
+        const quote = document.createElement('blockquote');
+        const quoteLines = [];
+        while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+          quoteLines.push(lines[i].replace(/^\s*>\s?/, ''));
+          i++;
+        }
+        i--;
+        const p = document.createElement('p');
+        quoteLines.forEach((ql, idx) => {
+          if (idx > 0) p.appendChild(document.createElement('br'));
+          appendInlineMarkdown(p, ql);
+        });
+        quote.appendChild(p);
+        nodes.push(quote);
+        continue;
+      }
+      const listItem = line.match(/^([ \t]*)([-*+]|\d+\.)\s+(.*)$/);
+      if (listItem) {
+        flushParagraph();
+        const indent = listItem[1].replace(/\t/g, '  ').length;
+        const type = /^\d+\.$/.test(listItem[2]) ? 'ol' : 'ul';
+        while (listStack.length > 0 && indent < listStack[listStack.length - 1].indent) listStack.pop();
+        if (listStack.length > 0 && indent === listStack[listStack.length - 1].indent && listStack[listStack.length - 1].type !== type) listStack.pop();
+        if (listStack.length === 0) {
+          const listEl = document.createElement(type);
+          nodes.push(listEl);
+          listStack.push({ indent, type, listEl, lastLi: null });
+        } else if (indent > listStack[listStack.length - 1].indent) {
+          const listEl = document.createElement(type);
+          const parentEntry = listStack[listStack.length - 1];
+          (parentEntry.lastLi || parentEntry.listEl).appendChild(listEl);
+          listStack.push({ indent, type, listEl, lastLi: null });
+        }
+        const li = document.createElement('li');
+        appendInlineMarkdown(li, listItem[3]);
+        const current = listStack[listStack.length - 1];
+        current.listEl.appendChild(li);
+        current.lastLi = li;
+        continue;
+      }
+      flushLists();
+      paraLines.push(line.trim());
+    }
+    flushParagraph();
+    flushLists();
+    container.replaceChildren(...nodes);
+  };
   const setUpdateLink = (element, asset, label) => {
     if (!element) return;
     if (asset?.url) {
@@ -585,15 +730,17 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
           $('updateHeadline').textContent = prefix + (latest.tagName || '') + (published ? ' · ' + published.split(' ')[0] : '');
         }
         setUpdateLink($('updateDownload'), latest.asset, '下载更新包');
-        if ($('updateDownload') && latest.asset?.name) $('updateDownload').title = latest.asset.name;
-        setUpdateLink($('updateChecksum'), latest.checksumAsset, 'SHA256');
-        if ($('updateChecksum') && latest.checksumAsset?.name) $('updateChecksum').title = latest.checksumAsset.name;
+        if ($('updateDownload')) {
+          if (latest.asset?.name) $('updateDownload').title = latest.asset.name;
+          if ($('updateDownload').parentElement) $('updateDownload').parentElement.hidden = !latest.asset?.url;
+        }
         if ($('updateNotes')) {
           if (typeof latest.notes === 'string' && latest.notes) {
-            $('updateNotes').textContent = latest.notes;
+            renderMarkdownNotes($('updateNotes'), latest.notes);
             $('updateNotes').hidden = false;
           } else {
-            $('updateNotes').textContent = '';
+            if (typeof $('updateNotes').replaceChildren === 'function') $('updateNotes').replaceChildren();
+            else $('updateNotes').textContent = '';
             $('updateNotes').hidden = true;
           }
         }
@@ -609,17 +756,10 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
           : (data.error || '检查失败，可重试或点「查看发布页」查看。');
       } else if (source === 'configure') {
         text = data.autoCheck ? '已开启每日自动检查。' : '已关闭每日自动检查。';
-      } else if (source === 'check') {
-        if (data.latest?.hasUpdate) {
-          const suffix = data.cached || data.notModified ? '（缓存）' : '';
-          text = '发现新版本 ' + data.latest.tagName + suffix;
-        } else if (data.cached || data.notModified) {
-          text = '已是最新版本（缓存）。';
-        } else {
-          text = '已是最新版本。';
-        }
       } else if (data.latest?.hasUpdate) {
-        text = '发现新版本 ' + data.latest.tagName;
+        text = '';
+      } else if (source === 'check') {
+        text = data.cached || data.notModified ? '已是最新版本（缓存）。' : '已是最新版本。';
       } else if (data.lastError) {
         text = data.lastError;
       }

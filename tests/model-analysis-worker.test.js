@@ -21,7 +21,7 @@ test('analysis service can be injected without Chrome, background listeners, DOM
   const duplicate = await service.analyze({}, 1); assert.match(duplicate.error, /已有分析/);
   service.cancel(1); reads[0]({ modelConfig: { enabled: true } });
   assert.match((await first).error, /取消/); assert.equal(service.busy(), true);
-  reads[1]({}); assert.match((await second).error, /开启模型/); assert.equal(service.busy(), false);
+  reads[1]({}); assert.match((await second).error, /配置并保存模型/); assert.equal(service.busy(), false);
   assert.equal(calls.cancel, 2); assert.equal(calls.pump, 2);
   await service.invalidate(false); assert.equal(calls.reset, 1); assert.equal(calls.runs, 0); assert.equal(calls.discussions, 0);
   await service.invalidate(); assert.equal(calls.reset, 2); assert.equal(calls.runs, 1); assert.equal(calls.discussions, 1);

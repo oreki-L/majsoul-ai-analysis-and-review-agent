@@ -251,40 +251,69 @@ test('options.html preserves chat build slots, loads browser-api.js first, and e
   assert.equal(scripts.includes('update-checker.js'), false);
   assert.equal(scripts.includes('update-worker.js'), false);
 
-  for (const id of ['updateSection', 'updateMeta', 'autoCheckUpdate', 'checkUpdate', 'updateReleasePage', 'updateStatus', 'updateResult', 'updateHeadline', 'updateDownload', 'updateChecksum', 'updateNotes']) {
+  for (const id of ['updateSection', 'updateMeta', 'autoCheckUpdate', 'checkUpdate', 'updateReleasePage', 'updateStatus', 'updateResult', 'updateHeadline', 'updateDownload', 'updateNotes']) {
     assert.ok(html.includes(`id="${id}"`), `missing element #${id}`);
   }
-  assert.match(html, /覆盖原扩展目录/);
-  assert.match(html, /chrome:\/\/extensions/);
-  assert.match(html, /about:debugging/);
-  assert.match(html, /请勿先删除扩展再重装/);
+  assert.equal(html.includes('id="updateChecksum"'), false);
+  assert.match(html, /覆盖原来的扩展文件夹/);
+  assert.match(html, /浏览器扩展管理页/);
+  assert.match(html, /请勿先删除旧扩展/);
 
   const optionsSource = readExt('options.js');
   assert.doesNotMatch(optionsSource, /\binnerHTML\b/);
 });
 
+function makeMockNode(tagName, extra = {}) {
+  const node = {
+    tagName: tagName.toUpperCase(),
+    className: '',
+    value: '',
+    checked: false,
+    disabled: false,
+    hidden: false,
+    open: false,
+    href: '',
+    target: '',
+    rel: '',
+    _text: '',
+    dataset: {},
+    children: [],
+    attributes: {},
+    get textContent() {
+      if (this.children.length) return this.children.map(c => c.textContent).join('');
+      return this._text;
+    },
+    set textContent(val) {
+      this.children = [];
+      this._text = String(val ?? '');
+    },
+    replaceChildren(...items) {
+      this._text = '';
+      this.children = items;
+    },
+    appendChild(item) {
+      this.children.push(item);
+      return item;
+    },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    removeAttribute(name) { delete this.attributes[name]; if (name === 'href') this.href = ''; },
+    click() {},
+    remove() {},
+    ...extra
+  };
+  return node;
+}
+
 function createOptionsFixture({ useBrowser = false, permission = true, handlers = {}, initialStorage = {} } = {}) {
   const html = readExt('options.html');
   const elements = new Map();
-  for (const match of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)) {
-    const [tag, id] = match;
-    elements.set(id, {
+  for (const match of html.matchAll(/<([a-z0-9-]+)[^>]*\bid="([^"]+)"[^>]*>/gi)) {
+    const [full, tagName, id] = match;
+    elements.set(id, makeMockNode(tagName, {
       id,
-      value: '',
-      checked: false,
-      disabled: false,
-      hidden: /\bhidden\b/.test(tag),
-      open: /\bopen\b/.test(tag),
-      href: '',
-      textContent: '',
-      dataset: {},
-      children: [],
-      attributes: {},
-      replaceChildren() { this.children = []; },
-      appendChild(item) { this.children.push(item); },
-      setAttribute(name, value) { this.attributes[name] = value; },
-      removeAttribute(name) { delete this.attributes[name]; if (name === 'href') this.href = ''; }
-    });
+      hidden: /\bhidden\b/.test(full),
+      open: /\bopen\b/.test(full)
+    }));
   }
 
   const calls = [];
@@ -323,7 +352,8 @@ function createOptionsFixture({ useBrowser = false, permission = true, handlers 
     document: {
       getElementById: id => elements.get(id),
       body: { appendChild() {} },
-      createElement: () => ({ value: '', textContent: '', click() {}, remove() {} })
+      createElement: tag => makeMockNode(tag),
+      createTextNode: text => ({ nodeType: 3, textContent: String(text ?? '') })
     },
     MJModelEndpoint: require('../extension/adapters/model-endpoint.js'),
     MJEngineEndpoint: require('../extension/adapters/engine-endpoint.js'),
@@ -350,7 +380,7 @@ test('options UI requests github api permission before manual check and renders 
     title: 'v0.17.0 正式版',
     publishedAt: '2026-11-28T12:00:00Z',
     releaseUrl: `${releasesPageUrl}/tag/v0.17.0`,
-    notes: '更新日志\n<img src=x onerror=alert(1)>',
+    notes: '## v0.17.0 更新日志\n\n### 主要更新\n\n- **新增功能** `code` [说明](https://example.com/docs)\n  - 子条目 [恶意](javascript:alert(1))\n\n<img src=x onerror=alert(1)>',
     asset: {
       name: 'majsoul-ai-analysis-and-review-agent-firefox-0.17.0.zip',
       url: `${releasesPageUrl}/download/v0.17.0/majsoul-ai-analysis-and-review-agent-firefox-0.17.0.zip`,
@@ -421,12 +451,30 @@ test('options UI requests github api permission before manual check and renders 
   assert.match(page.el('updateHeadline').textContent, /发现新版本 v0\.17\.0/);
   assert.equal(page.el('updateDownload').hidden, false);
   assert.equal(page.el('updateDownload').href, latest.asset.url);
-  assert.equal(page.el('updateChecksum').hidden, false);
-  assert.equal(page.el('updateChecksum').href, latest.checksumAsset.url);
   assert.equal(page.el('updateNotes').hidden, false);
-  assert.equal(page.el('updateNotes').textContent, latest.notes);
+  const notesEl = page.el('updateNotes');
+  assert.equal(notesEl.children[0].tagName, 'H4');
+  assert.equal(notesEl.children[0].textContent, 'v0.17.0 更新日志');
+  assert.equal(notesEl.children[1].tagName, 'H5');
+  assert.equal(notesEl.children[1].textContent, '主要更新');
+  assert.equal(notesEl.children[2].tagName, 'UL');
+  const firstLi = notesEl.children[2].children[0];
+  assert.equal(firstLi.tagName, 'LI');
+  assert.equal(firstLi.children.some(c => c.tagName === 'STRONG' && c.textContent === '新增功能'), true);
+  assert.equal(firstLi.children.some(c => c.tagName === 'CODE' && c.textContent === 'code'), true);
+  const safeLink = firstLi.children.find(c => c.tagName === 'A');
+  assert.equal(safeLink.href, 'https://example.com/docs');
+  assert.equal(safeLink.target, '_blank');
+  assert.equal(safeLink.rel, 'noopener noreferrer');
+  const nestedUl = firstLi.children.find(c => c.tagName === 'UL');
+  assert.ok(nestedUl);
+  assert.equal(nestedUl.children[0].children.some(c => c.tagName === 'A'), false);
+  assert.match(nestedUl.children[0].textContent, /子条目 \[恶意\]\(javascript:alert\(1\)\)/);
+  assert.equal(notesEl.children[3].tagName, 'P');
+  assert.equal(notesEl.children[3].children.some(c => c.tagName === 'IMG'), false);
+  assert.equal(notesEl.children[3].textContent, '<img src=x onerror=alert(1)>');
   assert.equal(page.el('runtimeDownload').href, latest.runtimeAsset.url);
-  assert.match(page.el('updateStatus').textContent, /发现新版本 v0\.17\.0/);
+  assert.equal(page.el('updateStatus').textContent, '');
   assert.equal(page.el('checkUpdate').disabled, false);
 });
 
@@ -554,7 +602,6 @@ test('options UI triggers silent auto check on load only when autoCheck and perm
   assert.equal(page.el('autoCheckUpdate').checked, true);
   assert.equal(page.el('updateResult').hidden, false);
   assert.equal(page.el('updateDownload').hidden, true);
-  assert.equal(page.el('updateChecksum').hidden, true);
   assert.equal(page.el('updateNotes').hidden, true);
 });
 

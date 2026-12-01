@@ -8,7 +8,7 @@ const ChatEndpoint = require('../extension/adapters/model-endpoint.js');
 
 async function settings(initial = {}, { permission = true, beforeSet, clearResult = { ok: true }, usageResult, modelResult, pairing } = {}) {
   const data = structuredClone(initial), calls = [], elements = new Map(), downloads = [];
-  for (const id of ['connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'enabled', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'maxTokens', 'priceCurrency', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage']) elements.set(id, { value: '', checked: false, textContent: '', dataset: {}, children: [], replaceChildren() { this.children = []; }, appendChild(item) { this.children.push(item); } });
+  for (const id of ['stateBadge', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'maxTokens', 'priceCurrency', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage']) elements.set(id, { value: '', checked: false, textContent: '', dataset: {}, children: [], replaceChildren() { this.children = []; }, appendChild(item) { this.children.push(item); } });
   for (const id of ['navChat', 'navEngine']) elements.set(id, { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
   for (const id of ['pageTitle', 'pageDescription']) elements.set(id, { textContent: '' });
   const local = {
@@ -45,7 +45,7 @@ test('settings navigation keeps model management first and switches the local mo
   assert.equal(page.el('navEngine').attributes['aria-current'], 'page');
   assert.equal(page.el('navChat').attributes['aria-current'], undefined);
   assert.equal(page.el('engineSetup').hidden, false);
-  assert.equal(page.el('enabled').checked, false);
+  assert.equal(page.el('stateBadge').dataset.active, 'false');
   assert.equal(page.el('modelManager').href, 'http://127.0.0.1:17343/');
   page.el('navChat').onclick();
   assert.equal(page.el('pageTitle').textContent, '模型管理');
@@ -56,24 +56,27 @@ test('v4, v2 and custom engine profiles keep separate tokens, disable on switch 
   const page = await settings(); page.select('mjai');
   const choose = id => { page.el('engineProfile').value = id; page.el('engineProfile').onchange(); };
   choose('voidshine-298k');
-  assert.equal(page.el('enabled').checked,false); assert.equal(page.el('endpoint').value,'http://127.0.0.1:17342/analyze');
-  page.el('key').value='V4_TOKEN'; page.el('enabled').checked=true; await page.submit();
-  assert.match(page.el('status').textContent, /已保存。在牌局面板开启“调用模型”即可使用/);
-  choose('akagi-v2'); assert.equal(page.el('enabled').checked,false); assert.equal(page.el('key').value,'');
+  assert.equal(page.el('stateBadge').dataset.active, 'false'); assert.equal(page.el('endpoint').value,'http://127.0.0.1:17342/analyze');
+  page.el('key').value='V4_TOKEN'; await page.submit();
+  assert.match(page.el('status').textContent, /已保存并启用.*调用模型/);
+  assert.equal(page.el('stateBadge').dataset.active, 'true');
+  choose('akagi-v2'); assert.equal(page.el('stateBadge').dataset.active, 'false'); assert.equal(page.el('key').value,'');
   page.el('key').value='V2_TOKEN'; await page.submit();
-  choose('voidshine-298k'); assert.equal(page.el('key').value,'V4_TOKEN'); assert.equal(page.el('enabled').checked,false);
+  choose('voidshine-298k'); assert.equal(page.el('key').value,'V4_TOKEN'); assert.equal(page.el('stateBadge').dataset.active, 'false');
   await page.submit();
   const saved = page.data.mjaiEngineProfilesV1;
   assert.equal(saved.profiles.find(p=>p.id==='akagi-v2').config.apiKey,'V2_TOKEN');
   assert.equal(page.data.modelConfig.engineProfile,'voidshine-298k');
+  assert.equal(page.data.modelConfig.enabled, true);
   await page.el('disable').onclick(); assert.ok(page.data.mjaiEngineProfilesV1.profiles.every(p=>!p.config.enabled));
+  assert.equal(page.el('stateBadge').dataset.active, 'false');
   await page.el('clear').onclick(); assert.equal(page.data.mjaiEngineProfilesV1,undefined);
   page.select('mjai'); choose('voidshine-298k'); assert.equal(page.el('key').value,'');
 });
 test('unknown existing local service migrates as legacy without guessing model from port',async()=>{
   const config={provider:'mjai',enabled:true,endpoint:'http://127.0.0.1:17341/analyze',model:'mjai',apiKey:'OLD'};
   const page=await settings({modelConfig:config});
-  assert.equal(page.el('engineProfile').value,'legacy'); assert.equal(page.el('enabled').checked,true);
+  assert.equal(page.el('engineProfile').value,'legacy'); assert.equal(page.el('stateBadge').dataset.active,'true');
   assert.equal(page.data.mjaiEngineProfilesV1,undefined);
   await page.submit(); assert.equal(page.data.modelConfig.engineProfile,'legacy'); assert.equal(page.data.modelConfig.apiKey,'OLD');
 });
@@ -85,12 +88,12 @@ test('Yuchen profile is added to saved v4/v2 profiles without replacing credenti
   assert.equal(migrated.profiles.find(p => p.id === 'yuchen-582500').config.enabled, false);
   const page = await settings(); page.select('mjai');
   page.el('engineProfile').value = 'yuchen-582500'; page.el('engineProfile').onchange();
-  assert.equal(page.el('endpoint').value, 'http://127.0.0.1:17344/analyze'); assert.equal(page.el('enabled').checked, false);
+  assert.equal(page.el('endpoint').value, 'http://127.0.0.1:17344/analyze'); assert.equal(page.el('stateBadge').dataset.active, 'false');
   page.el('key').value = 'YUCHEN_TOKEN'; await page.submit();
   page.el('engineProfile').value = 'voidshine-298k'; page.el('engineProfile').onchange();
   assert.equal(page.el('key').value, '');
   page.el('engineProfile').value = 'yuchen-582500'; page.el('engineProfile').onchange();
-  assert.equal(page.el('key').value, 'YUCHEN_TOKEN'); assert.equal(page.el('enabled').checked, false);
+  assert.equal(page.el('key').value, 'YUCHEN_TOKEN'); assert.equal(page.el('stateBadge').dataset.active, 'false');
 });
 
 test('mjai endpoint is strictly local HTTP analyze and exposes host-only permissions', () => {
@@ -103,7 +106,7 @@ test('mjai endpoint is strictly local HTTP analyze and exposes host-only permiss
 
 test('settings default to disabled chat and old configurations remain chat only', async () => {
   const empty = await settings();
-  assert.equal(empty.el('provider').value, 'chat'); assert.equal(empty.el('enabled').checked, false);
+  assert.equal(empty.el('provider').value, 'chat'); assert.equal(empty.el('stateBadge').dataset.active, 'false');
   assert.equal(empty.el('engineSetup').hidden, true);
   assert.equal(empty.el('key').value, ''); assert.equal(empty.calls.some(c => c[0] === 'set'), false);
   const legacy = await settings({ modelConfig: { enabled: true, endpoint: 'https://example.com/v1/chat/completions', model: 'old-model', apiKey: 'CHAT_SECRET' } });
@@ -112,7 +115,7 @@ test('settings default to disabled chat and old configurations remain chat only'
   assert.equal(legacy.el('engineSetup').hidden, false);
   assert.equal(legacy.el('engineGuide').href, 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/blob/main/docs/guides/MJAI.md');
   assert.equal(legacy.el('modelManager').href, 'http://127.0.0.1:17343/');
-  assert.equal(legacy.el('enabled').checked, false); assert.equal(legacy.el('key').value, '');
+  assert.equal(legacy.el('stateBadge').dataset.active, 'false'); assert.equal(legacy.el('key').value, '');
   assert.equal(legacy.el('endpoint').value, 'http://127.0.0.1:17341/analyze');
   assert.equal(legacy.el('model').value, 'mjai'); assert.equal(legacy.el('model').readOnly, true);
   assert.match(legacy.el('providerHint').textContent, /手动启动/); assert.match(legacy.el('providerHint').textContent, /不捆绑权重/);
@@ -139,7 +142,7 @@ test('mjai token is required and permission runs before asynchronous storage', a
   const page = await settings(); page.select('mjai');
   await page.submit(); assert.match(page.el('status').textContent, /Bearer Token/);
   assert.equal(page.calls.some(c => c[0] === 'permission'), false); assert.equal('modelConfig' in page.data, false);
-  page.el('key').value = 'ENGINE_SECRET'; page.el('enabled').checked = true;
+  page.el('key').value = 'ENGINE_SECRET';
   const before = page.calls.length, pending = page.submit();
   assert.equal(page.calls[before][0], 'permission');
   assert.deepEqual(JSON.parse(JSON.stringify(page.calls[before][1])), { origins: ['http://127.0.0.1/*'] });
@@ -188,7 +191,7 @@ test('settings preserve per-provider secrets across reload and clear both provid
   await reloaded.submit(); assert.equal(reloaded.data.modelConfig.provider, 'chat'); assert.equal(reloaded.data.modelConfig.apiKey, 'CHAT_SECRET');
   await reloaded.el('clear').onclick();
   assert.equal('modelConfig' in reloaded.data, false); assert.equal('analysisProviders' in reloaded.data, false);
-  assert.equal(reloaded.el('provider').value, 'chat'); assert.equal(reloaded.el('enabled').checked, false);
+  assert.equal(reloaded.el('provider').value, 'chat'); assert.equal(reloaded.el('stateBadge').dataset.active, 'false');
   reloaded.select('mjai'); assert.equal(reloaded.el('key').value, ''); reloaded.select('chat'); assert.equal(reloaded.el('key').value, '');
 });
 
@@ -197,9 +200,10 @@ test('permission denial saves nothing, chat validation is preserved, disable clo
   assert.match(denied.el('status').textContent, /未授予/); assert.equal('modelConfig' in denied.data, false);
   const page = await settings(); page.el('endpoint').value = 'http://example.com/v1/chat/completions'; page.el('model').value = 'chat'; await page.submit();
   assert.equal(page.calls.some(c => c[0] === 'permission'), false);
-  page.el('endpoint').value = 'https://example.com/v1/chat/completions'; page.el('enabled').checked = true; await page.submit();
-  assert.equal(page.data.modelConfig.provider, 'chat'); assert.equal(page.data.modelConfig.apiKey, '');
-  page.select('mjai'); page.el('key').value = 'ENGINE'; page.el('enabled').checked = true; await page.submit();
+  page.el('endpoint').value = 'https://example.com/v1/chat/completions'; await page.submit();
+  assert.equal(page.data.modelConfig.provider, 'chat'); assert.equal(page.data.modelConfig.apiKey, ''); assert.equal(page.data.modelConfig.enabled, true);
+  page.select('mjai'); page.el('key').value = 'ENGINE'; await page.submit();
+  assert.equal(page.data.modelConfig.enabled, true);
   await page.el('disable').onclick();
   assert.equal(page.data.modelConfig.enabled, false); assert.equal(page.data.analysisProviders.chat.enabled, false); assert.equal(page.data.analysisProviders.mjai.enabled, false);
 });
@@ -211,7 +215,7 @@ test('disable and clear invalidate saves waiting for permission without restorin
   for (const action of ['disable', 'clear']) {
     const permission = deferred();
     const page = await settings(savedChat(), { permission: permission.promise });
-    page.el('key').value = 'PENDING_SECRET'; page.el('enabled').checked = true;
+    page.el('key').value = 'PENDING_SECRET';
     const saving = page.submit();
     assert.equal(page.calls.at(-1)[0], 'permission');
     await page.el(action).onclick();
@@ -219,7 +223,7 @@ test('disable and clear invalidate saves waiting for permission without restorin
     permission.resolve(true); await saving;
     assert.equal(page.calls.filter(c => c[0] === 'set').length, writes);
     assert.equal(page.el('status').textContent, status);
-    assert.equal(page.el('enabled').checked, false);
+    assert.equal(page.el('stateBadge').dataset.active, 'false');
     assert.equal(JSON.stringify(page.data).includes('PENDING_SECRET'), false);
     if (action === 'disable') { assert.equal(page.data.modelConfig.enabled, false); assert.equal(page.data.modelConfig.apiKey, 'EXISTING_SECRET'); }
     else { assert.equal('modelConfig' in page.data, false); assert.equal('analysisProviders' in page.data, false); assert.equal(page.el('key').value, ''); }
@@ -230,15 +234,15 @@ test('disable and clear serialize after an already-started save storage write', 
   for (const action of ['disable', 'clear']) {
     const storage = deferred(), started = deferred(); let writes = 0;
     const page = await settings(savedChat(), { beforeSet: async () => { if (++writes === 1) { started.resolve(); await storage.promise; } } });
-    page.el('key').value = 'NEW_SECRET'; page.el('enabled').checked = true;
+    page.el('key').value = 'NEW_SECRET';
     const saving = page.submit(); await started.promise;
     const stopping = page.el(action).onclick();
     await new Promise(resolve => setImmediate(resolve));
     // Neither disable's write nor clear's removal may overtake the in-flight save.
     assert.equal(writes, 1); assert.equal(page.calls.some(c => c[0] === 'remove'), false);
     storage.resolve(); await Promise.all([saving, stopping]);
-    assert.equal(page.el('enabled').checked, false);
-    if (action === 'disable') { assert.equal(page.data.modelConfig.enabled, false); assert.match(page.el('status').textContent, /已关闭/); }
+    assert.equal(page.el('stateBadge').dataset.active, 'false');
+    if (action === 'disable') { assert.equal(page.data.modelConfig.enabled, false); assert.match(page.el('status').textContent, /已停用/); }
     else {
       assert.equal('modelConfig' in page.data, false); assert.equal('analysisProviders' in page.data, false);
       assert.equal(page.el('key').value, ''); assert.match(page.el('status').textContent, /已清除/);
@@ -263,7 +267,7 @@ test('chat context, tools and prices survive provider drafts, save and reload wh
   page.select('mjai');
   assert.equal(page.el('priceInput').disabled, true);
   page.el('key').value = 'ENGINE'; await page.submit();
-  assert.deepEqual(page.data.modelConfig, { provider: 'mjai', enabled: false, endpoint: 'http://127.0.0.1:17341/analyze', model: 'mjai', apiKey: 'ENGINE', workflow: 'engine', engineProfile: 'custom' });
+  assert.deepEqual(page.data.modelConfig, { provider: 'mjai', enabled: true, endpoint: 'http://127.0.0.1:17341/analyze', model: 'mjai', apiKey: 'ENGINE', workflow: 'engine', engineProfile: 'custom' });
   const page2 = await settings(page.data); page2.select('chat');
   assert.equal(page2.el('priceInput').disabled, false); assert.equal(page2.el('priceInput').value, '2');
   await page2.submit();
@@ -341,16 +345,16 @@ test('named profiles preserve direct and Magpie settings and selecting never ena
   page.el('magpiePreset').onclick();
   assert.equal(page.el('endpoint').value, 'http://127.0.0.1:3425/v1');
   assert.equal(page.el('key').value, 'magpie-majsoul-agent');
-  assert.equal(page.el('enabled').checked, false);
+  assert.equal(page.el('stateBadge').dataset.active, 'false');
   page.el('model').value = 'provider/model'; await page.submit();
   assert.equal(page.data.modelConfig.model, 'provider/model');
-  assert.equal(page.data.modelConfig.enabled, false);
+  assert.equal(page.data.modelConfig.enabled, true);
   assert.equal(page.data.llmProfilesV1.profiles.length, 2);
   const direct = page.data.llmProfilesV1.profiles.find(p => p.config.apiKey === 'EXISTING_SECRET');
   page.el('profile').value = direct.id; page.el('profile').onchange();
-  assert.equal(page.el('enabled').checked, false); assert.equal(page.el('key').value, 'EXISTING_SECRET');
+  assert.equal(page.el('stateBadge').dataset.active, 'false'); assert.equal(page.el('key').value, 'EXISTING_SECRET');
   await page.submit();
-  assert.equal(page.data.modelConfig.enabled, false); assert.equal(page.data.modelConfig.model, 'chat');
+  assert.equal(page.data.modelConfig.enabled, true); assert.equal(page.data.modelConfig.model, 'chat');
   const reload = await settings(page.data); assert.equal(reload.el('key').value, 'EXISTING_SECRET');
   await reload.el('clear').onclick(); assert.equal('llmProfilesV1' in reload.data, false);
 });
@@ -393,11 +397,11 @@ test('saving switched named profile preserves mjai credentials and permission de
   const initial = { ...savedChat(), analysisProviders: { mjai: { provider: 'mjai', enabled: true, endpoint: 'http://localhost:17341/analyze', model: 'mjai', apiKey: 'ENGINE_PRIVATE' } } };
   const page = await settings(initial, { permission: false });
   page.el('magpiePreset').onclick(); page.el('model').value = 'route/group'; await page.submit();
-  assert.deepEqual(page.data, initial); assert.equal(page.el('enabled').checked, false);
+  assert.deepEqual(page.data, initial); assert.equal(page.el('stateBadge').dataset.active, 'false');
   assert.equal(page.el('key').value, 'magpie-majsoul-agent');
   const allowed = await settings(initial); allowed.el('magpiePreset').onclick(); allowed.el('model').value = 'route/group'; await allowed.submit();
   assert.deepEqual(allowed.data.analysisProviders.mjai, initial.analysisProviders.mjai);
-  assert.equal(allowed.data.modelConfig.enabled, false);
+  assert.equal(allowed.data.modelConfig.enabled, true);
 });
 
 
@@ -472,7 +476,7 @@ test('CC Switch preset stays optional, preserves existing credentials and uses e
   const page = await settings(initial, { modelResult: () => result });
   page.el('ccSwitchPreset').onclick();
   assert.equal(page.el('endpoint').value, 'http://127.0.0.1:15721/v1');
-  assert.equal(page.el('key').value, ''); assert.equal(page.el('enabled').checked, false);
+  assert.equal(page.el('key').value, ''); assert.equal(page.el('stateBadge').dataset.active, 'false');
   page.el('endpoint').value = 'http://localhost:17899/v1'; page.el('model').value = 'manual/model';
   await page.el('loadCcSwitchModels').onclick();
   assert.equal(page.calls.find(c => c[0] === 'message')[1].action, 'cc-switch-models');
@@ -507,7 +511,7 @@ test('late CC Switch directory results and cancellation cannot cross profiles', 
 test('hybrid mode is opt-in, saves separate services, requests both permissions and survives reload', async () => {
   const p = await settings(savedChat()); p.select('mjai');
   assert.equal(p.el('engineExplain').checked, false);
-  p.el('engineExplain').checked = true; p.el('key').value = 'ENGINE_ONLY'; p.el('enabled').checked = true;
+  p.el('engineExplain').checked = true; p.el('key').value = 'ENGINE_ONLY';
   await p.submit();
   assert.equal(p.data.modelConfig.workflow, 'mortal-explain');
   assert.notEqual(p.data.analysisProviders.chat.apiKey, 'ENGINE_ONLY');
@@ -524,10 +528,10 @@ test('runtime connection changes only selected v3 profile draft, leaves Chat and
   p.select('mjai'); p.el('engineProfile').value = 'akagi-v3-native'; p.el('engineProfile').onchange();
   p.el('engineExplain').checked = true;
   await p.el('connectRuntime').onclick();
-  assert.deepEqual(p.data, initial); assert.equal(p.el('enabled').checked, false); assert.equal(p.el('key').value, 'ONLY_ANALYSIS_TOKEN');
+  assert.deepEqual(p.data, initial); assert.equal(p.el('stateBadge').dataset.active, 'false'); assert.equal(p.el('key').value, 'ONLY_ANALYSIS_TOKEN');
   assert.equal(p.el('engineExplain').checked, true);
-  await p.submit(); assert.equal(p.data.modelConfig.enabled, false);
-  assert.match(p.el('status').textContent, /已保存，模型分析仍关闭；需要时开启并保存/);
+  await p.submit(); assert.equal(p.data.modelConfig.enabled, true);
+  assert.match(p.el('status').textContent, /已保存并启用.*调用模型/);
   assert.equal(p.data.analysisProviders.chat.apiKey, initial.modelConfig.apiKey);
   assert.equal(p.data.mjaiEngineProfilesV1.profiles.find(x => x.id === 'akagi-v2').config.apiKey, '');
 });
@@ -566,7 +570,7 @@ test('one-click guide button connects Yuchen 582500, opens manager tab, and save
   assert.equal(p.data.modelConfig.enabled, true);
   assert.equal(p.data.modelConfig.apiKey, 'YUCHEN_AUTO_TOKEN');
   assert.equal(p.data.analysisProviders.chat.apiKey, initial.modelConfig.apiKey);
-  assert.equal(p.el('enabled').checked, true);
+  assert.equal(p.el('stateBadge').dataset.active, 'true');
   assert.match(p.el('guideStatus').textContent, /已完成连接并开启/);
 });
 

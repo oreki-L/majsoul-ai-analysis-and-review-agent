@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>模型管理 · 雀魂助手</title>
 <link rel="stylesheet" href="options.css"></head><body>
 <div class="app-shell">
-<aside class="sidebar" aria-label="设置导航"><div class="sidebar-brand"><div class="brand"><span class="brand-mark" aria-hidden="true">雀</span><span class="brand-text"><strong>雀魂助手</strong><span class="brand-sub">设置台</span></span></div></div><div class="sidebar-nav-wrap"><p class="nav-group-label" aria-hidden="true">配置模块</p><nav class="navigation" aria-label="设置页面"><button type="button" id="navChat" aria-current="page">模型管理</button><button type="button" id="navEngine"><span class="nav-title-row"><span>本地麻将模型</span><span class="nav-recommend-tag">推荐</span></span></button></nav></div><div class="sidebar-footer"><span id="stateBadge" class="status-pill" data-active="false">分析已关闭</span><button type="button" id="themeToggle" class="icon-btn" aria-label="切换深色模式" title="切换深色模式">深色</button></div></aside>
+<aside class="sidebar" aria-label="设置导航"><div class="sidebar-brand"><div class="brand"><span class="brand-mark" aria-hidden="true">雀</span><span class="brand-text"><strong>雀魂助手</strong><span class="brand-sub">设置台</span></span></div></div><div class="sidebar-nav-wrap"><p class="nav-group-label" aria-hidden="true">配置模块</p><nav class="navigation" aria-label="设置页面"><button type="button" id="navChat" aria-current="page">模型管理</button><button type="button" id="navEngine"><span class="nav-title-row"><span>本地麻将模型</span><span class="nav-recommend-tag">推荐</span></span></button></nav></div><div class="sidebar-footer"><span id="stateBadge" class="status-pill" data-active="false">未启用</span><button type="button" id="themeToggle" class="icon-btn" aria-label="切换深色模式" title="切换深色模式">深色</button></div></aside>
 <div class="app-content">
 <main id="modelSettings">
 <div class="page-heading"><div class="heading-copy"><h1 id="pageTitle">模型管理</h1><p id="pageDescription">连接自有大模型 API。</p></div><div class="heading-actions"><span id="dirtyBadge" class="dirty-pill" hidden>有未保存的更改</span><button type="button" id="headerCheckUpdate" class="header-update-btn" title="检查新版本"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg><span id="headerCheckUpdateLabel">检查更新</span></button></div></div>
@@ -12,7 +12,6 @@
 <form id="config" class="config-card">
 <div class="provider-select" aria-hidden="true"><label for="provider">服务类型</label><select id="provider" tabindex="-1"><option value="chat">模型服务</option><option value="mjai">本地引擎</option></select></div>
 <section class="form-section"><div class="section-head"><h2>分析设置</h2></div><div class="section-content">
-<label class="switch-line master-switch"><span class="switch-copy"><span>开启模型分析</span><span class="switch-sub">保存后在牌局面板勾选「调用模型」生效</span></span><input id="enabled" type="checkbox"></label>
 <section id="profilesPanel" class="sub-panel">
 <label for="profile">已保存的配置</label><select id="profile"></select>
 <details class="inline-details"><summary>管理配置与预设</summary>
@@ -54,7 +53,7 @@
 <label for="priceCurrency">币种</label><input id="priceCurrency" placeholder="例如 USD 或 CNY" maxlength="16"><div class="price-grid"><div><label for="priceInput">未缓存输入</label><input id="priceInput" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label for="priceOutput">输出（含思考）</label><input id="priceOutput" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label for="priceCacheRead">缓存读取</label><input id="priceCacheRead" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label for="priceCacheWrite">缓存写入</label><input id="priceCacheWrite" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div></div></details></details>
 </div></details>
 </div></section>
-<div class="sticky-footer"><p id="status" class="feedback-line" role="status" aria-live="polite"></p><div class="actions main-actions"><button type="submit" title="Ctrl+S 快捷保存">保存设置</button><button type="button" id="disable">关闭分析</button><span class="shortcut-hint" aria-hidden="true">Ctrl+S 保存</span><button type="button" id="clear" class="danger-ghost">清除配置</button></div></div>
+<div class="sticky-footer"><p id="status" class="feedback-line" role="status" aria-live="polite"></p><div class="actions main-actions"><button type="submit" title="Ctrl+S 快捷保存">保存设置</button><button type="button" id="disable">停用模型</button><span class="shortcut-hint" aria-hidden="true">Ctrl+S 保存</span><button type="button" id="clear" class="danger-ghost">清除配置</button></div></div>
 </form>
 </div>
 <aside class="side-rail" aria-label="扩展工具与状态">
@@ -85,9 +84,9 @@
 <p id="updateStatus" class="feedback-line" role="status" aria-live="polite"></p>
 <div id="updateResult" class="update-result" hidden>
 <p id="updateHeadline" class="update-headline"></p>
-<p class="link-row update-links"><a id="updateDownload" class="action-link" target="_blank" rel="noopener noreferrer" hidden>下载更新包</a><a id="updateChecksum" class="text-link" target="_blank" rel="noopener noreferrer" hidden>SHA256</a></p>
-<pre id="updateNotes" class="update-notes" hidden></pre>
-<p class="hint update-upgrade-guide">解压<strong>覆盖原扩展目录</strong>，在 <code>chrome://extensions</code> / <code>about:debugging</code> 重载保留数据，请勿先删除扩展再重装。</p>
+<p class="link-row update-links"><a id="updateDownload" class="action-link" target="_blank" rel="noopener noreferrer" hidden>下载更新包</a></p>
+<div id="updateNotes" class="update-notes" hidden></div>
+<p class="hint update-upgrade-guide">更新方法：解压后直接<strong>覆盖原来的扩展文件夹</strong>，再到浏览器扩展管理页点<strong>刷新</strong>即可；请勿先删除旧扩展，以免已保存的配置丢失。</p>
 </div>
 </div></details>
 <details class="lower-section"><summary>用量与本地会话</summary><div class="section-body"><p class="hint">仅存本机统计，不含牌局内容或密钥。</p><div class="actions compact"><button type="button" id="exportUsage">导出用量记录</button><button type="button" id="clearAgentData" class="danger-ghost">清除会话与用量</button></div></div></details>
