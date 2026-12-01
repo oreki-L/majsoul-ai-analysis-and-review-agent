@@ -180,15 +180,26 @@ export function checkProfiles(source = join(root, 'extension'), options = {}) {
   }
   return profiles;
 }
+function compareSemver(a, b) {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  }
+  return 0;
+}
 export function buildExtensions(destination = join(root, 'dist'), options = {}) {
   const source = options.source ?? join(root, 'extension');
   const profiles = checkProfiles(source, { target: options.target ?? 'chromium' }), outputs = [];
   mkdirSync(destination, { recursive: true });
-  const project = json(join(root, 'package.json')).name;
-  const runtimeReleaseVersion = options.runtimeReleaseVersion;
+  const pkg = json(join(root, 'package.json'));
+  const project = pkg.name;
+  const runtimeReleaseVersion = options.runtimeReleaseVersion !== undefined
+    ? options.runtimeReleaseVersion
+    : (typeof pkg.modelManagerRelease === 'string' && pkg.modelManagerRelease ? pkg.modelManagerRelease : undefined);
   if (runtimeReleaseVersion !== undefined && (!/^\d+\.\d+\.\d+$/.test(runtimeReleaseVersion) ||
-      profiles.some(({ manifest }) => manifest.version !== runtimeReleaseVersion))) {
-    throw new Error('Runtime release version must match the extension version');
+      profiles.some(({ manifest }) => compareSemver(runtimeReleaseVersion, manifest.version) > 0))) {
+    throw new Error('Runtime release version must be a valid semver not newer than the extension version');
   }
   const names = { agent: project, collector: 'majsoul-collector', chat: 'majsoul-agent-chat' };
   for (const { target: profileTarget, name, manifest, files, generated = {} } of profiles) {
@@ -232,6 +243,8 @@ export function parseBuildArgs(argv) {
     } else if (arg === '--runtime-release-version') {
       if (i + 1 >= argv.length) throw new Error('Missing value for --runtime-release-version');
       runtimeReleaseVersion = argv[++i];
+    } else if (arg.startsWith('--runtime-release-version=')) {
+      runtimeReleaseVersion = arg.slice('--runtime-release-version='.length);
     } else if (arg.startsWith('-')) {
       throw new Error('Unknown option: ' + arg);
     } else if (destination === undefined) {

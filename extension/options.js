@@ -11,9 +11,18 @@ const $ = id => document.getElementById(id);
 const RUNTIME_ASSET_PREFIX = 'majsoul-model-manager-windows-x64-';
 const DEFAULT_RUNTIME_SEARCH_URL = `${DEFAULT_RELEASES_PAGE_URL}?q=majsoul-model-manager`;
 const runtimeReleaseVersion = document.body?.dataset?.modelManagerRelease;
-const bundledRuntimeDownloadUrl = /^\d+\.\d+\.\d+$/.test(runtimeReleaseVersion)
-  ? `${DEFAULT_RELEASES_PAGE_URL}/download/v${runtimeReleaseVersion}/${RUNTIME_ASSET_PREFIX}${runtimeReleaseVersion}.zip`
+const bundledRuntimeVersion = /^\d+\.\d+\.\d+$/.test(runtimeReleaseVersion) ? runtimeReleaseVersion : '';
+const bundledRuntimeDownloadUrl = bundledRuntimeVersion
+  ? `${DEFAULT_RELEASES_PAGE_URL}/download/v${bundledRuntimeVersion}/${RUNTIME_ASSET_PREFIX}${bundledRuntimeVersion}.zip`
   : '';
+function compareSemver(a, b) {
+  const pa = String(a || '').split('.').map(Number);
+  const pb = String(b || '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
 function renderRuntimeDownload(latest) {
   const assetUrl = latest?.runtimeAsset?.url;
   const runtimeVersion = latest?.runtimeAsset?.version;
@@ -21,7 +30,11 @@ function renderRuntimeDownload(latest) {
   const expectedUrl = /^v\d+\.\d+\.\d+$/.test(tagName) && /^\d+\.\d+\.\d+$/.test(runtimeVersion)
     ? `${DEFAULT_RELEASES_PAGE_URL}/download/${tagName}/${RUNTIME_ASSET_PREFIX}${runtimeVersion}.zip`
     : '';
-  const downloadUrl = bundledRuntimeDownloadUrl || (expectedUrl === assetUrl ? expectedUrl : '');
+  const latestUrl = expectedUrl && expectedUrl === assetUrl ? expectedUrl : '';
+  let downloadUrl = bundledRuntimeDownloadUrl;
+  if (latestUrl && (!bundledRuntimeVersion || compareSemver(runtimeVersion, bundledRuntimeVersion) > 0)) {
+    downloadUrl = latestUrl;
+  }
   for (const id of ['runtimeDownload', 'guideRuntimeDownload']) {
     const link = $(id);
     if (!link) continue;

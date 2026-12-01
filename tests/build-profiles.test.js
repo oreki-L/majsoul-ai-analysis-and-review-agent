@@ -173,6 +173,7 @@ test('all target builds all 6 Chromium and Firefox directories and CLI defaults 
   assert.deepEqual(parseBuildArgs(['out', '--target', 'firefox']), { destination: 'out', target: 'firefox' });
   assert.deepEqual(parseBuildArgs(['--target=chromium', 'out']), { destination: 'out', target: 'chromium' });
   assert.deepEqual(parseBuildArgs(['out', '--runtime-release-version', pkg.version]), { destination: 'out', target: 'all', runtimeReleaseVersion: pkg.version });
+  assert.deepEqual(parseBuildArgs(['out', '--runtime-release-version=0.16.10']), { destination: 'out', target: 'all', runtimeReleaseVersion: '0.16.10' });
   assert.throws(() => parseBuildArgs(['--target', 'safari']), /Unsupported build target/);
   assert.throws(() => parseBuildArgs(['--unknown']), /Unknown option/);
   const temporary = mkdtempSync(join(tmpdir(), 'majsoul-all-profiles-'));
@@ -202,7 +203,10 @@ test('all target builds all 6 Chromium and Firefox directories and CLI defaults 
     for (const index of [0, 2, 3, 5]) {
       assert.match(readFileSync(join(outputs[index], 'options.html'), 'utf8'), /data-model-manager-release=""/);
     }
-    assert.throws(() => buildExtensions(temporary, { runtimeReleaseVersion: '9.9.9' }), /must match the extension version/);
+    assert.throws(() => buildExtensions(temporary, { runtimeReleaseVersion: '9.9.9' }), /not newer than the extension version/);
+    assert.throws(() => buildExtensions(temporary, { runtimeReleaseVersion: 'bad' }), /valid semver/);
+    const earlier = buildExtensions(join(temporary, 'earlier'), { target: 'chromium', runtimeReleaseVersion: '0.16.10' });
+    assert.ok(readFileSync(join(earlier[0], 'options.html'), 'utf8').includes('data-model-manager-release="0.16.10"'));
     const release = buildExtensions(join(temporary, 'release'), { target: 'all', runtimeReleaseVersion: pkg.version });
     for (const index of [0, 2, 3, 5]) {
       assert.ok(readFileSync(join(release[index], 'options.html'), 'utf8').includes(`data-model-manager-release="${pkg.version}"`));

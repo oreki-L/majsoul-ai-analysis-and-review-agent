@@ -351,12 +351,14 @@ function createOptionsFixture({ useBrowser = false, permission = true, handlers 
     }
   };
 
+  const copied = [];
   const globals = {
     URL,
     AbortController,
     Blob,
     setTimeout,
     structuredClone,
+    navigator: { clipboard: { writeText: async value => { copied.push(value); } } },
     document: {
       getElementById: id => elements.get(id),
       body: { dataset: { modelManagerRelease: html.match(/data-model-manager-release="([^"]*)"/)?.[1] }, appendChild() {} },
@@ -375,7 +377,7 @@ function createOptionsFixture({ useBrowser = false, permission = true, handlers 
   const context = vm.createContext(globals);
   vm.runInContext(readExt('browser-api.js'), context, { filename: 'browser-api.js' });
   vm.runInContext(readExt('options.js'), context, { filename: 'options.js' });
-  return { el: id => elements.get(id), calls, context };
+  return { el: id => elements.get(id), calls, copied, context };
 }
 
 test('options UI requests github api permission before manual check and renders safe plain-text update details', async () => {
@@ -494,27 +496,47 @@ test('options UI requests github api permission before manual check and renders 
   assert.equal(page.el('checkUpdate').disabled, false);
 });
 
-test('runtime links use bundled release metadata before update checks and fall back without an asset', async () => {
+test('runtime links use bundled release metadata before update checks, prefer newer valid assets, and fall back safely', async () => {
   const releasesPageUrl = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases';
   const version = require('../package.json').version;
   const degraded = { ok: true, latest: { tagName: 'v1.0.0', runtimeAsset: null } };
   const unsafe = { ok: true, latest: { tagName: 'v1.0.0', runtimeAsset: { version: '1.0.0', url: 'https://example.com/runtime.zip' } } };
+  const older = { ok: true, latest: { tagName: 'v0.16.10', runtimeAsset: { version: '0.16.10', url: `${releasesPageUrl}/download/v0.16.10/majsoul-model-manager-windows-x64-0.16.10.zip` } } };
   const valid = { ok: true, latest: { tagName: 'v1.0.0', runtimeAsset: { version: '1.0.0', url: `${releasesPageUrl}/download/v1.0.0/majsoul-model-manager-windows-x64-1.0.0.zip` } } };
   let response = valid;
   const handlers = { 'update:status': () => response, 'update:check': () => response };
   const bundled = createOptionsFixture({ handlers, html: readExt('options.html').replace('data-model-manager-release=""', `data-model-manager-release="${version}"`) });
   const bundledUrl = `${releasesPageUrl}/download/v${version}/majsoul-model-manager-windows-x64-${version}.zip`;
   assert.equal(bundled.el('runtimeDownload').href, bundledUrl);
+  assert.equal(bundled.el('runtimeFindGuide').hidden, true);
+  assert.equal(bundled.el('guideRuntimeFindGuide').hidden, true);
   const source = createOptionsFixture({ handlers });
+  assert.equal(source.el('runtimeFindGuide').hidden, false);
+  assert.equal(source.el('guideRuntimeFindGuide').hidden, false);
+  assert.equal(source.el('runtimeSearchLink').href, `${releasesPageUrl}?q=majsoul-model-manager`);
+  assert.equal(source.el('guideRuntimeSearchLink').href, `${releasesPageUrl}?q=majsoul-model-manager`);
+  await source.el('copyRuntimePrefix').onclick();
+  await source.el('copyGuideRuntimePrefix').onclick();
+  assert.deepEqual(source.copied, ['majsoul-model-manager-windows-x64-', 'majsoul-model-manager-windows-x64-']);
+  assert.equal(source.el('copyRuntimePrefix').textContent, '已复制');
+  assert.equal(source.el('copyGuideRuntimePrefix').textContent, '已复制');
   await flush();
-  assert.equal(bundled.el('guideRuntimeDownload').href, bundledUrl);
+  assert.equal(bundled.el('guideRuntimeDownload').href, valid.latest.runtimeAsset.url);
   assert.equal(source.el('runtimeDownload').href, valid.latest.runtimeAsset.url);
+  assert.equal(source.el('runtimeFindGuide').hidden, true);
+  assert.equal(source.el('guideRuntimeFindGuide').hidden, true);
+  response = older;
+  await bundled.el('checkUpdate').onclick();
+  assert.equal(bundled.el('guideRuntimeDownload').href, bundledUrl);
   for (const update of [unsafe, degraded]) {
     response = update;
     await source.el('checkUpdate').onclick();
     await bundled.el('checkUpdate').onclick();
     assert.equal(bundled.el('guideRuntimeDownload').href, bundledUrl);
+    assert.equal(bundled.el('runtimeFindGuide').hidden, true);
     assert.equal(source.el('runtimeDownload').href, releasesPageUrl);
+    assert.equal(source.el('runtimeFindGuide').hidden, false);
+    assert.equal(source.el('guideRuntimeFindGuide').hidden, false);
     assert.match(source.el('guideRuntimeDownload').textContent, /发布页/);
   }
 });
