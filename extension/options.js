@@ -999,7 +999,7 @@ async function startRuntimePairing({ profile, autoEnableAndSave = false, openMan
   } catch (error) {
     if (!valid()) return;
     if (error.message === 'Failed to fetch') {
-      report('未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1 步：下载解压并双击 start.cmd，再回来点此按钮。');
+      report('未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1～2 步：下载解压并双击 start.cmd，再回来点此按钮。');
       ($('runtimeDownload') || $('guideRuntimeDownload'))?.focus?.({ preventScroll: true });
     } else {
       report(error.message);

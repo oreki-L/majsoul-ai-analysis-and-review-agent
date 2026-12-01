@@ -23,13 +23,28 @@
 <section id="localManagerPanel" class="lm-panel">
 <div class="lm-header"><div class="lm-title-group"><h3 id="engineSetupTitle">本机模型管理</h3><span id="localManagerBadge" class="status-pill" data-active="false">未接管</span></div><span class="step-meta">仅四麻半庄</span></div>
 <div id="localManagerConnectBox" class="lm-connect-box">
-<p class="step-desc">下载解压 Windows 运行包并双击 <code>start.cmd</code> 后，点下方按钮即可在当前页面直接管理模型（首次会自动打开一次本机确认页，确认后全程页内操作，无需再切独立页面）。</p>
-<div class="actions compact"><button type="button" id="takeoverManager" class="primary-secondary">接管本机管理</button><button type="button" id="cancelTakeover" hidden>取消等待</button><a id="runtimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">前往发布页查找 Windows 运行包</a><a id="modelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开独立管理页</a></div>
+<ol class="guide-steps">
+<li>
+<strong>下载 Windows 运行包</strong>
+<span>下载并解压运行包到本地文件夹（已下载可跳过）。</span>
+<div class="actions compact guide-step-actions"><a id="runtimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">前往发布页查找 Windows 运行包</a></div>
 <div id="runtimeFindGuide" class="runtime-find-guide">
 <p class="runtime-find-head">在发布页展开 <strong>Assets</strong>，下载以下文件名格式的 ZIP：</p>
 <div class="runtime-find-pattern"><code>majsoul-model-manager-windows-x64-版本号.zip</code><button type="button" id="copyRuntimePrefix" class="runtime-copy-btn">复制前缀</button></div>
-<p class="runtime-find-note">选版本号最新的一个；<strong>不要下</strong> <code>majsoul-ai-analysis-</code>、<code>agent-chat-</code>（扩展本体）或 <code>source</code>（源码包）。若顶部版本未附带，可向下翻找或<a id="runtimeSearchLink" class="text-link" target="_blank" rel="noopener noreferrer">按运行包筛选发布页</a>。</p>
+<p class="runtime-find-note">选版本号最新的即可；若顶部版本未附带，可点<a id="runtimeSearchLink" class="text-link" target="_blank" rel="noopener noreferrer">按运行包筛选发布页</a>。</p>
 </div>
+</li>
+<li>
+<strong>运行本机服务</strong>
+<span>双击解压目录中的 <code>start.cmd</code> 并保持窗口运行（扩展无法直接启动本地程序）。</span>
+<div class="actions compact guide-step-actions"><a id="modelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开独立管理页</a></div>
+</li>
+<li>
+<strong>接管并页内管理模型</strong>
+<span>确认 <code>start.cmd</code> 已运行后点下方按钮，首次在打开的确认页点一下允许，之后即可在当前页面直接安装并启用模型。</span>
+<div class="actions compact guide-step-actions"><button type="button" id="takeoverManager" class="primary-secondary">接管本机管理</button><button type="button" id="cancelTakeover" hidden>取消等待</button></div>
+</li>
+</ol>
 </div>
 <div id="localManagerWorkspace" class="lm-workspace" hidden>
 <div class="lm-running" id="localRunningBar"><div class="lm-running-copy"><span class="lm-running-label">当前分析服务</span><strong id="localRunningState">未运行</strong></div><div class="actions compact lm-running-actions"><button type="button" id="localRefreshManager">刷新</button><button type="button" id="localStopEngine" class="danger-ghost" disabled>停止服务</button><button type="button" id="localDisconnectManager">断开接管</button></div></div>
@@ -88,18 +103,23 @@
 <div class="guide-recommend"><span class="guide-tag">推荐</span><strong>Yuchen1457/mortal-582500</strong><p class="hint">社区 Mortal v4 权重（124.7 MiB），本机免费运行，不消耗 API 费用。</p></div>
 <ol class="guide-steps">
 <li>
-<strong>启动 Windows 运行包</strong>
-<span>下载解压运行包并双击 <code>start.cmd</code> 保持运行（扩展无法直接启动本地程序）。</span>
-<div class="actions compact guide-step-actions"><a id="guideRuntimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">前往发布页查找 Windows 运行包</a><a id="guideModelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开本机管理页</a></div>
+<strong>下载 Windows 运行包</strong>
+<span>下载并解压运行包到本地文件夹（已下载可跳过）。</span>
+<div class="actions compact guide-step-actions"><a id="guideRuntimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">前往发布页查找 Windows 运行包</a></div>
 <div id="guideRuntimeFindGuide" class="runtime-find-guide">
 <p class="runtime-find-head">在发布页展开 <strong>Assets</strong>，下载以下文件名格式的 ZIP：</p>
 <div class="runtime-find-pattern"><code>majsoul-model-manager-windows-x64-版本号.zip</code><button type="button" id="copyGuideRuntimePrefix" class="runtime-copy-btn">复制前缀</button></div>
-<p class="runtime-find-note">选版本号最新的一个；<strong>不要下</strong> <code>majsoul-ai-analysis-</code>、<code>agent-chat-</code>（扩展本体）或 <code>source</code>（源码包）。若顶部版本未附带，可向下翻找或<a id="guideRuntimeSearchLink" class="text-link" target="_blank" rel="noopener noreferrer">按运行包筛选发布页</a>。</p>
+<p class="runtime-find-note">选版本号最新的即可；若顶部版本未附带，可点<a id="guideRuntimeSearchLink" class="text-link" target="_blank" rel="noopener noreferrer">按运行包筛选发布页</a>。</p>
 </div>
 </li>
 <li>
+<strong>运行本机服务</strong>
+<span>双击解压目录中的 <code>start.cmd</code> 并保持窗口运行（扩展无法直接启动本地程序）。</span>
+<div class="actions compact guide-step-actions"><a id="guideModelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开本机管理页</a></div>
+</li>
+<li>
 <strong>连接并启用推荐模型</strong>
-<span>确认 <code>start.cmd</code> 已运行后点下方按钮，在打开的管理页点一下确认即可自动安装、启动并启用。</span>
+<span>确认 <code>start.cmd</code> 已运行后点下方按钮，在打开的管理页点一下确认即可自动安装并启用。</span>
 <div class="actions compact guide-step-actions"><button type="button" id="quickSelectBestMortal" class="primary-secondary">连接并启用 Yuchen 582500</button></div>
 <p id="guideStatus" class="feedback-line" role="status" aria-live="polite"></p>
 </li>

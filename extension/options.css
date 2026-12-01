@@ -1521,6 +1521,10 @@ pre {
   color: var(--muted);
 }
 
+.lm-connect-box .guide-steps {
+  margin-top: 12px;
+}
+
 .runtime-find-guide[hidden] {
   display: none;
 }
