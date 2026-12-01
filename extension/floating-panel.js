@@ -76,6 +76,7 @@
         .card>header button{font:500 12px/1.3 system-ui,"Microsoft YaHei UI",sans-serif;color:var(--mj-muted, #9eb6c2);background:var(--mj-surface-soft, #233037);border:1px solid var(--mj-border, #314149);border-radius:6px;padding:4px 8px;min-height:28px;cursor:pointer;transition:background-color .14s ease,color .14s ease,border-color .14s ease}
         .card>header button:hover{color:var(--mj-text, #ecf2f3);background:var(--mj-hover, #2c3b43);border-color:var(--mj-accent, #5fc2be)}
         .card>header button[data-width-toggle]{padding:0 7px;font-size:11px}:host([data-collapsed]) .card>header button[data-width-toggle]{display:none}
+        .card>header button[data-update-check]{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0}:host([data-collapsed]) .card>header button[data-update-check]{display:none}
         .page-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:0;padding:0 12px;background:var(--mj-surface, #1d272d);border-bottom:1px solid var(--mj-border, #314149);flex:none}
         .page-tabs[hidden],:host([data-collapsed]) .page-tabs{display:none}
         .page-tabs button{font:600 12.5px/1.3 system-ui,"Microsoft YaHei UI",sans-serif;color:var(--mj-muted, #9eb6c2);background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;padding:8px 8px 7px;margin-bottom:-1px;cursor:pointer;transition:color .14s ease,border-color .14s ease,background-color .14s ease}
@@ -86,12 +87,19 @@
         button:focus-visible{outline:2px solid var(--mj-accent, #5fc2be);outline-offset:2px}
         .body{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--mj-border, #314149) transparent}.body[hidden]{display:none}
         ${root.MJPanelTheme.css}
-      </style><section class="card"><header title="拖动标题栏移动，双击重置位置"><span class="grip-icon" aria-hidden="true"><svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><circle cx="2.5" cy="2.5" r="1.2"/><circle cx="7.5" cy="2.5" r="1.2"/><circle cx="2.5" cy="7" r="1.2"/><circle cx="7.5" cy="7" r="1.2"/><circle cx="2.5" cy="11.5" r="1.2"/><circle cx="7.5" cy="11.5" r="1.2"/></svg></span><strong></strong><button type="button" data-width-toggle title="切换窄版/宽版面板" aria-pressed="false"></button><button type="button" data-theme-toggle></button><button type="button" aria-expanded="true">收起</button></header>${pages ? `<nav class="page-tabs" role="tablist" aria-label="面板页面">${pages.map(p => `<button type="button" role="tab" data-page-tab="${p.id}" aria-selected="${p.id === activePage}">${p.label}</button>`).join('')}</nav>` : ''}<div class="body"></div></section>`;
+      </style><section class="card"><header title="拖动标题栏移动，双击重置位置"><span class="grip-icon" aria-hidden="true"><svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><circle cx="2.5" cy="2.5" r="1.2"/><circle cx="7.5" cy="2.5" r="1.2"/><circle cx="2.5" cy="7" r="1.2"/><circle cx="7.5" cy="7" r="1.2"/><circle cx="2.5" cy="11.5" r="1.2"/><circle cx="7.5" cy="11.5" r="1.2"/></svg></span><strong></strong>${typeof options.onCheckUpdate === 'function' ? '<button type="button" data-update-check title="检查更新" aria-label="检查更新"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></button>' : ''}<button type="button" data-width-toggle title="切换窄版/宽版面板" aria-pressed="false"></button><button type="button" data-theme-toggle></button><button type="button" aria-expanded="true">收起</button></header>${pages ? `<nav class="page-tabs" role="tablist" aria-label="面板页面">${pages.map(p => `<button type="button" role="tab" data-page-tab="${p.id}" aria-selected="${p.id === activePage}">${p.label}</button>`).join('')}</nav>` : ''}<div class="body"></div></section>`;
       shadow.querySelector('strong').textContent = options.title;
       shadow.querySelector('section').setAttribute('aria-label', options.title);
       body = shadow.querySelector('.body');
       theme.bind(shadow.querySelector('[data-theme-toggle]'));
-      const grip = shadow.querySelector('header'), toggle = shadow.querySelector('[aria-expanded]'), widthToggle = shadow.querySelector('[data-width-toggle]');
+      const grip = shadow.querySelector('header'), toggle = shadow.querySelector('[aria-expanded]'), widthToggle = shadow.querySelector('[data-width-toggle]'), updateCheck = shadow.querySelector('[data-update-check]');
+      if (updateCheck && typeof options.onCheckUpdate === 'function') {
+        updateCheck.onclick = event => {
+          if (event?.isTrusted === false) return;
+          updateCheck.blur?.();
+          options.onCheckUpdate();
+        };
+      }
       if (pages) {
         applyPage(activePage);
         const tabButtons = shadow.querySelectorAll?.('[data-page-tab]') || [];

@@ -403,9 +403,11 @@ if ($('connectRuntime')) $('connectRuntime').onclick = async () => {
 };
 if ($('cancelRuntime')) $('cancelRuntime').onclick = () => { cancelPairing(); configStore.invalidate(); status('连接已取消，配置未改变。'); };
 
-if ($('updateSection') || $('checkUpdate')) {
+if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
   let updateGeneration = 0;
   let updatePermissionOrigin = UPDATE_PERMISSION_ORIGIN;
+  let pendingCheckFromPanel = false;
+  let latestUpdateStatus = null;
   const formatUpdateTime = value => {
     if (value === null || value === undefined || value === '') return '';
     const date = new Date(value);
@@ -424,8 +426,33 @@ if ($('updateSection') || $('checkUpdate')) {
       element.removeAttribute?.('href');
     }
   };
+  const focusUpdateSection = () => {
+    if ($('modelSettings')) $('modelSettings').hidden = false;
+    if ($('channelSettings')) $('channelSettings').hidden = true;
+    if ($('updateSection')) {
+      $('updateSection').open = true;
+      $('updateSection').scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
+  const setUpdateButtonsBusy = busy => {
+    if ($('checkUpdate')) $('checkUpdate').disabled = busy;
+    if ($('headerCheckUpdate')) $('headerCheckUpdate').disabled = busy;
+    if ($('headerCheckUpdateLabel') && busy) $('headerCheckUpdateLabel').textContent = '检查中…';
+  };
+  const syncHeaderUpdateButton = data => {
+    const btn = $('headerCheckUpdate');
+    const label = $('headerCheckUpdateLabel');
+    if (!btn) return;
+    const hasUpdate = data?.latest?.hasUpdate === true;
+    if (btn.dataset) btn.dataset.hasUpdate = String(hasUpdate);
+    if (label && !btn.disabled) {
+      label.textContent = hasUpdate && data.latest?.tagName ? '发现新版本 ' + data.latest.tagName : '检查更新';
+    }
+    btn.title = hasUpdate && data.latest?.tagName ? '发现新版本 ' + data.latest.tagName + '，点击查看或重新检查' : '检查新版本';
+  };
   const renderUpdateState = (data, { source = 'status' } = {}) => {
     if (!data || typeof data !== 'object') return;
+    latestUpdateStatus = data;
     if (typeof data.permissionOrigin === 'string' && data.permissionOrigin) updatePermissionOrigin = data.permissionOrigin;
     if ($('updateReleasePage')) $('updateReleasePage').href = data.releasesPageUrl || DEFAULT_RELEASES_PAGE_URL;
     if (data.latest?.runtimeAsset?.url) {
@@ -491,6 +518,71 @@ if ($('updateSection') || $('checkUpdate')) {
       }
       $('updateStatus').textContent = text;
     }
+    syncHeaderUpdateButton(data);
+  };
+  const runManualUpdateCheck = async ({ openSection = false } = {}) => {
+    const generation = ++updateGeneration;
+    if (openSection) focusUpdateSection();
+    setUpdateButtonsBusy(true);
+    try {
+      // Request directly inside the click gesture before any other asynchronous work.
+      const allowed = await ext?.permissions?.request?.({ origins: [updatePermissionOrigin] });
+      if (generation !== updateGeneration) return;
+      if (!allowed) {
+        if ($('updateStatus')) $('updateStatus').textContent = '未授予 GitHub 更新检查权限，可直接打开下方 Releases 页面查看。';
+        return;
+      }
+      if ($('updateStatus')) $('updateStatus').textContent = '正在检查更新…';
+      const response = await ext?.runtime?.sendMessage?.({ type: 'update:check', manual: true });
+      if (generation !== updateGeneration) return;
+      if (!response || typeof response !== 'object') {
+        if ($('updateStatus')) $('updateStatus').textContent = '检查更新失败，请稍后重试或直接打开 GitHub Releases 页面查看。';
+        return;
+      }
+      renderUpdateState(response, { source: 'check' });
+    } catch (_) {
+      if (generation === updateGeneration && $('updateStatus')) $('updateStatus').textContent = '检查更新失败，请稍后重试或直接打开 GitHub Releases 页面查看。';
+    } finally {
+      if (generation === updateGeneration) {
+        setUpdateButtonsBusy(false);
+        syncHeaderUpdateButton(latestUpdateStatus);
+      }
+    }
+  };
+  const runPendingPanelUpdateCheck = async statusData => {
+    focusUpdateSection();
+    if (statusData?.hasPermission === true) {
+      const generation = ++updateGeneration;
+      setUpdateButtonsBusy(true);
+      if ($('updateStatus')) $('updateStatus').textContent = '正在检查更新…';
+      try {
+        const checked = await ext?.runtime?.sendMessage?.({ type: 'update:check', manual: true });
+        if (generation !== updateGeneration || !checked || typeof checked !== 'object') return;
+        renderUpdateState(checked, { source: 'check' });
+      } catch (_) {
+        if (generation === updateGeneration && $('updateStatus')) $('updateStatus').textContent = '检查更新失败，请稍后重试或直接打开 GitHub Releases 页面查看。';
+      } finally {
+        if (generation === updateGeneration) {
+          setUpdateButtonsBusy(false);
+          syncHeaderUpdateButton(latestUpdateStatus);
+        }
+      }
+    } else {
+      if ($('updateStatus')) $('updateStatus').textContent = '请点击下方「立即检查更新」授予 GitHub 访问权限并核对最新版本。';
+      $('checkUpdate')?.focus?.({ preventScroll: true });
+    }
+  };
+  const consumePendingOptionsAction = async () => {
+    try {
+      const stored = await ext?.storage?.local?.get?.('pendingOptionsAction');
+      const action = stored?.pendingOptionsAction;
+      if (action?.type === 'check-update' && Number.isFinite(action.at) && Date.now() - action.at < 15000) {
+        pendingCheckFromPanel = true;
+        try { await ext?.storage?.local?.remove?.('pendingOptionsAction'); } catch (_) {}
+        return true;
+      }
+    } catch (_) {}
+    return false;
   };
   if ($('quickSelectBestMortal')) $('quickSelectBestMortal').onclick = () => {
     if ($('modelSettings')) $('modelSettings').hidden = false;
@@ -512,11 +604,18 @@ if ($('updateSection') || $('checkUpdate')) {
   if ($('updateReleasePage')) $('updateReleasePage').href = DEFAULT_RELEASES_PAGE_URL;
   if (typeof ext?.runtime?.sendMessage === 'function') {
     const initialGeneration = ++updateGeneration;
-    Promise.resolve()
-      .then(() => ext.runtime.sendMessage({ type: 'update:status' }))
-      .then(async response => {
+    Promise.all([
+      Promise.resolve().then(() => ext.runtime.sendMessage({ type: 'update:status' })),
+      consumePendingOptionsAction()
+    ])
+      .then(async ([response, fromPanel]) => {
         if (initialGeneration !== updateGeneration || !response || typeof response !== 'object' || response.ok !== true) return;
         renderUpdateState(response, { source: 'status' });
+        if (fromPanel || pendingCheckFromPanel) {
+          pendingCheckFromPanel = false;
+          await runPendingPanelUpdateCheck(response);
+          return;
+        }
         if (response.autoCheck === true && response.hasPermission === true) {
           const checked = await ext.runtime.sendMessage({ type: 'update:check', manual: false }).catch(() => null);
           if (initialGeneration !== updateGeneration || !checked || typeof checked !== 'object' || !('ok' in checked)) return;
@@ -525,32 +624,20 @@ if ($('updateSection') || $('checkUpdate')) {
       })
       .catch(() => {});
   }
-  if ($('checkUpdate')) $('checkUpdate').onclick = async () => {
-    const button = $('checkUpdate');
-    const generation = ++updateGeneration;
-    button.disabled = true;
-    try {
-      // Request directly inside the click gesture before any other asynchronous work.
-      const allowed = await ext?.permissions?.request?.({ origins: [updatePermissionOrigin] });
-      if (generation !== updateGeneration) return;
-      if (!allowed) {
-        if ($('updateStatus')) $('updateStatus').textContent = '未授予 GitHub 更新检查权限，可直接打开下方 Releases 页面查看。';
-        return;
-      }
-      if ($('updateStatus')) $('updateStatus').textContent = '正在检查更新…';
-      const response = await ext?.runtime?.sendMessage?.({ type: 'update:check', manual: true });
-      if (generation !== updateGeneration) return;
-      if (!response || typeof response !== 'object') {
-        if ($('updateStatus')) $('updateStatus').textContent = '检查更新失败，请稍后重试或直接打开 GitHub Releases 页面查看。';
-        return;
-      }
-      renderUpdateState(response, { source: 'check' });
-    } catch (_) {
-      if (generation === updateGeneration && $('updateStatus')) $('updateStatus').textContent = '检查更新失败，请稍后重试或直接打开 GitHub Releases 页面查看。';
-    } finally {
-      button.disabled = false;
-    }
-  };
+  ext?.storage?.onChanged?.addListener?.((changes, area) => {
+    if (area && area !== 'local') return;
+    const action = changes?.pendingOptionsAction?.newValue;
+    if (action?.type !== 'check-update' || !Number.isFinite(action.at) || Date.now() - action.at >= 15000) return;
+    Promise.resolve(ext?.storage?.local?.remove?.('pendingOptionsAction')).catch(() => {});
+    Promise.resolve(ext?.runtime?.sendMessage?.({ type: 'update:status' }))
+      .then(response => {
+        if (response?.ok === true) renderUpdateState(response, { source: 'status' });
+        return runPendingPanelUpdateCheck(response?.ok === true ? response : latestUpdateStatus);
+      })
+      .catch(() => focusUpdateSection());
+  });
+  if ($('checkUpdate')) $('checkUpdate').onclick = () => runManualUpdateCheck({ openSection: false });
+  if ($('headerCheckUpdate')) $('headerCheckUpdate').onclick = () => runManualUpdateCheck({ openSection: true });
   if ($('autoCheckUpdate')) $('autoCheckUpdate').onchange = async () => {
     const checkbox = $('autoCheckUpdate');
     const wantEnabled = checkbox.checked === true;

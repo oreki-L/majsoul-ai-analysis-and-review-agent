@@ -388,6 +388,46 @@ main {
   margin-bottom: 18px;
 }
 
+.heading-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.header-update-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.header-update-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.header-update-btn[data-has-update="true"] {
+  border-color: var(--accent-pill-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.header-update-btn[data-has-update="true"]:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
 h1 {
   font-size: 24px;
   line-height: 1.25;

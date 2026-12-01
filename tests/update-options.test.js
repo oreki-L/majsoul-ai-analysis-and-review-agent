@@ -263,7 +263,7 @@ test('options.html preserves chat build slots, loads browser-api.js first, and e
   assert.doesNotMatch(optionsSource, /\binnerHTML\b/);
 });
 
-function createOptionsFixture({ useBrowser = false, permission = true, handlers = {} } = {}) {
+function createOptionsFixture({ useBrowser = false, permission = true, handlers = {}, initialStorage = {} } = {}) {
   const html = readExt('options.html');
   const elements = new Map();
   for (const match of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)) {
@@ -274,8 +274,10 @@ function createOptionsFixture({ useBrowser = false, permission = true, handlers 
       checked: false,
       disabled: false,
       hidden: /\bhidden\b/.test(tag),
+      open: /\bopen\b/.test(tag),
       href: '',
       textContent: '',
+      dataset: {},
       children: [],
       attributes: {},
       replaceChildren() { this.children = []; },
@@ -286,7 +288,7 @@ function createOptionsFixture({ useBrowser = false, permission = true, handlers 
   }
 
   const calls = [];
-  const data = {};
+  const data = structuredClone(initialStorage);
   const api = {
     storage: {
       local: {
@@ -554,4 +556,102 @@ test('options UI triggers silent auto check on load only when autoCheck and perm
   assert.equal(page.el('updateDownload').hidden, true);
   assert.equal(page.el('updateChecksum').hidden, true);
   assert.equal(page.el('updateNotes').hidden, true);
+});
+
+test('headerCheckUpdate opens update section, runs manual update check and updates badge; pendingOptionsAction auto-checks when permitted', async () => {
+  const releasesPageUrl = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases';
+  const latestUpdate = {
+    hasUpdate: true,
+    currentVersion: '0.18.3',
+    latestVersion: '0.19.0',
+    tagName: 'v0.19.0',
+    title: 'v0.19.0',
+    publishedAt: '2026-12-01T12:00:00Z',
+    releaseUrl: `${releasesPageUrl}/tag/v0.19.0`,
+    notes: '测试更新说明',
+    asset: { name: 'majsoul-ai-analysis-and-review-agent-0.19.0.zip', url: `${releasesPageUrl}/download/v0.19.0/majsoul-ai-analysis-and-review-agent-0.19.0.zip`, size: 12345 },
+    checksumAsset: null,
+    runtimeAsset: null
+  };
+  const page = createOptionsFixture({
+    permission: true,
+    handlers: {
+      'update:status': () => ({
+        ok: true,
+        currentVersion: '0.18.3',
+        profile: 'agent',
+        target: 'chromium',
+        autoCheck: false,
+        hasPermission: false,
+        lastCheckedAt: null,
+        latest: null,
+        lastError: null,
+        rateLimitedUntil: null,
+        releasesPageUrl,
+        permissionOrigin: 'https://api.github.com/*'
+      }),
+      'update:check': () => ({
+        ok: true,
+        currentVersion: '0.18.3',
+        profile: 'agent',
+        target: 'chromium',
+        autoCheck: false,
+        hasPermission: true,
+        lastCheckedAt: 1796100000000,
+        latest: latestUpdate,
+        lastError: null,
+        rateLimitedUntil: null,
+        releasesPageUrl,
+        permissionOrigin: 'https://api.github.com/*'
+      })
+    }
+  });
+  await flush();
+  assert.equal(page.el('updateSection').open, false);
+  await page.el('headerCheckUpdate').onclick();
+  assert.equal(page.el('updateSection').open, true);
+  assert.equal(page.calls.some(c => c[0] === 'permission'), true);
+  assert.equal(page.calls.some(c => c[0] === 'message' && c[1].type === 'update:check' && c[1].manual === true), true);
+  assert.equal(page.el('headerCheckUpdate').dataset.hasUpdate, 'true');
+  assert.equal(page.el('headerCheckUpdateLabel').textContent, '发现新版本 v0.19.0');
+
+  // Opening options via floating panel check-update intent expands updateSection and runs check if already permitted.
+  const fromPanel = createOptionsFixture({
+    initialStorage: { pendingOptionsAction: { type: 'check-update', at: Date.now() } },
+    handlers: {
+      'update:status': () => ({
+        ok: true,
+        currentVersion: '0.18.3',
+        profile: 'agent',
+        target: 'chromium',
+        autoCheck: false,
+        hasPermission: true,
+        lastCheckedAt: null,
+        latest: null,
+        lastError: null,
+        rateLimitedUntil: null,
+        releasesPageUrl,
+        permissionOrigin: 'https://api.github.com/*'
+      }),
+      'update:check': () => ({
+        ok: true,
+        currentVersion: '0.18.3',
+        profile: 'agent',
+        target: 'chromium',
+        autoCheck: false,
+        hasPermission: true,
+        lastCheckedAt: 1796100000000,
+        latest: latestUpdate,
+        lastError: null,
+        rateLimitedUntil: null,
+        releasesPageUrl,
+        permissionOrigin: 'https://api.github.com/*'
+      })
+    }
+  });
+  await flush();
+  await flush();
+  assert.equal(fromPanel.el('updateSection').open, true);
+  assert.equal(fromPanel.calls.some(c => c[0] === 'message' && c[1].type === 'update:check' && c[1].manual === true), true);
+  assert.equal(fromPanel.el('headerCheckUpdateLabel').textContent, '发现新版本 v0.19.0');
 });

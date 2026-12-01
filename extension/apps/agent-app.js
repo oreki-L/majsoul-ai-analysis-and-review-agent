@@ -15,9 +15,13 @@
         reasons: (value.decision.reasons || []).filter(reason => typeof reason === 'string').slice(0, 3).map(reason => reason.slice(0, 160)) }) : null;
       hints.update(value);
     } };
+    const ext = root.MJBrowserApi?.get?.(root) || (root.browser?.runtime ? root.browser : root.chrome);
     const panel = root.MJCollectorPanel.create({ controller, title: '雀魂牌局获取器', tileBase: ports.tileBase, collapsed: false, dismissible: true });
     const analysis = root.MJFloatingPanel.create({ id: 'mj-agent-host', title: 'Majsoul Agent', positionKey: 'mj-agent-panel-position-v1',
       pages: [{ id: 'analysis', label: '牌局分析' }, { id: 'tools', label: '工具与历史' }],
+      onCheckUpdate: () => {
+        try { Promise.resolve(ext?.runtime?.sendMessage?.({ type: 'model:check-update' })).catch(() => {}); } catch (_) {}
+      },
       onRender(container, render) {
         let analysisSlot = container.querySelector('[data-analysis-slot]');
         if (!analysisSlot) {
@@ -109,7 +113,6 @@
     analysis.mount();
     // The analysis renderer invalidates stale hints synchronously with each state change.
     const unsubscribe = controller.subscribe(() => analysis.render());
-    const ext = root.MJBrowserApi?.get?.(root) || (root.browser?.runtime ? root.browser : root.chrome);
     const memory = root.MJUserMemoryCapture.create({
       send: message => ext?.runtime?.sendMessage(message) || Promise.resolve({ enabled: false }),
       snapshot: root.MJCollectorSnapshot.snapshot

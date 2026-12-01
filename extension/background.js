@@ -128,6 +128,15 @@ ext.runtime.onMessage.addListener((message, sender, respond) => {
     })().then(respond).catch(e => respond({ ok: false, error: e.message })); return true;
   }
   if (message?.type === 'model:settings' && game) { ext.runtime.openOptionsPage(); respond({ ok: true }); return; }
+  if (message?.type === 'model:check-update' && game) {
+    Promise.resolve(ext.storage.local.set({ pendingOptionsAction: { type: 'check-update', at: Date.now() } }))
+      .catch(() => {})
+      .finally(() => {
+        try { ext.runtime.openOptionsPage(); } catch (_) {}
+        respond({ ok: true });
+      });
+    return true;
+  }
   if (message?.type === 'model:preferences' && game) {
     const p = message.preferences || {}, preferences = {};
     for (const key of ['danger', 'efficiency', 'strategy', 'automatic', 'useModel']) preferences[key] = p[key] === true;

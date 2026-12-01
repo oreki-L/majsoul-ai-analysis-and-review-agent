@@ -69,3 +69,42 @@ test('late stylesheet callbacks cannot reveal a destroyed panel or its replaceme
   p.load(0); p.load(1); assert.equal(next.style.visibility, 'visible');
   p.panel.destroy();
 });
+
+test('header update button renders only when onCheckUpdate is provided and ignores untrusted clicks', () => {
+  function runWith(onCheckUpdate) {
+    function element() {
+      const events = new Map();
+      return { style: {}, dataset: {}, scrollTop: 0,
+        addEventListener(type, fn) { if (!events.has(type)) events.set(type, new Set()); events.get(type).add(fn); },
+        removeEventListener(type, fn) { events.get(type)?.delete(fn); },
+        setAttribute() {}, remove() {}, hasPointerCapture() { return false; }, blur() {}
+      };
+    }
+    const nodes = Object.fromEntries(['strong', 'section', '.body', 'header', '[data-theme-toggle]', '[aria-expanded]', '[data-update-check]'].map(k => [k, element()]));
+    const shadow = { innerHTML: '', querySelector: k => nodes[k], querySelectorAll: () => [] };
+    const doc = { documentElement: { appendChild() {} }, getElementById: () => null, addEventListener() {}, removeEventListener() {},
+      createElement: () => Object.assign(element(), { attachShadow: () => shadow, getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 240 }) }) };
+    const context = { document: doc, innerWidth: 1000, innerHeight: 800,
+      localStorage: { getItem: () => null, setItem() {} },
+      window: { addEventListener() {}, removeEventListener() {} },
+      ResizeObserver: class { observe() {} disconnect() {} }
+    };
+    vm.runInNewContext(fs.readFileSync(require.resolve('../extension/panel-theme.js'), 'utf8'), context);
+    vm.runInNewContext(fs.readFileSync(require.resolve('../extension/floating-panel.js'), 'utf8'), context);
+    const panel = context.MJFloatingPanel.create({ id: 'u-panel', title: 'Test', positionKey: 'u-pos', onCheckUpdate, onRender() {} });
+    panel.mount();
+    return { shadow, nodes, panel };
+  }
+  const without = runWith(undefined);
+  assert.doesNotMatch(without.shadow.innerHTML, /<button[^>]+data-update-check/);
+  without.panel.destroy();
+
+  let clicks = 0;
+  const withBtn = runWith(() => { clicks++; });
+  assert.match(withBtn.shadow.innerHTML, /<button[^>]+data-update-check/);
+  withBtn.nodes['[data-update-check]'].onclick({ isTrusted: false });
+  assert.equal(clicks, 0);
+  withBtn.nodes['[data-update-check]'].onclick({ isTrusted: true });
+  assert.equal(clicks, 1);
+  withBtn.panel.destroy();
+});

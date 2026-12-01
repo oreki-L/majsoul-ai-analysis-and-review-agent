@@ -5,7 +5,7 @@
 <aside class="sidebar" aria-label="设置导航"><div class="sidebar-brand"><div class="brand"><span class="brand-mark" aria-hidden="true">雀</span><span class="brand-text"><strong>雀魂助手</strong><span class="brand-sub">设置台</span></span></div></div><div class="sidebar-nav-wrap"><p class="nav-group-label" aria-hidden="true">配置模块</p><nav class="navigation" aria-label="设置页面"><button type="button" id="navChat" aria-current="page">模型管理</button><button type="button" id="navEngine"><span class="nav-title-row"><span>本地麻将模型</span><span class="nav-recommend-tag">推荐</span></span></button></nav></div><div class="sidebar-footer"><span id="stateBadge" class="status-pill" data-active="false">分析已关闭</span><button type="button" id="themeToggle" class="icon-btn" aria-label="切换深色模式" title="切换深色模式">深色</button></div></aside>
 <div class="app-content">
 <main id="modelSettings">
-<div class="page-heading"><div class="heading-copy"><h1 id="pageTitle">模型管理</h1><p id="pageDescription">连接自有大模型 API。</p></div><span id="dirtyBadge" class="dirty-pill" hidden>有未保存的更改</span></div>
+<div class="page-heading"><div class="heading-copy"><h1 id="pageTitle">模型管理</h1><p id="pageDescription">连接自有大模型 API。</p></div><div class="heading-actions"><span id="dirtyBadge" class="dirty-pill" hidden>有未保存的更改</span><button type="button" id="headerCheckUpdate" class="header-update-btn" title="检查新版本"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg><span id="headerCheckUpdateLabel">检查更新</span></button></div></div>
 <p class="notice"><span class="notice-mark" aria-hidden="true">提示</span><span>开启后公开牌局与自家手牌会发送至所选服务，可能产生费用。</span></p>
 <div class="workspace-grid">
 <div class="primary-column">
@@ -78,7 +78,7 @@
 <p id="updateHeadline" class="update-headline"></p>
 <p class="link-row update-links"><a id="updateDownload" class="action-link" target="_blank" rel="noopener noreferrer" hidden>下载当前平台压缩包</a><a id="updateChecksum" class="text-link" target="_blank" rel="noopener noreferrer" hidden>查看 SHA256SUMS</a></p>
 <pre id="updateNotes" class="update-notes" hidden></pre>
-<p class="hint update-upgrade-guide">覆盖升级：解压新版 ZIP <strong>覆盖原扩展目录</strong>后在扩展页重载，保留全部配置与历史（请勿先删再装）。</p>
+<p class="hint update-upgrade-guide">覆盖升级：解压新版 ZIP <strong>覆盖原扩展目录</strong>，在浏览器扩展页（<code>chrome://extensions</code> / <code>edge://extensions</code> / Firefox <code>about:debugging</code>）重载即可保留配置与历史，请勿先删除扩展再重装。</p>
 </div>
 </div></details>
 <details class="lower-section"><summary>用量与本地会话</summary><div class="section-body"><p class="hint">仅存本机统计，不含牌局内容或密钥。</p><div class="actions compact"><button type="button" id="exportUsage">导出用量记录</button><button type="button" id="clearAgentData" class="danger-ghost">清除会话与用量</button></div></div></details>
