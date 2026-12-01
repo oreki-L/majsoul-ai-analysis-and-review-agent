@@ -3,6 +3,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { dependencies, checkBoundaries, workerImports, agentOnlyModules } from './check-boundaries.mjs';
+import { supportsBundledUpdater, assetPrefixFor, renderWindowsUpdater, renderPosixUpdater } from './extension-updater.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 const chatContent = ['chat/panel.js', 'chat/agent-profile.js'];
@@ -199,6 +200,11 @@ export function buildExtensions(destination = join(root, 'dist'), options = {}) 
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
     for (const notice of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) cpSync(join(root, notice), join(directory, notice));
     cpSync(join(root, 'licenses'), join(directory, 'licenses'), { recursive: true });
+    if (supportsBundledUpdater(name)) {
+      const assetPrefix = assetPrefixFor({ projectName: project, profile: name, target: profileTarget });
+      writeFileSync(join(directory, 'update.cmd'), renderWindowsUpdater({ assetPrefix, profile: name, target: profileTarget }), 'utf8');
+      writeFileSync(join(directory, 'update.sh'), renderPosixUpdater({ assetPrefix, profile: name, target: profileTarget }), { encoding: 'utf8', mode: 0o755 });
+    }
     validateProfile(directory, manifest);
     outputs.push(directory);
   }

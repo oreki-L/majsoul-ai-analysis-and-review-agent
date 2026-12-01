@@ -31,6 +31,14 @@ test('collector installs without model files, optional model hosts or settings; 
       assert.equal(existsSync(join(directory, 'match-completion-inbox.js')), false);
       assert.equal(existsSync(join(directory, 'review-summary.js')), false);
     }
+    assert.equal(existsSync(join(collector, 'update.cmd')), false);
+    assert.equal(existsSync(join(collector, 'update.sh')), false);
+    for (const [dir, prefix, prof] of [[agent, 'majsoul-ai-analysis-and-review-agent', 'agent'], [chat, 'majsoul-agent-chat', 'chat']]) {
+      assert.ok(existsSync(join(dir, 'update.cmd')), 'missing update.cmd in ' + prof);
+      assert.ok(existsSync(join(dir, 'update.sh')), 'missing update.sh in ' + prof);
+      assert.match(readFileSync(join(dir, 'update.cmd'), 'utf8'), new RegExp(`\\$AssetPrefix = '${prefix}'`));
+      assert.match(readFileSync(join(dir, 'update.sh'), 'utf8'), new RegExp(`ASSET_PREFIX='${prefix}'`));
+    }
     assert.deepEqual(standard.permissions, ['storage']);
     assert.deepEqual(optional.permissions, ['storage', 'alarms']);
     assert.deepEqual(optional.optional_host_permissions, standard.optional_host_permissions);
@@ -123,8 +131,16 @@ test('firefox target emits Event Page background.scripts with gecko settings and
     assert.equal('optional_host_permissions' in collectorManifest, false);
     assert.deepEqual(collectorManifest.permissions, ['storage']);
     assert.deepEqual(collectorManifest.background.scripts, ['browser-api.js', 'history.js', 'history-storage.js', 'collector-background.js']);
-    for (const excluded of ['chat', 'background-chat.js', 'update-checker.js', 'update-worker.js', 'pi-runtime.js', 'agent.js', 'analysis.js', 'model-config-store.js', 'model-analysis-worker.js', 'options.html', 'apps/agent-app.js']) {
+    for (const excluded of ['chat', 'background-chat.js', 'update-checker.js', 'update-worker.js', 'update.cmd', 'update.sh', 'pi-runtime.js', 'agent.js', 'analysis.js', 'model-config-store.js', 'model-analysis-worker.js', 'options.html', 'apps/agent-app.js']) {
       assert.equal(existsSync(join(collector, excluded)), false, 'firefox collector excludes ' + excluded);
+    }
+    for (const [dir, prefix] of [[agent, `${pkg.name}-firefox`], [chat, 'majsoul-agent-chat-firefox']]) {
+      assert.ok(existsSync(join(dir, 'update.cmd')));
+      assert.ok(existsSync(join(dir, 'update.sh')));
+      assert.match(readFileSync(join(dir, 'update.cmd'), 'utf8'), new RegExp(`\\$AssetPrefix = '${prefix}'`));
+      assert.match(readFileSync(join(dir, 'update.cmd'), 'utf8'), /\$ExpectedTarget = 'firefox'/);
+      assert.match(readFileSync(join(dir, 'update.sh'), 'utf8'), new RegExp(`ASSET_PREFIX='${prefix}'`));
+      assert.match(readFileSync(join(dir, 'update.sh'), 'utf8'), /EXPECTED_TARGET='firefox'/);
     }
     // Simulate a Firefox Event Page: no importScripts, no chrome global, no storage.local.setAccessLevel.
     const listeners = [];

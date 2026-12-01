@@ -75,7 +75,7 @@ def write_zip(destination, entries):
         for path, name in sorted(entries, key=lambda item: item[1]):
             info = ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0))
             info.compress_type = ZIP_DEFLATED
-            info.external_attr = 0o100644 << 16
+            info.external_attr = (0o100755 if name.endswith('.sh') else 0o100644) << 16
             archive.writestr(info, path.read_bytes())
     temporary.replace(destination)
 
