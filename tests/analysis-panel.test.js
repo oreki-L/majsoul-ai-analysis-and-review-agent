@@ -32,6 +32,7 @@ function panel(options = {}) {
       if (options.discussions && m.type === 'discussion:ask') return { ok: true, record: await discussions.ask(m.id, m.question, m.token) };
       if (options.discussions && m.type === 'discussion:patch') return { ok: true, record: await discussions.patch(m.id, m.patch) };
       if (m.type === 'model:status') return options.status ? options.status() : { enabled: true, provider: options.provider || 'chat', preferences: options.preferences || { useModel: true, consent: true } };
+      if (m.type === 'model:switch-mode' && options.switchMode) return options.switchMode(m);
       if (m.type === 'model:prepare') return { ok: true, data: m.provider === 'mjai' ? m.engineRequest : A.prepare(m.snapshot, m.task).data };
       if (m.type === 'model:analyze') return new Promise(resolve => { resolveAnalysis = async value => { if (options.discussions && m.discussionId) await discussions.answer(m.discussionId, m.discussionToken, value); resolve(value); }; }); return { ok: true };
       })();
@@ -51,7 +52,7 @@ function panel(options = {}) {
     onCursor: cursor => { position.cursor = cursor; render(); }, onSelfSeat: seat => { state.selfSeat = seat; render(); }, onRoundStart: () => roundStartCalls++,
     onCollector: () => collectorCalls++, onHistory: () => historyCalls++, onCalibrateHints: () => calibrateCalls++ }, position, render, { onHints: value => hints.push(value), reviewActions: context.majsoulAddon?.reviewActions, settingsActions: options.settingsActions });
   render();
-  return { timers, fireTimer: () => { const [id, timer] = timers.entries().next().value; timers.delete(id); return timer.fn(); }, render, state, messages, hints, position, details, section, chrome: context.chrome, reportConnectionError: msg => context.MJAnalysisPanel.reportConnectionError(msg), shareButton: () => shareButton, calls: () => [collectorCalls, historyCalls, calibrateCalls], roundStartCalls: () => roundStartCalls, destroy: () => context.MJAnalysisPanel.destroy(), element: id => elements.get('#' + id), html: () => container.innerHTML.replace('<div data-analysis-content></div>', '<div data-analysis-content>' + content.innerHTML + '</div>'), stage: message => configChanged?.({ type: 'model:stage', ...message }, { id: 'fixture' }), configChanged: (sender = { id: 'fixture' }) => configChanged?.({ type: 'model:config-changed' }, sender), resolve: value => resolveAnalysis(value) };
+  return { timers, fireTimer: () => { const [id, timer] = timers.entries().next().value; timers.delete(id); return timer.fn(); }, render, state, messages, hints, position, details, section, chrome: context.chrome, reportConnectionError: msg => context.MJAnalysisPanel.reportConnectionError(msg), shareButton: () => shareButton, calls: () => [collectorCalls, historyCalls, calibrateCalls], roundStartCalls: () => roundStartCalls, destroy: () => context.MJAnalysisPanel.destroy(), element: id => elements.get('#' + id), html: () => container.innerHTML.replace('<div data-analysis-content></div>', '<div data-analysis-content>' + content.innerHTML + '</div>'), stage: message => configChanged?.({ type: 'model:stage', ...message }, { id: 'fixture' }), modeSwitched: (sender = { id: 'fixture' }) => configChanged?.({ type: 'model:mode-switched' }, sender), configChanged: (sender = { id: 'fixture' }) => configChanged?.({ type: 'model:config-changed' }, sender), resolve: value => resolveAnalysis(value) };
 }
 test('chat review shares only the currently selected group and shows a safe error', async () => {
   const state = S.initial('live', 1);
@@ -1076,5 +1077,187 @@ test('model-settings surfaces runtime.id loss and failed background openOptionsP
   html = p.html();
   switchesToControls = html.slice(html.indexOf('class="analysis-switches"'), html.indexOf('data-section="controls"'));
   assert.match(switchesToControls, /扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。/);
+  p.destroy();
+});
+
+test('model mode switcher follows useModel visibility, renders dynamic local label, preserves discussions, and auto-enables strategy for mjai', async () => {
+  let activeProvider = 'chat';
+  let activeWorkflow = 'llm';
+  let mjaiWorkflow = 'engine';
+  const p = panel({
+    discussions: true,
+    manualTimers: true,
+    engineRequest: () => ({ format: 'majsoul-mjai-v1', seat: 1, events: [] }),
+    status: () => ({
+      enabled: true,
+      provider: activeProvider,
+      workflow: activeWorkflow,
+      preferences: { automatic: true, useModel: false, danger: true, efficiency: true, strategy: false },
+      modes: {
+        chat: { ready: true },
+        mjai: { ready: true, workflow: mjaiWorkflow }
+      }
+    }),
+    switchMode: message => {
+      activeProvider = message.provider;
+      activeWorkflow = activeProvider === 'mjai' ? mjaiWorkflow : 'llm';
+      return {
+        ok: true,
+        enabled: true,
+        provider: activeProvider,
+        workflow: activeWorkflow,
+        modes: {
+          chat: { ready: true },
+          mjai: { ready: true, workflow: mjaiWorkflow }
+        }
+      };
+    }
+  });
+  await flush();
+
+  // Hidden while useModel is off.
+  assert.doesNotMatch(p.html(), /id="model-mode-chat"|id="model-mode-mjai"/);
+
+  // Turning useModel on reveals the 2-option bar with dynamic label "本地模型" when explain is off.
+  p.element('model-use').onchange({ isTrusted: true, target: { checked: true } });
+  await flush();
+  assert.match(p.html(), /id="model-mode-chat" aria-pressed="true"[^>]*>纯 LLM<\/button>/);
+  assert.match(p.html(), /id="model-mode-mjai" aria-pressed="false"[^>]*>本地模型<\/button>/);
+  assert.match(p.html(), /<label for="model-question">追问<\/label>/);
+
+  // Create a recorded decision first so we can verify mode switch preserves discussion history.
+  const run = p.element('model-run').onclick({ isTrusted: true });
+  await flush();
+  p.resolve(modelResult());
+  await run;
+  await flush();
+  assert.match(p.html(), /最新分析/);
+
+  // Update mjai workflow to mortal-explain (dynamic label becomes "本地+LLM"), then switch while automatic is on.
+  mjaiWorkflow = 'mortal-explain';
+  p.state.turn = p.state.selfSeat;
+  p.state.lastStep++;
+  p.render();
+  assert.equal(p.timers.size, 1);
+
+  await p.element('model-mode-mjai').onclick({ isTrusted: true });
+  await flush();
+  assert.equal(p.messages.some(m => m.type === 'model:switch-mode' && m.provider === 'mjai'), true);
+  assert.match(p.html(), /id="model-mode-mjai" aria-pressed="true"[^>]*>本地\+LLM<\/button>/);
+  assert.match(p.html(), /已自动开启「攻守建议」以配合本地模型/);
+  assert.match(p.html(), /id="feature-strategy" type="checkbox" checked/);
+  assert.match(p.html(), /id="model-auto" type="checkbox" checked/);
+  assert.doesNotMatch(p.html(), /<label for="model-question">追问<\/label>/);
+  // Existing discussion record is preserved across mode switches.
+  assert.match(p.html(), /最新分析/);
+  // Automatic analysis remains scheduled under the new mode.
+  assert.equal(p.timers.size, 1);
+
+  // Switching back to pure LLM restores the top follow-up box and preserves discussions.
+  await p.element('model-mode-chat').onclick({ isTrusted: true });
+  await flush();
+  assert.match(p.html(), /id="model-mode-chat" aria-pressed="true"/);
+  assert.match(p.html(), /<label for="model-question">追问<\/label>/);
+  assert.match(p.html(), /最新分析/);
+  p.destroy();
+});
+
+test('clicking an unconfigured mode shows targeted callout and opens the corresponding settings tab', async () => {
+  const p = panel({
+    status: () => ({
+      enabled: true,
+      provider: 'chat',
+      workflow: 'llm',
+      preferences: { useModel: true },
+      modes: {
+        chat: { ready: true },
+        mjai: { ready: false, workflow: 'engine', reason: '请先点这里配置本地麻将模型', settingsTab: 'mjai' }
+      }
+    }),
+    switchMode: () => ({
+      ok: false,
+      error: '请先点这里配置本地麻将模型',
+      settingsTab: 'mjai',
+      modes: {
+        chat: { ready: true },
+        mjai: { ready: false, workflow: 'engine', reason: '请先点这里配置本地麻将模型', settingsTab: 'mjai' }
+      }
+    })
+  });
+  await flush();
+
+  await p.element('model-mode-mjai').onclick({ isTrusted: true });
+  await flush();
+  assert.match(p.html(), /id="model-mode-chat" aria-pressed="true"/);
+  assert.match(p.html(), /analysis-model-callout/);
+  assert.match(p.html(), /请先点这里配置本地麻将模型/);
+  assert.match(p.html(), /id="model-settings" class="analysis-model-config is-highlighted"/);
+
+  p.element('model-settings').onclick({ isTrusted: true });
+  await flush();
+  assert.doesNotMatch(p.html(), /analysis-model-callout/);
+  assert.deepEqual(structuredClone(p.messages.findLast(m => m.type === 'model:settings')), { type: 'model:settings', provider: 'mjai' });
+  p.destroy();
+});
+
+test('mjai failures and three-player games offer quick fallback to pure LLM, and mode-switched broadcast keeps discussions', async () => {
+  let activeProvider = 'mjai';
+  let activeWorkflow = 'mortal-explain';
+  const p = panel({
+    discussions: true,
+    engineRequest: () => ({ format: 'majsoul-mjai-v1', seat: 1, events: [] }),
+    status: () => ({
+      enabled: true,
+      provider: activeProvider,
+      workflow: activeWorkflow,
+      preferences: { useModel: true },
+      modes: {
+        chat: { ready: true },
+        mjai: { ready: true, workflow: 'mortal-explain' }
+      }
+    }),
+    switchMode: message => {
+      activeProvider = message.provider;
+      activeWorkflow = activeProvider === 'mjai' ? 'mortal-explain' : 'llm';
+      return {
+        ok: true,
+        enabled: true,
+        provider: activeProvider,
+        workflow: activeWorkflow,
+        modes: { chat: { ready: true }, mjai: { ready: true, workflow: 'mortal-explain' } }
+      };
+    }
+  });
+  await flush();
+
+  // Save a decision first.
+  const first = p.element('model-run').onclick({ isTrusted: true });
+  await flush();
+  p.resolve(modelResult());
+  await first;
+  await flush();
+  assert.match(p.html(), /最新分析/);
+
+  // Fail a manual mjai request -> inline "切回纯 LLM" fallback button appears.
+  const failed = p.element('model-run').onclick({ isTrusted: true });
+  await flush();
+  p.resolve({ ok: false, error: '无法连接本地引擎服务。' });
+  await failed;
+  assert.match(p.html(), /id="model-fallback-chat-global"[^>]*>切回纯 LLM<\/button>/);
+
+  await p.element('model-fallback-chat-global').onclick({ isTrusted: true });
+  await flush();
+  assert.match(p.html(), /id="model-mode-chat" aria-pressed="true"/);
+  assert.doesNotMatch(p.html(), /无法连接本地引擎服务/);
+  assert.match(p.html(), /最新分析/);
+
+  // Cross-tab model:mode-switched broadcast refreshes provider while retaining discussion records.
+  activeProvider = 'mjai';
+  activeWorkflow = 'mortal-explain';
+  await new Promise(resolve => setTimeout(resolve, 520));
+  p.modeSwitched();
+  await flush();
+  assert.match(p.html(), /id="model-mode-mjai" aria-pressed="true"/);
+  assert.match(p.html(), /最新分析/);
   p.destroy();
 });

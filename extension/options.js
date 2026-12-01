@@ -485,9 +485,18 @@ function show(provider) {
   syncHeaderState();
 }
 async function load(generation = configStore.generation) {
-  const state = await configStore.load();
+  const [state, pendingStored] = await Promise.all([
+    configStore.load(),
+    ext?.storage?.local?.get?.('pendingOptionsAction').catch(() => ({}))
+  ]);
   if (generation !== configStore.generation) return;
-  ({ profiles, drafts, engineProfiles } = state); renderProfiles(); show(state.provider); syncHeaderState(false);
+  let initialProvider = state.provider;
+  const action = pendingStored?.pendingOptionsAction;
+  if (action?.type === 'open-provider' && ['chat', 'mjai'].includes(action.provider) && Number.isFinite(action.at) && Date.now() - action.at < 15000) {
+    initialProvider = action.provider;
+    try { await ext?.storage?.local?.remove?.('pendingOptionsAction'); } catch (_) {}
+  }
+  ({ profiles, drafts, engineProfiles } = state); renderProfiles(); show(initialProvider); syncHeaderState(false);
 }
 load().catch(() => status('读取设置失败，请重新打开设置页。'));
 $('provider').onchange = () => {
@@ -1843,7 +1852,14 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
   ext?.storage?.onChanged?.addListener?.((changes, area) => {
     if (area && area !== 'local') return;
     const action = changes?.pendingOptionsAction?.newValue;
-    if (action?.type !== 'check-update' || !Number.isFinite(action.at) || Date.now() - action.at >= 15000) return;
+    if (!action || !Number.isFinite(action.at) || Date.now() - action.at >= 15000) return;
+    if (action.type === 'open-provider' && ['chat', 'mjai'].includes(action.provider)) {
+      Promise.resolve(ext?.storage?.local?.remove?.('pendingOptionsAction')).catch(() => {});
+      const navId = action.provider === 'mjai' ? 'navEngine' : 'navChat';
+      $(navId)?.onclick?.();
+      return;
+    }
+    if (action.type !== 'check-update') return;
     Promise.resolve(ext?.storage?.local?.remove?.('pendingOptionsAction')).catch(() => {});
     Promise.resolve(ext?.runtime?.sendMessage?.({ type: 'update:status' }))
       .then(response => {

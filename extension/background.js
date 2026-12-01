@@ -53,14 +53,82 @@ async function clearAgentData(clearRuns = true) {
   await analysisWorker.invalidate(clearRuns);
 }
 const trustedStorage = MJBrowserApi.lockTrustedStorage(ext.storage.local);
+let modeSwitchSignature = '', modeSwitchUntil = 0;
+const modeSignatureOf = config => config && typeof config === 'object'
+  ? JSON.stringify([config.provider === 'mjai' ? 'mjai' : 'chat', config.workflow || 'llm', config.enabled === true, config.engineProfile || ''])
+  : '';
+function savedProviderConfig(stored, target) {
+  const active = stored?.modelConfig;
+  const activeProvider = active?.provider === 'mjai' ? 'mjai' : 'chat';
+  if (active && activeProvider === target) return { ...active, provider: target };
+  const draft = stored?.analysisProviders?.[target];
+  if (draft && typeof draft === 'object') return { ...draft, provider: target };
+  if (target === 'chat' && Array.isArray(stored?.llmProfilesV1?.profiles)) {
+    const profile = stored.llmProfilesV1.profiles.find(item => item.id === stored.llmProfilesV1.activeId) || stored.llmProfilesV1.profiles[0];
+    if (profile?.config && typeof profile.config === 'object') return { ...profile.config, provider: 'chat' };
+  }
+  return null;
+}
+async function inspectChatMode(chatCfg) {
+  if (!chatCfg?.endpoint || typeof chatCfg.model !== 'string' || !chatCfg.model.trim() || chatCfg.model.length > 200) {
+    return { ready: false, reason: '请先点这里配置大模型 API', settingsTab: 'chat' };
+  }
+  let resolved, url;
+  try {
+    resolved = MJModelEndpoint.resolveConfig(chatCfg);
+    url = MJModelEndpoint.endpoint(resolved.endpoint, resolved.apiProtocol);
+  } catch (_) {
+    return { ready: false, reason: '大模型 API 配置无效，请点这里检查', settingsTab: 'chat' };
+  }
+  if (typeof ext.permissions?.contains === 'function') {
+    const origin = MJModelEndpoint.permissionOrigin(url.href, resolved.apiProtocol);
+    const granted = await ext.permissions.contains({ origins: [origin] }).catch(() => false);
+    if (!granted) return { ready: false, reason: '大模型 API 权限未授予，请点这里重新保存', settingsTab: 'chat' };
+  }
+  return { ready: true };
+}
+async function inspectMjaiMode(mjaiCfg, chatCfg) {
+  const workflow = mjaiCfg?.workflow === 'mortal-explain' ? 'mortal-explain' : 'engine';
+  if (!mjaiCfg?.endpoint || typeof mjaiCfg.apiKey !== 'string' || !mjaiCfg.apiKey.trim() || mjaiCfg.apiKey.length > 4096) {
+    return { ready: false, workflow, reason: '请先点这里配置本地麻将模型', settingsTab: 'mjai' };
+  }
+  let url;
+  try {
+    url = MJEngineEndpoint.endpoint(mjaiCfg.endpoint);
+  } catch (_) {
+    return { ready: false, workflow, reason: '本地模型配置无效，请点这里检查', settingsTab: 'mjai' };
+  }
+  if (typeof ext.permissions?.contains === 'function') {
+    const origin = MJEngineEndpoint.permissionOrigin(url.href);
+    const granted = await ext.permissions.contains({ origins: [origin] }).catch(() => false);
+    if (!granted) return { ready: false, workflow, reason: '本地模型权限未授予，请点这里重新保存', settingsTab: 'mjai' };
+  }
+  if (workflow === 'mortal-explain') {
+    const chatStatus = await inspectChatMode(chatCfg);
+    if (!chatStatus.ready) {
+      return { ready: false, workflow, reason: '「本地+LLM」需先配置大模型 API，或关闭讲解', settingsTab: 'chat' };
+    }
+  }
+  return { ready: true, workflow };
+}
+async function inspectAllModes(stored) {
+  const chatCfg = savedProviderConfig(stored, 'chat');
+  const mjaiCfg = savedProviderConfig(stored, 'mjai');
+  const [chat, mjai] = await Promise.all([inspectChatMode(chatCfg), inspectMjaiMode(mjaiCfg, chatCfg)]);
+  return { chat, mjai, chatCfg, mjaiCfg };
+}
 ext.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && (changes.modelConfig || changes.llmProfilesV1 || changes.analysisProviders)) modelDiagnostics.cancel();
   if (area !== 'local' || !(changes.modelConfig || changes.analysisProviders || changes.llmProfilesV1)) return;
+  const matchedModeSwitch = !!modeSwitchSignature && Date.now() <= modeSwitchUntil && !changes.llmProfilesV1 &&
+    modeSignatureOf(changes.modelConfig?.newValue) === modeSwitchSignature;
+  if (matchedModeSwitch) { modeSwitchSignature = ''; modeSwitchUntil = 0; }
   analysisWorker.cancelAll();
   // Content scripts cannot observe changes to TRUSTED_CONTEXTS storage.
   // Send only an invalidation signal; credentials stay in the worker.
   memoryWorker.cancel();
-  return Promise.allSettled([clearAgentData(false), memoryWorker.store.invalidate()]).then(notifyModelConfigChanged);
+  return Promise.allSettled([clearAgentData(false), memoryWorker.store.invalidate()])
+    .then(() => notifyModelConfigChanged(matchedModeSwitch ? 'model:mode-switched' : 'model:config-changed'));
 });
 async function openExtensionOptionsPage() {
   try {
@@ -77,11 +145,11 @@ async function openExtensionOptionsPage() {
     return { ok: false, error: '无法打开模型配置页，请前往浏览器扩展页打开。' };
   }
 }
-async function notifyModelConfigChanged() {
+async function notifyModelConfigChanged(type = 'model:config-changed') {
   try {
     const tabs = await ext.tabs.query({ url: 'https://game.maj-soul.com/*' });
     await Promise.allSettled(tabs.filter(tab => Number.isInteger(tab.id)).map(tab =>
-      Promise.resolve().then(() => ext.tabs.sendMessage(tab.id, { type: 'model:config-changed' }, { frameId: 0 })).catch(() => {})));
+      Promise.resolve().then(() => ext.tabs.sendMessage(tab.id, { type }, { frameId: 0 })).catch(() => {})));
   } catch (_) { /* Tabs may close or unload while the configuration is saved. */ }
 }
 ext.runtime.onMessage.addListener((message, sender, respond) => {
@@ -145,6 +213,14 @@ ext.runtime.onMessage.addListener((message, sender, respond) => {
     })().then(respond).catch(e => respond({ ok: false, error: e.message })); return true;
   }
   if (message?.type === 'model:settings' && game) {
+    const targetTab = message.provider === 'mjai' ? 'mjai' : message.provider === 'chat' ? 'chat' : null;
+    if (targetTab) {
+      Promise.resolve(ext.storage.local.set({ pendingOptionsAction: { type: 'open-provider', provider: targetTab, at: Date.now() } }))
+        .catch(() => {})
+        .then(() => openExtensionOptionsPage())
+        .then(respond);
+      return true;
+    }
     openExtensionOptionsPage().then(respond);
     return true;
   }
@@ -163,7 +239,57 @@ ext.runtime.onMessage.addListener((message, sender, respond) => {
     return true;
   }
   if (message?.type === 'model:status' && game) {
-    ext.storage.local.get(['modelConfig', 'analysisPreferences']).then(({ modelConfig: c, analysisPreferences }) => respond({ preferences: analysisPreferences, enabled: !!c?.enabled, model: c?.model || '', provider: c?.provider === 'mjai' ? 'mjai' : 'chat', workflow: c?.workflow || 'llm', engineProfile: c?.engineProfile || 'legacy' })).catch(() => respond({ enabled: false, provider: 'chat' })); return true;
+    ext.storage.local.get(['modelConfig', 'analysisPreferences', 'analysisProviders', 'llmProfilesV1']).then(async stored => {
+      const c = stored.modelConfig;
+      const { chat, mjai } = await inspectAllModes(stored);
+      respond({
+        preferences: stored.analysisPreferences,
+        enabled: !!c?.enabled,
+        model: c?.model || '',
+        provider: c?.provider === 'mjai' ? 'mjai' : 'chat',
+        workflow: c?.workflow || 'llm',
+        engineProfile: c?.engineProfile || 'legacy',
+        modes: { chat, mjai }
+      });
+    }).catch(() => respond({ enabled: false, provider: 'chat' })); return true;
+  }
+  if (message?.type === 'model:switch-mode' && game) {
+    (async () => {
+      const target = message.provider === 'mjai' ? 'mjai' : message.provider === 'chat' ? 'chat' : null;
+      if (!target) return { ok: false, error: '未知分析模式。' };
+      const stored = await ext.storage.local.get(['modelConfig', 'analysisProviders', 'llmProfilesV1']);
+      const { chat, mjai, chatCfg, mjaiCfg } = await inspectAllModes(stored);
+      const modes = { chat, mjai };
+      const check = target === 'mjai' ? mjai : chat;
+      const targetCfg = target === 'mjai' ? mjaiCfg : chatCfg;
+      if (!check.ready || !targetCfg) {
+        return { ok: false, error: check.reason || '所选模式尚未配置完成。', settingsTab: check.settingsTab || target, modes };
+      }
+      const providers = { ...(stored.analysisProviders && typeof stored.analysisProviders === 'object' ? stored.analysisProviders : {}) };
+      const active = stored.modelConfig;
+      if (active && typeof active === 'object') {
+        const activeProvider = active.provider === 'mjai' ? 'mjai' : 'chat';
+        providers[activeProvider] = { ...(providers[activeProvider] || {}), ...active, provider: activeProvider, enabled: false };
+      }
+      const nextConfig = { ...targetCfg, provider: target, enabled: true };
+      providers[target] = nextConfig;
+      analysisWorker.cancelAll();
+      memoryWorker.cancel();
+      await Promise.allSettled([clearAgentData(false), memoryWorker.store.invalidate()]);
+      modeSwitchSignature = modeSignatureOf(nextConfig);
+      modeSwitchUntil = Date.now() + 3000;
+      await ext.storage.local.set({ modelConfig: nextConfig, analysisProviders: providers });
+      return {
+        ok: true,
+        enabled: true,
+        model: nextConfig.model || '',
+        provider: target,
+        workflow: nextConfig.workflow || 'llm',
+        engineProfile: nextConfig.engineProfile || 'legacy',
+        modes
+      };
+    })().then(respond).catch(() => respond({ ok: false, error: '切换模式失败，请重试。' }));
+    return true;
   }
   if (message?.type === 'model:cancel' && game) { analysisWorker.cancel(sender.tab.id); respond({ ok: true }); return; }
   if (message?.type === 'model:prepare' && game) {

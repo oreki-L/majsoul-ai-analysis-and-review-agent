@@ -56,17 +56,22 @@ function worker(overrides = {}) {
   const timers = new Map();
   const notifications = [], tabQueries = [], createdTabs = [];
   const config = { enabled: true, model: 'mock-model', endpoint: 'https://provider.example/v1/chat/completions', apiKey: 'test-key', ...overrides.config };
-  const storage = { modelConfig: config };
+  const storage = { modelConfig: config, ...(overrides.storage ? structuredClone(overrides.storage) : {}) };
   const context = vm.createContext({ URL, TextEncoder, TextDecoder, Uint8Array, AbortController, DOMException, structuredClone, performance,
     setTimeout: overrides.manualTimer ? (fn, delay) => { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; } : setTimeout,
     clearTimeout: overrides.manualTimer ? id => { timers.delete(id); } : clearTimeout,
     chrome: { storage: { local: { setAccessLevel: value => { accessLevel = value; },
       get: async keys => Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter(key => key in storage).map(key => [key, structuredClone(storage[key])])),
-      set: async value => { Object.assign(storage, structuredClone(value)); } }, onChanged: { addListener: fn => { changed = fn; } } },
+      set: async value => {
+        const next = structuredClone(value);
+        const changes = Object.fromEntries(Object.entries(next).map(([k, v]) => [k, { oldValue: structuredClone(storage[k]), newValue: v }]));
+        Object.assign(storage, next);
+        if (overrides.emitStorageChanges && typeof changed === 'function') await changed(changes, 'local');
+      } }, onChanged: { addListener: fn => { changed = fn; } } },
       tabs: { query: async query => { tabQueries.push(query); return [{ id: 7 }, { id: 8 }]; },
         create: async options => { if (overrides.tabsCreateError) throw new Error('tabs create failed'); createdTabs.push(options); return { id: 99, ...options }; },
         sendMessage: async (...args) => { notifications.push(args); if (args[0] === 8) throw new Error('Tab closed'); } },
-      permissions: { contains: async () => overrides.permission !== false },
+      permissions: { contains: async details => typeof overrides.permission === 'function' ? overrides.permission(details) : overrides.permission !== false },
       runtime: { id: 'extension-id', getURL: path => 'chrome-extension://extension-id/' + path, openOptionsPage: overrides.openOptionsPage || (() => {}), onMessage: { addListener: fn => { listener = fn; } } } },
     fetch: async (url, options) => {
       requests.push({ url, options });
@@ -79,7 +84,7 @@ function worker(overrides = {}) {
   const sender = { id: 'extension-id', tab: { id: 7 }, frameId: 0, url: 'https://game.maj-soul.com/1/' };
   const call = (message, from = sender) => new Promise(resolve => { if (listener(message, from, value => resolve(structuredClone(value))) !== true) resolve(undefined); });
   const analyze = (task = 'both', selection = { game: true, hand: true, rivers: 'all' }) => call({ type: 'model:analyze', task, snapshot: C.snapshot(state('live'), selection) });
-  return { call, analyze, requests, notifications, tabQueries, createdTabs, expire: () => {
+  return { call, analyze, storage, requests, notifications, tabQueries, createdTabs, expire: () => {
     // Browser timers fire in deadline order, with registration order breaking ties.
     const [id, timer] = [...timers].sort((a, b) => a[1].delay - b[1].delay)[0];
     timers.delete(id); timer.fn();
@@ -411,4 +416,51 @@ test('model:settings falls back to opening options.html in a tab when openOption
   const failResult = await wFail.call({ type: 'model:settings' });
   assert.equal(failResult.ok, false);
   assert.match(failResult.error, /无法打开模型配置页/);
+});
+
+test('model:status reports dual-mode readiness without secrets, model:switch-mode switches providers and broadcasts model:mode-switched', async () => {
+  const w = worker({
+    emitStorageChanges: true,
+    storage: {
+      analysisProviders: {
+        chat: { provider: 'chat', enabled: true, endpoint: 'https://provider.example/v1/chat/completions', model: 'mock-model', apiKey: 'CHAT_SECRET' },
+        mjai: { provider: 'mjai', enabled: false, endpoint: 'http://127.0.0.1:17344/analyze', model: 'mjai', apiKey: 'LOCAL_TOKEN', workflow: 'mortal-explain', engineProfile: 'yuchen-582500' }
+      }
+    }
+  });
+  const status = await w.call({ type: 'model:status' });
+  assert.equal(status.modes.chat.ready, true);
+  assert.equal(status.modes.mjai.ready, true);
+  assert.equal(status.modes.mjai.workflow, 'mortal-explain');
+  assert.equal(JSON.stringify(status).includes('SECRET'), false);
+  assert.equal(JSON.stringify(status).includes('LOCAL_TOKEN'), false);
+  assert.equal(JSON.stringify(status).includes('127.0.0.1'), false);
+
+  const switched = await w.call({ type: 'model:switch-mode', provider: 'mjai' });
+  assert.equal(switched.ok, true);
+  assert.equal(switched.provider, 'mjai');
+  assert.equal(switched.workflow, 'mortal-explain');
+  assert.equal(w.storage.modelConfig.provider, 'mjai');
+  assert.equal(w.storage.modelConfig.enabled, true);
+  assert.equal(w.storage.analysisProviders.chat.enabled, false);
+  assert.ok(w.notifications.some(([, msg]) => msg.type === 'model:mode-switched'));
+
+  const back = await w.call({ type: 'model:switch-mode', provider: 'chat' });
+  assert.equal(back.ok, true);
+  assert.equal(back.provider, 'chat');
+  assert.equal(w.storage.modelConfig.provider, 'chat');
+  assert.equal(w.storage.analysisProviders.mjai.enabled, false);
+
+  // Unconfigured mjai rejects without modifying storage and points to mjai tab.
+  const unconfigured = worker();
+  const blocked = await unconfigured.call({ type: 'model:switch-mode', provider: 'mjai' });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.settingsTab, 'mjai');
+  assert.equal(unconfigured.storage.modelConfig.provider, undefined);
+
+  // model:settings with target provider persists pendingOptionsAction for tab routing.
+  const openRes = await unconfigured.call({ type: 'model:settings', provider: 'mjai' });
+  assert.equal(openRes.ok, true);
+  assert.equal(unconfigured.storage.pendingOptionsAction.type, 'open-provider');
+  assert.equal(unconfigured.storage.pendingOptionsAction.provider, 'mjai');
 });

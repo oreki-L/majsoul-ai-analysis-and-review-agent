@@ -9,7 +9,8 @@
   let historyOpen = false, historyFilter = '', historyAsked = false, selectedDecisionId = null;
   const ONBOARDING_KEY = 'mj-agent-onboarding-seen-v1';
   let reviewOpen = false, reviewKey = '', reviewError = '', settingsError = '', connectionError = '';
-  let onboardingSeen = false, modelPromptNeeded = false;
+  let onboardingSeen = false, modelPromptNeeded = false, modelPromptMessage = '', modelPromptTab = null;
+  let modeStatus = null, modeNotice = '', modeSwitchBusy = false, lastSelfModeSwitchAt = 0;
   function readOnboardingSeen() {
     try { return globalThis.localStorage?.getItem(ONBOARDING_KEY) === '1'; } catch (_) { return false; }
   }
@@ -355,7 +356,7 @@
   }
   function changePreferences(patch) {
     if (!busy || pendingAutomatic || patch.useModel === false) cancelWork();
-    preferences = { ...preferences, ...patch }; task = selectedTask(); if (patch.useModel === false) { lifecycle++; officialReport = null; officialError = ''; result = null; globalResult = null; discussionRecords = []; currentDiscussionId = null; selectedDecisionId = null; hooks.onHints?.(null); } failure = ''; lastAutoKey = ''; preparationKey = ''; preparation = null;
+    preferences = { ...preferences, ...patch }; task = selectedTask(); if (patch.useModel === false) { lifecycle++; officialReport = null; officialError = ''; result = null; globalResult = null; discussionRecords = []; currentDiscussionId = null; selectedDecisionId = null; modeNotice = ''; hooks.onHints?.(null); } failure = ''; lastAutoKey = ''; preparationKey = ''; preparation = null;
     savePreferences(); repaint?.();
   }
   function localResponse(data, requestedTask = task) {
@@ -449,10 +450,13 @@
     connectionError = String(message || '').trim();
     repaint?.();
   }
-  function openModelSettings() {
+  function openModelSettings(targetProvider = null) {
     settingsError = '';
     connectionError = '';
-    send({ type: 'model:settings' }).then(response => {
+    const message = targetProvider === 'chat' || targetProvider === 'mjai'
+      ? { type: 'model:settings', provider: targetProvider }
+      : { type: 'model:settings' };
+    send(message).then(response => {
       if (response && response.ok === false) {
         connectionError = response.error || '无法打开模型配置页，请刷新游戏页面后重试。';
         repaint?.();
@@ -464,13 +468,61 @@
       repaint?.();
     });
   }
+  async function switchModelMode(targetProvider) {
+    if (!available || modeSwitchBusy || targetProvider === provider || !['chat', 'mjai'].includes(targetProvider)) return;
+    const generation = lifecycle;
+    modeSwitchBusy = true;
+    modeNotice = '';
+    connectionError = '';
+    repaint?.();
+    try {
+      const response = await send({ type: 'model:switch-mode', provider: targetProvider });
+      if (generation !== lifecycle) return;
+      if (response?.modes) modeStatus = response.modes;
+      if (!response?.ok) {
+        modelPromptNeeded = true;
+        modelPromptMessage = response?.error || (targetProvider === 'mjai' ? '请先点这里配置本地麻将模型' : '请先点这里配置大模型 API');
+        modelPromptTab = response?.settingsTab || targetProvider;
+        return;
+      }
+      cancelWork();
+      provider = response.provider === 'mjai' ? 'mjai' : 'chat';
+      workflow = response.workflow || (provider === 'mjai' ? 'engine' : 'llm');
+      enabled = response.enabled !== false;
+      result = null; globalResult = null; failure = ''; globalFailure = '';
+      modelFailures = {}; modelFailureExpanded = {};
+      preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
+      lastAutoKey = '';
+      modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null;
+      lastSelfModeSwitchAt = Date.now();
+      hooks.onHints?.(null);
+      if (provider === 'mjai' && !preferences.strategy) {
+        preferences = { ...preferences, strategy: true };
+        task = selectedTask();
+        savePreferences();
+        modeNotice = '已自动开启「攻守建议」以配合本地模型。';
+      }
+    } catch (error) {
+      if (generation !== lifecycle) return;
+      connectionError = isContextInvalidated(error)
+        ? '扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。'
+        : '切换分析模式失败，请刷新游戏页面后重试。';
+    } finally {
+      if (generation === lifecycle) {
+        modeSwitchBusy = false;
+        repaint?.();
+      }
+    }
+  }
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const canFallbackToChat = message => !!message && available && preferences.useModel && provider === 'mjai' && modeStatus?.chat?.ready === true;
   function failureHtml(message, scope) {
     if (!message) return '';
     const diagnostic = modelFailures[scope];
     const inspectable = diagnostic?.error === message;
     const expanded = inspectable && modelFailureExpanded[scope];
-    return `<p class="warn" role="status">${escape(message)}${inspectable ? ` <button id="model-failure-${scope}" aria-expanded="${!!expanded}" aria-controls="model-raw-${scope}">${expanded ? '收起' : '查看'}</button>` : ''}</p>${expanded ? `<div id="model-raw-${scope}"><p class="analysis-meta muted">${escape(diagnostic.model)} · ${escape(diagnostic.capturedAt)}${diagnostic.validation ? ` · ${escape(diagnostic.validation.path)} · ${escape(diagnostic.validation.code)}` : ''}${diagnostic.finishReason ? ` · ${escape(diagnostic.finishReason)}` : ''}</p>${diagnostic.truncated ? '<p class="muted">仅保留原文前 32000 字符。</p>' : ''}<pre tabindex="0" aria-label="模型失败原始结果">${escape(diagnostic.content)}</pre></div>` : ''}`;
+    const fallbackBtn = canFallbackToChat(message) ? ` <button type="button" id="model-fallback-chat-${scope}" class="analysis-inline-action" ${modeSwitchBusy ? 'disabled' : ''}>切回纯 LLM</button>` : '';
+    return `<p class="warn" role="status">${escape(message)}${inspectable ? ` <button id="model-failure-${scope}" aria-expanded="${!!expanded}" aria-controls="model-raw-${scope}">${expanded ? '收起' : '查看'}</button>` : ''}${fallbackBtn}</p>${expanded ? `<div id="model-raw-${scope}"><p class="analysis-meta muted">${escape(diagnostic.model)} · ${escape(diagnostic.capturedAt)}${diagnostic.validation ? ` · ${escape(diagnostic.validation.path)} · ${escape(diagnostic.validation.code)}` : ''}${diagnostic.finishReason ? ` · ${escape(diagnostic.finishReason)}` : ''}</p>${diagnostic.truncated ? '<p class="muted">仅保留原文前 32000 字符。</p>' : ''}<pre tabindex="0" aria-label="模型失败原始结果">${escape(diagnostic.content)}</pre></div>` : ''}`;
   }
   const tileBase = available ? ext.runtime.getURL('tiles/') : new URL('tiles/', document.currentScript?.src || new URL('../extension/analysis-panel.js', location.href)).href;
   const styleUrl = available ? ext.runtime.getURL('analysis-panel.css') : new URL('analysis-panel.css', document.currentScript?.src || new URL('../extension/analysis-panel.js', location.href)).href;
@@ -561,7 +613,13 @@
       if (!preferencesLoaded) { preferences = { ...defaults(), ...status?.preferences }; preferencesLoaded = true; task = selectedTask(); }
       provider = nextProvider;
       enabled = !!status?.enabled;
-      if (enabled) { markOnboardingSeen(); modelPromptNeeded = false; }
+      if (status?.modes && typeof status.modes === 'object') modeStatus = status.modes;
+      if (enabled) {
+        markOnboardingSeen();
+        if (!modelPromptMessage || (modelPromptTab && modeStatus?.[modelPromptTab]?.ready === true)) {
+          modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null;
+        }
+      }
       settingsError = ''; connectionError = ''; }
     catch (error) { if (generation !== lifecycle || id !== statusRequestId) return; enabled = false; preferencesLoaded = true; if (isContextInvalidated(error)) connectionError = '扩展已重新加载，当前页面连接失效，请刷新游戏页面。'; }
     repaint?.();
@@ -577,8 +635,20 @@
       if (capture.automatic) result = completed; else globalResult = completed;
       repaint?.(); return;
     }
+    if (message?.type === 'model:mode-switched' && sender?.id === ext.runtime.id && !sender.tab) {
+      if (modeSwitchBusy || (lastSelfModeSwitchAt && Date.now() - lastSelfModeSwitchAt < 500)) return;
+      cancelWork(); result = null; globalResult = null; failure = ''; globalFailure = '';
+      modelFailures = {}; modelFailureExpanded = {};
+      settingsError = ''; connectionError = ''; modeNotice = '';
+      modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null;
+      lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
+      hooks.onHints?.(null);
+      refresh(); repaint?.(); return;
+    }
     if (message?.type !== 'model:config-changed' || sender?.id !== ext.runtime.id || sender.tab) return;
-    lifecycle++; cancelWork(); result = null; failure = ''; settingsError = ''; connectionError = ''; modelPromptNeeded = false; lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
+    lifecycle++; cancelWork(); result = null; failure = ''; settingsError = ''; connectionError = ''; modeNotice = '';
+    modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null; modeSwitchBusy = false; lastSelfModeSwitchAt = 0;
+    lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
     officialReport = null; officialError = '';
     hooks.onHints?.(null); globalResult = null; discussionRecords = []; currentDiscussionId = null; selectedDecisionId = null; discussionLoaded = false;
     // Block requests using the previous configuration while status is refreshed.
@@ -603,8 +673,9 @@
       window.removeEventListener('focus', refresh);
       if (busy) send({ type: 'model:cancel' }).catch(() => {});
     }
-    connected = false; enabled = false; busy = false; result = null; failure = ''; settingsError = ''; connectionError = ''; preview = false; provider = 'chat'; interruptedRound = null;
-    onboardingSeen = readOnboardingSeen(); modelPromptNeeded = false;
+    connected = false; enabled = false; busy = false; result = null; failure = ''; settingsError = ''; connectionError = ''; preview = false; provider = 'chat'; workflow = 'llm'; interruptedRound = null;
+    onboardingSeen = readOnboardingSeen(); modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null;
+    modeStatus = null; modeNotice = ''; modeSwitchBusy = false; lastSelfModeSwitchAt = 0;
     globalResult = null; globalFailure = ''; pendingAutomatic = false; questionDraft = '';
     discussionRecords = []; currentDiscussionId = null; discussionLoaded = false; discussionBusy = null; discussionError = ''; discussionDrafts.clear(); historyOpen = false; selectedDecisionId = null;
     reviewOpen = false; reviewKey = ''; reviewError = '';
@@ -703,9 +774,20 @@
       <p class="muted">按所选事件分析，游标需手动与游戏画面对齐。</p>` : '<p class="muted">请在雀魂中打开牌谱，载入后可选择视角和分析位置。</p>'}
       </div>` : '';
 
-    const showModelPrompt = modelPromptNeeded && (!available || !enabled);
+    const showModelPrompt = modelPromptNeeded && (!available || !enabled || !!modelPromptMessage);
     const showOnboarding = available && preferencesLoaded && !enabled && !onboardingSeen && !showModelPrompt;
-    const modelPromptHtml = showModelPrompt ? `<div class="analysis-model-callout" role="status"><span>请先点这里配置模型</span><button type="button" id="model-use-dismiss" class="analysis-onboarding-close" aria-label="关闭提示" title="关闭">×</button></div>` : '';
+    const modelPromptHtml = showModelPrompt ? `<div class="analysis-model-callout" role="status"><span>${escape(modelPromptMessage || '请先点这里配置模型')}</span><button type="button" id="model-use-dismiss" class="analysis-onboarding-close" aria-label="关闭提示" title="关闭">×</button></div>` : '';
+    const mjaiWorkflow = provider === 'mjai'
+      ? (workflow === 'mortal-explain' ? 'mortal-explain' : 'engine')
+      : (modeStatus?.mjai?.workflow === 'mortal-explain' ? 'mortal-explain' : 'engine');
+    const localEngineLabel = mjaiWorkflow === 'mortal-explain' ? '本地+LLM' : '本地模型';
+    const localEngineTitle = mjaiWorkflow === 'mortal-explain'
+      ? '本地麻将引擎定出牌，大模型负责讲解'
+      : '仅本地麻将引擎定出牌，不消耗 LLM 费用；可在模型配置中开启大模型讲解';
+    const threePlayerMjaiWarning = preferences.useModel && provider === 'mjai' && (selectedSnapshot?.playerCount === 3 || current.seatLabels?.length === 3);
+    const engineModeBarHtml = preferences.useModel
+      ? `<div class="analysis-engine-bar" role="group" aria-label="模型模式"><span class="analysis-engine-label">分析模式</span><div class="analysis-modes analysis-engine-modes"><button type="button" id="model-mode-chat" aria-pressed="${provider === 'chat'}" title="直接由大模型分析局面并给出建议" ${!available || modeSwitchBusy ? 'disabled' : ''}>纯 LLM</button><button type="button" id="model-mode-mjai" aria-pressed="${provider === 'mjai'}" title="${escape(localEngineTitle)}" ${!available || modeSwitchBusy ? 'disabled' : ''}>${escape(localEngineLabel)}</button></div></div>${threePlayerMjaiWarning ? `<p class="warn analysis-mode-notice" role="status">本地模型仅支持四麻半庄，当前为三麻对局。${modeStatus?.chat?.ready ? ` <button type="button" id="model-fallback-chat-sanma" class="analysis-inline-action" ${modeSwitchBusy ? 'disabled' : ''}>切回纯 LLM</button>` : ''}</p>` : ''}${modeNotice ? `<p class="muted analysis-mode-notice" role="status">${escape(modeNotice)}</p>` : ''}`
+      : '';
     const coachHtml = showOnboarding ? `<div class="analysis-coachmark is-point-up-right" role="dialog" aria-labelledby="analysis-onboarding-title">
       <div class="analysis-coachmark-head"><div><span class="analysis-onboarding-badge">首次使用</span><strong id="analysis-onboarding-title">点击上方「模型配置」开始使用</strong></div><button type="button" id="analysis-onboarding-close" class="analysis-onboarding-close" aria-label="关闭提示" title="关闭">×</button></div>
       <p class="analysis-coachmark-desc">支持接入你自己的 API，或一键配置本地 Mortal。保存后勾选「调用模型」即可开始分析。</p>
@@ -773,6 +855,7 @@
       <label><input id="model-use" type="checkbox" ${preferences.useModel ? 'checked' : ''}> 调用模型</label>
       <span class="analysis-model-config-wrap">${modelPromptHtml}<button type="button" id="model-settings" class="analysis-model-config${showOnboarding || showModelPrompt ? ' is-highlighted' : ''}" ${!available ? 'disabled' : ''}>模型配置</button></span>
       </div>
+      ${engineModeBarHtml}
       ${connectionError ? `<p class="warn analysis-settings-error analysis-connection-error" role="status">${escape(connectionError)}</p>` : ''}
       ${coachHtml}
       ${disclosure('controls', '分析设置', settings)}
@@ -794,6 +877,9 @@
     for (const [scope, message] of [['automatic', failure], ['global', globalFailure]]) {
       if (message && modelFailures[scope]?.error === message) $('model-failure-' + scope).onclick = () => {
         modelFailureExpanded[scope] = !modelFailureExpanded[scope]; render();
+      };
+      if (canFallbackToChat(message)) $('model-fallback-chat-' + scope).onclick = event => {
+        if (event?.isTrusted) return switchModelMode('chat');
       };
     }
     if (modeControls) {
@@ -832,23 +918,34 @@
     };
     if ($('analysis-onboarding-skip')) $('analysis-onboarding-skip').onclick = () => { markOnboardingSeen(); render(); };
     if ($('analysis-onboarding-close')) $('analysis-onboarding-close').onclick = () => { markOnboardingSeen(); render(); };
-    if ($('model-use-dismiss')) $('model-use-dismiss').onclick = () => { modelPromptNeeded = false; render(); };
-    $('model-settings').onclick = event => { if (event.isTrusted) { event.currentTarget?.blur?.(); $('model-settings')?.blur?.(); const hadHint = showOnboarding || modelPromptNeeded || !!connectionError; modelPromptNeeded = false; if (showOnboarding) markOnboardingSeen(); openModelSettings(); if (hadHint) render(); } };
+    if ($('model-use-dismiss')) $('model-use-dismiss').onclick = () => { modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null; render(); };
+    $('model-settings').onclick = event => { if (event.isTrusted) { event.currentTarget?.blur?.(); $('model-settings')?.blur?.(); const targetTab = modelPromptTab; const hadHint = showOnboarding || modelPromptNeeded || !!connectionError; modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null; if (showOnboarding) markOnboardingSeen(); openModelSettings(targetTab); if (hadHint) render(); } };
     if (available) hooks.settingsActions?.($('model-refresh'), error => { settingsError = error; render(); });
     $('model-refresh').onclick = refresh;
-    for (const key of ['danger', 'efficiency', 'strategy']) $('feature-' + key).onchange = e => { if (e.isTrusted) changePreferences({ [key]: e.target.checked }); };
+    for (const key of ['danger', 'efficiency', 'strategy']) $('feature-' + key).onchange = e => { if (e.isTrusted) { modeNotice = ''; changePreferences({ [key]: e.target.checked }); } };
     $('model-auto').onchange = e => { if (e.isTrusted) changePreferences({ automatic: e.target.checked }); };
     $('model-use').onchange = e => {
       if (!e.isTrusted) return;
       if (e.target.checked && (!available || !enabled)) {
         e.target.checked = false;
         modelPromptNeeded = true;
+        modelPromptMessage = '';
+        modelPromptTab = null;
         render();
         return;
       }
       modelPromptNeeded = false;
+      modelPromptMessage = '';
+      modelPromptTab = null;
       changePreferences({ useModel: e.target.checked });
     };
+    if (preferences.useModel) {
+      $('model-mode-chat').onclick = event => { if (event?.isTrusted) return switchModelMode('chat'); };
+      $('model-mode-mjai').onclick = event => { if (event?.isTrusted) return switchModelMode('mjai'); };
+      if (threePlayerMjaiWarning && modeStatus?.chat?.ready) {
+        $('model-fallback-chat-sanma').onclick = event => { if (event?.isTrusted) return switchModelMode('chat'); };
+      }
+    }
     $('model-preset').onclick = e => { if (e.isTrusted) changePreferences({ danger: true, efficiency: true, strategy: true }); };
     $('model-from-turn').value = preferences.modelFromTurn === 1 ? '1' : '7';
     $('model-from-turn').onchange = e => { if (e.isTrusted) changePreferences({ modelFromTurn: Number(e.target.value) === 1 ? 1 : 7 }); };

@@ -830,3 +830,30 @@ test('reloadExtension stays visible when runtime.reload is supported, blocks rel
   assert.equal(reloads, 1);
   assert.equal(page.el('reloadExtension').disabled, true);
 });
+
+test('pendingOptionsAction open-provider routes options page directly to local engine or chat tab', async () => {
+  const fromPanel = createOptionsFixture({
+    initialStorage: { pendingOptionsAction: { type: 'open-provider', provider: 'mjai', at: Date.now() } },
+    handlers: {
+      'update:status': () => ({
+        ok: true,
+        currentVersion: '0.18.3',
+        profile: 'agent',
+        target: 'chromium',
+        autoCheck: false,
+        hasPermission: false,
+        lastCheckedAt: null,
+        latest: null,
+        lastError: null,
+        rateLimitedUntil: null,
+        releasesPageUrl,
+        permissionOrigin: 'https://api.github.com/*'
+      })
+    }
+  });
+  await flush();
+  await flush();
+  assert.equal(fromPanel.el('provider').value, 'mjai');
+  assert.equal(fromPanel.el('navEngine').attributes['aria-current'], 'page');
+  assert.equal(fromPanel.el('engineSetup').hidden, false);
+});
