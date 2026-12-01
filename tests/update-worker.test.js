@@ -499,3 +499,64 @@ test('defaults checker to globalThis.MJUpdateChecker when not explicitly passed'
     else globalThis.MJUpdateChecker = prev;
   }
 });
+
+test('falls back to github.com/releases/latest HEAD redirect when api.github.com is rate-limited', async () => {
+  const realChecker = require('../extension/update-checker.js');
+  const seen = [];
+  let now = 1_700_000_000_000;
+  const resetSeconds = Math.floor((now + 300_000) / 1000);
+  const storage = createMemoryStorage();
+  const worker = UpdateWorker.create({
+    storage,
+    permissions: {
+      async contains(query) {
+        return Array.isArray(query?.origins) && query.origins.every(o =>
+          o === realChecker.API_PERMISSION_ORIGIN || o === realChecker.WEB_PERMISSION_ORIGIN
+        );
+      }
+    },
+    fetchRequest: async (url, init) => {
+      seen.push({ url, method: init?.method, redirect: init?.redirect });
+      if (url === realChecker.LATEST_API_URL) {
+        return createResponse({
+          status: 403,
+          headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(resetSeconds) },
+          body: 'API rate limit exceeded'
+        });
+      }
+      if (url === realChecker.LATEST_WEB_URL) {
+        return {
+          status: 200,
+          url: `${realChecker.RELEASES_PAGE_URL}/tag/v0.18.3`,
+          headers: { get: () => null }
+        };
+      }
+      throw new Error('unexpected url: ' + url);
+    },
+    currentVersion: '0.18.2',
+    profile: 'agent',
+    target: 'chromium',
+    clock: () => now,
+    checker: realChecker
+  });
+
+  const first = await worker.check({ manual: true });
+  assert.equal(first.ok, true);
+  assert.equal(first.fallback, 'web');
+  assert.equal(first.latest.hasUpdate, true);
+  assert.equal(first.latest.tagName, 'v0.18.3');
+  assert.equal(first.latest.asset.name, 'majsoul-ai-analysis-and-review-agent-0.18.3.zip');
+  assert.equal(first.lastError, null);
+  assert.deepEqual(seen, [
+    { url: realChecker.LATEST_API_URL, method: 'GET', redirect: 'error' },
+    { url: realChecker.LATEST_WEB_URL, method: 'HEAD', redirect: 'follow' }
+  ]);
+
+  // After manual cooldown while API is still rate-limited, goes straight to web fallback without hitting API again.
+  now += 65_000;
+  const second = await worker.check({ manual: true });
+  assert.equal(second.ok, true);
+  assert.equal(second.fallback, 'web');
+  assert.equal(seen.length, 3);
+  assert.equal(seen[2].url, realChecker.LATEST_WEB_URL);
+});

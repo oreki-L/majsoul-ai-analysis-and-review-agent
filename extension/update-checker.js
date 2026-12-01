@@ -3,8 +3,11 @@
 
   const REPO = 'oreki-L/majsoul-ai-analysis-and-review-agent';
   const LATEST_API_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
+  const LATEST_WEB_URL = `https://github.com/${REPO}/releases/latest`;
   const RELEASES_PAGE_URL = `https://github.com/${REPO}/releases`;
   const API_PERMISSION_ORIGIN = 'https://api.github.com/*';
+  const WEB_PERMISSION_ORIGIN = 'https://github.com/*';
+  const PERMISSION_ORIGINS = [API_PERMISSION_ORIGIN, WEB_PERMISSION_ORIGIN];
   const AUTO_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
   const MANUAL_COOLDOWN_MS = 60 * 1000;
   const RATE_LIMIT_FALLBACK_MS = 15 * 60 * 1000;
@@ -164,11 +167,50 @@
     };
   }
 
+  function parseLatestRedirectUrl(finalUrl, { currentVersion, profile = 'agent', target = 'chromium' } = {}) {
+    if (!isAllowedGithubUrl(finalUrl)) throw new Error('无效的发布重定向地址');
+    const parsedCurrent = parseVersion(currentVersion);
+    if (!parsedCurrent) throw new Error('无效的当前版本号');
+    const parsedUrl = new URL(finalUrl);
+    const tagPrefix = `${REPO_PATH_PREFIX}releases/tag/`;
+    if (!parsedUrl.pathname.startsWith(tagPrefix)) throw new Error('未命中版本标签地址');
+    const rawTag = decodeURIComponent(parsedUrl.pathname.slice(tagPrefix.length).replace(/\/+$/, ''));
+    const parsedLatest = parseVersion(rawTag);
+    if (!parsedLatest) throw new Error('无效的发布版本号');
+
+    const current = parsedCurrent.normalized;
+    const latestVersion = parsedLatest.normalized;
+    const tagName = 'v' + latestVersion;
+    const releaseUrl = `https://github.com/${REPO}/releases/tag/${tagName}`;
+    const downloadBase = `https://github.com/${REPO}/releases/download/${tagName}/`;
+    const wantedAssetName = expectedAssetName({ version: latestVersion, profile, target });
+    const wantedChecksumName = `SHA256SUMS-${latestVersion}.txt`;
+    const assetUrl = wantedAssetName ? downloadBase + wantedAssetName : null;
+    const checksumUrl = downloadBase + wantedChecksumName;
+
+    return {
+      hasUpdate: compareVersions(latestVersion, current) > 0,
+      currentVersion: current,
+      latestVersion,
+      tagName,
+      title: tagName,
+      publishedAt: null,
+      releaseUrl,
+      notes: '',
+      asset: assetUrl && isAllowedGithubUrl(assetUrl) ? { name: wantedAssetName, url: assetUrl, size: null } : null,
+      checksumAsset: isAllowedGithubUrl(checksumUrl) ? { name: wantedChecksumName, url: checksumUrl } : null,
+      runtimeAsset: null
+    };
+  }
+
   const api = {
     REPO,
     LATEST_API_URL,
+    LATEST_WEB_URL,
     RELEASES_PAGE_URL,
     API_PERMISSION_ORIGIN,
+    WEB_PERMISSION_ORIGIN,
+    PERMISSION_ORIGINS,
     AUTO_CHECK_INTERVAL_MS,
     MANUAL_COOLDOWN_MS,
     RATE_LIMIT_FALLBACK_MS,
@@ -180,7 +222,8 @@
     isAllowedGithubUrl,
     expectedAssetName,
     summarizeNotes,
-    parseGithubRelease
+    parseGithubRelease,
+    parseLatestRedirectUrl
   };
 
   if (root) root.MJUpdateChecker = api;

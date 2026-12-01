@@ -7,6 +7,7 @@ const DEFAULT_RELEASES_PAGE_URL = DEFAULT_REPO_URL + '/releases';
 const STAR_PROMPT_STORAGE_KEY = 'firstRunStarPromptSeenV1';
 const STAR_PROMPT_FALLBACK_KEY = 'mj-star-prompt-seen-v1';
 const UPDATE_PERMISSION_ORIGIN = 'https://api.github.com/*';
+const UPDATE_WEB_PERMISSION_ORIGIN = 'https://github.com/*';
 let runtimeDownloadUrl = DEFAULT_RUNTIME_DOWNLOAD_URL;
 const $ = id => document.getElementById(id);
 function inferTone(text) {
@@ -414,7 +415,7 @@ if ($('cancelRuntime')) $('cancelRuntime').onclick = () => { cancelPairing(); co
 
 if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
   let updateGeneration = 0;
-  let updatePermissionOrigin = UPDATE_PERMISSION_ORIGIN;
+  let updatePermissionOrigins = [UPDATE_PERMISSION_ORIGIN, UPDATE_WEB_PERMISSION_ORIGIN];
   let pendingCheckFromPanel = false;
   let latestUpdateStatus = null;
   const formatUpdateTime = value => {
@@ -462,11 +463,16 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
   const renderUpdateState = (data, { source = 'status' } = {}) => {
     if (!data || typeof data !== 'object') return;
     latestUpdateStatus = data;
-    if (typeof data.permissionOrigin === 'string' && data.permissionOrigin) updatePermissionOrigin = data.permissionOrigin;
+    if (Array.isArray(data.permissionOrigins) && data.permissionOrigins.length) {
+      updatePermissionOrigins = data.permissionOrigins.filter(item => typeof item === 'string' && item);
+    } else if (typeof data.permissionOrigin === 'string' && data.permissionOrigin) {
+      updatePermissionOrigins = [data.permissionOrigin];
+    }
     if ($('updateReleasePage')) $('updateReleasePage').href = data.releasesPageUrl || DEFAULT_RELEASES_PAGE_URL;
     if (data.latest?.runtimeAsset?.url) {
       runtimeDownloadUrl = data.latest.runtimeAsset.url;
       if ($('runtimeDownload')) $('runtimeDownload').href = runtimeDownloadUrl;
+      if ($('guideRuntimeDownload')) $('guideRuntimeDownload').href = runtimeDownloadUrl;
     }
     if ($('updateMeta')) {
       const targetLabel = data.target === 'firefox' ? 'Firefox' : 'Chromium';
@@ -506,8 +512,8 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
       let text = '';
       if (data.ok === false) {
         text = data.code === 'permission_required'
-          ? '未授予 GitHub 更新检查权限，可点 Releases 查看。'
-          : (data.error || '检查失败，可重试或点 Releases 查看。');
+          ? '未授予 GitHub 更新检查权限，可点「查看发布页」查看。'
+          : (data.error || '检查失败，可重试或点「查看发布页」查看。');
       } else if (source === 'configure') {
         text = data.autoCheck ? '已开启每日自动检查。' : '已关闭每日自动检查。';
       } else if (source === 'check') {
@@ -534,22 +540,22 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
     setUpdateButtonsBusy(true);
     try {
       // Request directly inside the click gesture before any other asynchronous work.
-      const allowed = await ext?.permissions?.request?.({ origins: [updatePermissionOrigin] });
+      const allowed = await ext?.permissions?.request?.({ origins: updatePermissionOrigins });
       if (generation !== updateGeneration) return;
       if (!allowed) {
-        if ($('updateStatus')) $('updateStatus').textContent = '未授予 GitHub 更新检查权限，可点 Releases 查看。';
+        if ($('updateStatus')) $('updateStatus').textContent = '未授予 GitHub 更新检查权限，可点「查看发布页」查看。';
         return;
       }
       if ($('updateStatus')) $('updateStatus').textContent = '正在检查…';
       const response = await ext?.runtime?.sendMessage?.({ type: 'update:check', manual: true });
       if (generation !== updateGeneration) return;
       if (!response || typeof response !== 'object') {
-        if ($('updateStatus')) $('updateStatus').textContent = '检查失败，可重试或点 Releases 查看。';
+        if ($('updateStatus')) $('updateStatus').textContent = '检查失败，可重试或点「查看发布页」查看。';
         return;
       }
       renderUpdateState(response, { source: 'check' });
     } catch (_) {
-      if (generation === updateGeneration && $('updateStatus')) $('updateStatus').textContent = '检查失败，可重试或点 Releases 查看。';
+      if (generation === updateGeneration && $('updateStatus')) $('updateStatus').textContent = '检查失败，可重试或点「查看发布页」查看。';
     } finally {
       if (generation === updateGeneration) {
         setUpdateButtonsBusy(false);
@@ -568,7 +574,7 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
         if (generation !== updateGeneration || !checked || typeof checked !== 'object') return;
         renderUpdateState(checked, { source: 'check' });
       } catch (_) {
-        if (generation === updateGeneration && $('updateStatus')) $('updateStatus').textContent = '检查失败，可重试或点 Releases 查看。';
+        if (generation === updateGeneration && $('updateStatus')) $('updateStatus').textContent = '检查失败，可重试或点「查看发布页」查看。';
       } finally {
         if (generation === updateGeneration) {
           setUpdateButtonsBusy(false);
@@ -654,7 +660,7 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
     try {
       if (wantEnabled) {
         // Request directly inside the user toggle gesture before saving autoCheck.
-        const allowed = await ext?.permissions?.request?.({ origins: [updatePermissionOrigin] });
+        const allowed = await ext?.permissions?.request?.({ origins: updatePermissionOrigins });
         if (generation !== updateGeneration) return;
         if (!allowed) {
           checkbox.checked = false;

@@ -188,3 +188,31 @@ test('parseGithubRelease rejects invalid payloads, drafts, prereleases and bad v
   assert.throws(() => U.parseGithubRelease({ tag_name: 'v1.1.0' }, { currentVersion: 'bad' }), /版本号/);
   assert.throws(() => U.parseGithubRelease({ tag_name: 'bad' }, { currentVersion: '1.0.0' }), /版本号/);
 });
+
+test('parseLatestRedirectUrl extracts version and verified download URLs and rejects untrusted URLs', () => {
+  const parsed = U.parseLatestRedirectUrl(`${BASE_REPO_URL}/releases/tag/v0.18.3`, {
+    currentVersion: '0.18.2',
+    profile: 'agent',
+    target: 'chromium'
+  });
+  assert.equal(parsed.hasUpdate, true);
+  assert.equal(parsed.latestVersion, '0.18.3');
+  assert.equal(parsed.tagName, 'v0.18.3');
+  assert.equal(parsed.releaseUrl, `${BASE_REPO_URL}/releases/tag/v0.18.3`);
+  assert.equal(parsed.asset.name, 'majsoul-ai-analysis-and-review-agent-0.18.3.zip');
+  assert.equal(parsed.asset.url, `${BASE_REPO_URL}/releases/download/v0.18.3/majsoul-ai-analysis-and-review-agent-0.18.3.zip`);
+  assert.equal(parsed.checksumAsset.name, 'SHA256SUMS-0.18.3.txt');
+  assert.equal(parsed.checksumAsset.url, `${BASE_REPO_URL}/releases/download/v0.18.3/SHA256SUMS-0.18.3.txt`);
+
+  const ffChat = U.parseLatestRedirectUrl(`${BASE_REPO_URL}/releases/tag/v0.18.3`, {
+    currentVersion: '0.18.3',
+    profile: 'chat',
+    target: 'firefox'
+  });
+  assert.equal(ffChat.hasUpdate, false);
+  assert.equal(ffChat.asset.name, 'majsoul-agent-chat-firefox-0.18.3.zip');
+
+  assert.throws(() => U.parseLatestRedirectUrl('https://evil.example/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.18.3', { currentVersion: '0.18.2' }));
+  assert.throws(() => U.parseLatestRedirectUrl(`${BASE_REPO_URL}/releases`, { currentVersion: '0.18.2' }));
+  assert.throws(() => U.parseLatestRedirectUrl(`${BASE_REPO_URL}/releases/tag/not-semver`, { currentVersion: '0.18.2' }));
+});

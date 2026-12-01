@@ -80,6 +80,18 @@
     const scope = `${normalizedProfile}:${normalizedTarget}`;
     const storageKey = checker.STORAGE_KEY || 'updateCheckStateV1';
     const permissionOrigin = checker.API_PERMISSION_ORIGIN || 'https://api.github.com/*';
+    const webPermissionOrigin = typeof checker.WEB_PERMISSION_ORIGIN === 'string' && checker.WEB_PERMISSION_ORIGIN
+      ? checker.WEB_PERMISSION_ORIGIN
+      : null;
+    const canWebFallback = Boolean(
+      webPermissionOrigin &&
+      typeof checker.LATEST_WEB_URL === 'string' &&
+      checker.LATEST_WEB_URL &&
+      typeof checker.parseLatestRedirectUrl === 'function'
+    );
+    const permissionOrigins = canWebFallback
+      ? [permissionOrigin, webPermissionOrigin]
+      : [permissionOrigin];
     const autoIntervalMs = Number.isFinite(checker.AUTO_CHECK_INTERVAL_MS) ? checker.AUTO_CHECK_INTERVAL_MS : 86400000;
     const manualCooldownMs = Number.isFinite(checker.MANUAL_COOLDOWN_MS) ? checker.MANUAL_COOLDOWN_MS : 60000;
     const rateLimitFallbackMs = Number.isFinite(checker.RATE_LIMIT_FALLBACK_MS) ? checker.RATE_LIMIT_FALLBACK_MS : 900000;
@@ -129,13 +141,26 @@
       });
     }
 
-    async function hasApiPermission() {
-      if (typeof permissions?.contains !== 'function') return false;
+    async function hasOriginPermission(origin) {
+      if (!origin || typeof permissions?.contains !== 'function') return false;
       try {
-        return (await permissions.contains({ origins: [permissionOrigin] })) === true;
+        return (await permissions.contains({ origins: [origin] })) === true;
       } catch (_) {
         return false;
       }
+    }
+
+    async function hasApiPermission() {
+      return hasOriginPermission(permissionOrigin);
+    }
+
+    async function hasWebPermission() {
+      return canWebFallback ? hasOriginPermission(webPermissionOrigin) : false;
+    }
+
+    async function hasAnyPermission() {
+      if (await hasApiPermission()) return true;
+      return hasWebPermission();
     }
 
     function resolveLatest(state) {
@@ -169,12 +194,13 @@
         rateLimitedUntil: state.rateLimitedUntil,
         releasesPageUrl: checker.RELEASES_PAGE_URL,
         permissionOrigin,
+        ...(canWebFallback ? { permissionOrigins } : {}),
       };
     }
 
     async function status() {
       const state = await readState();
-      const hasPermission = await hasApiPermission();
+      const hasPermission = await hasAnyPermission();
       return buildStatus(state, hasPermission);
     }
 
@@ -184,7 +210,7 @@
         ...prev,
         autoCheck: nextAutoCheck,
       }));
-      const hasPermission = await hasApiPermission();
+      const hasPermission = await hasAnyPermission();
       return buildStatus(state, hasPermission);
     }
 
@@ -206,7 +232,7 @@
         ...(extra || {}),
         lastError: error,
       }));
-      const hasPermission = await hasApiPermission();
+      const hasPermission = await hasAnyPermission();
       return {
         ...buildStatus(nextState, hasPermission),
         ok: false,
@@ -286,7 +312,96 @@
       }
     }
 
-    async function performRequest(initialState, { manual }) {
+    async function executeWebFallback() {
+      if (!canWebFallback || typeof fetchRequest !== 'function') return null;
+      if (!(await hasWebPermission())) return null;
+      const controller = new AbortController();
+      let timer = null;
+      const timeoutPromise = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(createTimeoutError());
+        }, requestTimeoutMs);
+      });
+      timeoutPromise.catch(() => {});
+
+      try {
+        const reqPromise = Promise.resolve().then(() => fetchRequest(checker.LATEST_WEB_URL, {
+          method: 'HEAD',
+          credentials: 'omit',
+          cache: 'no-store',
+          redirect: 'follow',
+          signal: controller.signal,
+        }));
+        reqPromise.catch(() => {});
+
+        const response = await Promise.race([reqPromise, timeoutPromise]);
+        if (!response || response.status !== 200 || typeof response.url !== 'string' || !response.url) {
+          return null;
+        }
+        return checker.parseLatestRedirectUrl(response.url, {
+          currentVersion: version,
+          profile: normalizedProfile,
+          target: normalizedTarget,
+        });
+      } catch (_) {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function saveWebFallback(parsed, { manual, rateLimitedUntil = undefined }) {
+      const now = nowMs();
+      const nextState = await mutateState(prev => {
+        const keepPrevDetails = Boolean(
+          prev.latest &&
+          prev.etagScope === scope &&
+          prev.latest.latestVersion === parsed.latestVersion
+        );
+        const merged = keepPrevDetails
+          ? {
+              ...prev.latest,
+              ...parsed,
+              title: prev.latest.title || parsed.title,
+              publishedAt: prev.latest.publishedAt || parsed.publishedAt,
+              notes: prev.latest.notes || parsed.notes,
+              asset: prev.latest.asset || parsed.asset,
+              checksumAsset: prev.latest.checksumAsset || parsed.checksumAsset,
+              runtimeAsset: prev.latest.runtimeAsset || parsed.runtimeAsset,
+            }
+          : parsed;
+        return {
+          ...prev,
+          etagScope: scope,
+          latest: merged,
+          lastCheckedAt: now,
+          lastManualAt: manual ? now : prev.lastManualAt,
+          lastError: null,
+          ...(rateLimitedUntil !== undefined ? { rateLimitedUntil } : {}),
+        };
+      });
+      const hasPermission = await hasAnyPermission();
+      return {
+        ...buildStatus(nextState, hasPermission),
+        ok: true,
+        fallback: 'web',
+      };
+    }
+
+    async function performRequest(initialState, { manual, preferWeb = false }) {
+      if (preferWeb) {
+        const parsedWeb = await executeWebFallback();
+        if (parsedWeb) {
+          return saveWebFallback(parsedWeb, { manual });
+        }
+        if (!(await hasApiPermission())) {
+          return recordFailure('fetch_failed', ERROR_FETCH_FAILED);
+        }
+        if (initialState.rateLimitedUntil !== null && initialState.rateLimitedUntil > nowMs()) {
+          return recordFailure('rate_limited', ERROR_RATE_LIMITED);
+        }
+      }
       const attempt = async (useEtag, canRetryOn304) => {
         const headers = {
           Accept: 'application/vnd.github+json',
@@ -322,7 +437,7 @@
               lastError: null,
               rateLimitedUntil: null,
             }));
-            const hasPermission = await hasApiPermission();
+            const hasPermission = await hasAnyPermission();
             return {
               ...buildStatus(nextState, hasPermission),
               ok: true,
@@ -338,6 +453,10 @@
         const remaining = readHeader(response, 'x-ratelimit-remaining');
         if (response.status === 429 || (response.status === 403 && remaining !== null && remaining.trim() === '0')) {
           const rateLimitedUntil = parseRateLimitUntil(response, now);
+          const parsedWeb = await executeWebFallback();
+          if (parsedWeb) {
+            return saveWebFallback(parsedWeb, { manual, rateLimitedUntil });
+          }
           return recordFailure('rate_limited', ERROR_RATE_LIMITED, { rateLimitedUntil });
         }
 
@@ -378,7 +497,7 @@
           lastError: null,
           rateLimitedUntil: null,
         }));
-        const hasPermission = await hasApiPermission();
+        const hasPermission = await hasAnyPermission();
         return {
           ...buildStatus(nextState, hasPermission),
           ok: true,
@@ -388,9 +507,9 @@
       return attempt(true, true);
     }
 
-    function startRequest(state, { manual }) {
+    function startRequest(state, { manual, preferWeb = false }) {
       if (inFlight) return inFlight;
-      const promise = performRequest(state, { manual }).finally(() => {
+      const promise = performRequest(state, { manual, preferWeb }).finally(() => {
         if (inFlight === promise) inFlight = null;
       });
       inFlight = promise;
@@ -400,28 +519,27 @@
     async function check({ manual = false, force = false } = {}) {
       const state = await readState();
       const now = nowMs();
+      const apiAllowed = await hasApiPermission();
+      const webAllowed = await hasWebPermission();
+      const hasPermission = apiAllowed || webAllowed;
+      const apiRateLimited = state.rateLimitedUntil !== null && state.rateLimitedUntil > now;
 
       if (!manual) {
         if (state.autoCheck !== true) {
-          const hasPermission = await hasApiPermission();
           return { ...buildStatus(state, hasPermission), ok: true, skipped: 'disabled' };
         }
         if (state.lastCheckedAt !== null && (now - state.lastCheckedAt) < autoIntervalMs) {
-          const hasPermission = await hasApiPermission();
           return { ...buildStatus(state, hasPermission), ok: true, skipped: 'fresh' };
         }
-        if (state.rateLimitedUntil !== null && state.rateLimitedUntil > now) {
-          const hasPermission = await hasApiPermission();
+        if (apiRateLimited && !webAllowed) {
           return { ...buildStatus(state, hasPermission), ok: true, skipped: 'rate_limited' };
         }
       } else {
         const hasValidLatest = Boolean(state.latest && state.etagScope === scope);
         if (!force && state.lastManualAt !== null && (now - state.lastManualAt) < manualCooldownMs && hasValidLatest && !state.lastError) {
-          const hasPermission = await hasApiPermission();
           return { ...buildStatus(state, hasPermission), ok: true, cached: true };
         }
-        if (!force && state.rateLimitedUntil !== null && state.rateLimitedUntil > now) {
-          const hasPermission = await hasApiPermission();
+        if (!force && apiRateLimited && !webAllowed) {
           return {
             ...buildStatus(state, hasPermission),
             ok: false,
@@ -431,7 +549,6 @@
         }
       }
 
-      const hasPermission = await hasApiPermission();
       if (!hasPermission) {
         return {
           ...buildStatus(state, false),
@@ -441,7 +558,7 @@
         };
       }
 
-      return startRequest(state, { manual });
+      return startRequest(state, { manual, preferWeb: !apiAllowed || (apiRateLimited && !force) });
     }
 
     function maybeAutoCheck() {
