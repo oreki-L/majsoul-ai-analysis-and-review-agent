@@ -460,8 +460,8 @@ test('options UI requests github api permission before manual check and renders 
   assert.match(page.el('updateHeadline').textContent, /发现新版本 v0\.17\.0/);
   assert.equal(page.el('updateDownload').hidden, false);
   assert.equal(page.el('updateDownload').href, latest.asset.url);
-  assert.equal(page.el('updateNotesDetails').hidden, false);
-  assert.equal(page.el('updateNotesDetails').open, false);
+  assert.equal(page.el('updateNotesWrap').hidden, false);
+  assert.equal(page.el('updateNotesWrap').dataset.expanded, 'false');
   assert.equal(page.el('updateNotes').hidden, false);
   const notesEl = page.el('updateNotes');
   assert.equal(notesEl.children[0].tagName, 'H4');
@@ -613,8 +613,8 @@ test('options UI triggers silent auto check on load only when autoCheck and perm
   assert.equal(page.el('autoCheckUpdate').checked, true);
   assert.equal(page.el('updateResult').hidden, false);
   assert.equal(page.el('updateDownload').hidden, true);
-  assert.equal(page.el('updateNotesDetails').hidden, true);
-  assert.equal(page.el('updateNotesDetails').open, false);
+  assert.equal(page.el('updateNotesWrap').hidden, true);
+  assert.equal(page.el('updateNotesToggle').hidden, true);
   assert.equal(page.el('updateNotes').hidden, true);
 });
 

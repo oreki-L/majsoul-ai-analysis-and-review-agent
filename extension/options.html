@@ -119,12 +119,12 @@
 <div class="section-body">
 <p id="updateMeta" class="hint update-meta"></p>
 <label class="switch-line compact-switch"><span>每日自动检查</span><input id="autoCheckUpdate" type="checkbox"></label>
-<div class="actions compact update-actions"><button type="button" id="checkUpdate" class="primary-secondary">检查更新</button><button type="button" id="reloadExtension">重载扩展</button><a id="updateReleasePage" class="action-link" target="_blank" rel="noopener noreferrer">查看发布页</a></div>
+<div class="actions compact update-actions"><button type="button" id="checkUpdate" class="primary-secondary">检查更新</button><a id="updateReleasePage" class="action-link" target="_blank" rel="noopener noreferrer">查看发布页</a><button type="button" id="reloadExtension">重载扩展</button></div>
 <p id="updateStatus" class="feedback-line" role="status" aria-live="polite"></p>
 <div id="updateResult" class="update-result" hidden>
 <p id="updateHeadline" class="update-headline"></p>
 <p class="link-row update-links"><a id="updateDownload" class="action-link" target="_blank" rel="noopener noreferrer" hidden>下载更新包</a></p>
-<details id="updateNotesDetails" class="inline-details update-notes-details" hidden><summary>查看更新说明</summary><div id="updateNotes" class="update-notes" hidden></div></details>
+<div id="updateNotesWrap" class="update-notes-wrap" data-expanded="false" hidden><div id="updateNotes" class="update-notes" hidden></div><button type="button" id="updateNotesToggle" class="inline-link-btn update-notes-toggle" aria-expanded="false" aria-controls="updateNotes" hidden>展开完整更新说明</button></div>
 </div>
 </div>
 </section>

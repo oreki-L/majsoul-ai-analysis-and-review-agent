@@ -504,7 +504,8 @@ p {
   background: rgba(176, 116, 31, 0.14);
 }
 
-.workspace-grid {
+.workspace-grid,
+.update-page-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(320px, 1fr);
   column-gap: clamp(28px, 2.6vw, 44px);
@@ -1482,16 +1483,8 @@ pre {
   background: transparent;
 }
 
-.update-page-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
-  gap: 20px;
-  align-items: start;
-  max-width: 1180px;
-}
-
 #updateSection .section-body {
-  padding: 14px 0 0;
+  padding: 0;
 }
 
 .update-meta {
@@ -1510,6 +1503,10 @@ pre {
 .update-actions {
   margin-top: 12px;
   align-items: center;
+}
+
+.update-actions #reloadExtension {
+  margin-left: auto;
 }
 
 #updateStatus {
@@ -1535,27 +1532,43 @@ pre {
   margin: 10px 0 0;
 }
 
-.update-notes-details {
+.update-notes-wrap {
   margin-top: 10px;
-  padding-top: 10px;
-}
-
-.update-notes-details > summary {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent);
 }
 
 .update-notes {
-  margin: 10px 0 0;
+  position: relative;
+  margin: 0;
   padding: 12px 14px;
-  max-height: 420px;
-  overflow: auto;
+  max-height: 118px;
+  overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 7px;
   font: 13px/1.65 var(--font-sans);
   color: var(--ink);
+}
+
+.update-notes-wrap[data-expanded="false"][data-clamped="true"] .update-notes::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 40px;
+  background: linear-gradient(to bottom, transparent, var(--surface));
+  pointer-events: none;
+}
+
+.update-notes-wrap[data-expanded="true"] .update-notes {
+  max-height: 460px;
+  overflow: auto;
+}
+
+.update-notes-toggle {
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .update-notes > :first-child {
@@ -1612,7 +1625,7 @@ pre {
 }
 
 .update-upgrade-guide {
-  margin-top: 14px;
+  margin-top: 0;
 }
 
 .update-guide-warn {

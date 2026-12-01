@@ -125,11 +125,13 @@ function syncNavCurrent(activeId) {
     else tab.removeAttribute('aria-current');
   }
 }
+let refreshUpdateNotesLayout = null;
 function showUpdateView() {
   if ($('modelSettings')) $('modelSettings').hidden = true;
   if ($('channelSettings')) $('channelSettings').hidden = true;
   if ($('updateSettings')) $('updateSettings').hidden = false;
   syncNavCurrent('headerCheckUpdate');
+  refreshUpdateNotesLayout?.();
 }
 function show(provider) {
   const c = drafts[provider] || defaults(provider), engine = provider === 'mjai';
@@ -1083,6 +1085,30 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
     }
     btn.title = hasUpdate && data.latest?.tagName ? '发现新版本 ' + data.latest.tagName + '，点击查看或重新检查' : '检查新版本';
   };
+  const syncUpdateNotesClamp = (expanded = false, rawNotes = '') => {
+    const wrap = $('updateNotesWrap');
+    const notesEl = $('updateNotes');
+    const toggle = $('updateNotesToggle');
+    if (!wrap || !notesEl) return;
+    if (wrap.dataset) wrap.dataset.expanded = String(expanded);
+    const hasLayout = Number.isFinite(notesEl.scrollHeight) && Number.isFinite(notesEl.clientHeight) && notesEl.scrollHeight > 0 && notesEl.clientHeight > 0;
+    const overflow = hasLayout
+      ? (expanded ? notesEl.scrollHeight > 122 : notesEl.scrollHeight > notesEl.clientHeight + 4)
+      : (rawNotes.length > 120 || rawNotes.split('\n').length > 3);
+    if (wrap.dataset) wrap.dataset.clamped = String(overflow);
+    if (toggle) {
+      toggle.hidden = !overflow;
+      toggle.setAttribute?.('aria-expanded', String(expanded));
+      toggle.textContent = expanded ? '收起更新说明' : '展开完整更新说明';
+    }
+  };
+  refreshUpdateNotesLayout = () => {
+    const notes = latestUpdateStatus?.latest?.notes;
+    if (typeof notes !== 'string' || !notes || $('updateNotesWrap')?.hidden) return;
+    const measure = () => syncUpdateNotesClamp($('updateNotesWrap')?.dataset?.expanded === 'true', notes);
+    if (typeof root.requestAnimationFrame === 'function') root.requestAnimationFrame(measure);
+    else measure();
+  };
   const renderUpdateState = (data, { source = 'status' } = {}) => {
     if (!data || typeof data !== 'object') return;
     latestUpdateStatus = data;
@@ -1123,18 +1149,23 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
           if (typeof latest.notes === 'string' && latest.notes) {
             renderMarkdownNotes($('updateNotes'), latest.notes);
             $('updateNotes').hidden = false;
-            if ($('updateNotesDetails')) {
-              $('updateNotesDetails').hidden = false;
-              $('updateNotesDetails').open = false;
+            if ($('updateNotesWrap')) $('updateNotesWrap').hidden = false;
+            syncUpdateNotesClamp(false, latest.notes);
+            if (typeof root.requestAnimationFrame === 'function') {
+              root.requestAnimationFrame(() => syncUpdateNotesClamp($('updateNotesWrap')?.dataset?.expanded === 'true', latest.notes));
             }
           } else {
             if (typeof $('updateNotes').replaceChildren === 'function') $('updateNotes').replaceChildren();
             else $('updateNotes').textContent = '';
             $('updateNotes').hidden = true;
-            if ($('updateNotesDetails')) {
-              $('updateNotesDetails').open = false;
-              $('updateNotesDetails').hidden = true;
+            if ($('updateNotesWrap')) {
+              if ($('updateNotesWrap').dataset) {
+                $('updateNotesWrap').dataset.expanded = 'false';
+                $('updateNotesWrap').dataset.clamped = 'false';
+              }
+              $('updateNotesWrap').hidden = true;
             }
+            if ($('updateNotesToggle')) $('updateNotesToggle').hidden = true;
           }
         }
       } else {
@@ -1262,6 +1293,10 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
   });
   if ($('checkUpdate')) $('checkUpdate').onclick = () => runManualUpdateCheck({ openSection: false });
   if ($('headerCheckUpdate')) $('headerCheckUpdate').onclick = () => runManualUpdateCheck({ openSection: true });
+  if ($('updateNotesToggle')) $('updateNotesToggle').onclick = () => {
+    const next = $('updateNotesWrap')?.dataset?.expanded !== 'true';
+    syncUpdateNotesClamp(next, latestUpdateStatus?.latest?.notes || '');
+  };
   if ($('reloadExtension')) $('reloadExtension').onclick = () => {
     if (hasUnsavedChanges) {
       applyFeedback($('updateStatus'), '当前有未保存的设置，请先保存后再重载扩展，以免配置丢失。');
