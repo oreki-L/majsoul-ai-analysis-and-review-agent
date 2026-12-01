@@ -29,6 +29,19 @@ test('diagnostic reuses transport for exactly two artificial tool/final turns wi
   assert.deepEqual(second.messages[3], { role: 'tool', tool_call_id: 'echo-1', content: '{"value":"pong"}' });
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE/);
 });
+test('the resolved protocol owns both request and response encoding for a gateway', () => {
+  const endpoint = require('../extension/adapters/model-endpoint.js');
+  const transport = require('../extension/model-session-transport.js');
+  const selected = Object.freeze({ endpoint: 'https://gateway.invalid/v1/messages', model: 'fixture', apiProtocol: 'openai-responses' });
+  const resolved = endpoint.resolveConfig(selected);
+  const body = transport.body({ messages: [] }, resolved, endpoint.outputOptions(resolved));
+  assert.deepEqual(body.input, []);
+  const otherResponse = { type: 'message', content: [{ type: 'text', text: 'other protocol' }] };
+  assert.throws(() => transport.result(otherResponse, false, resolved));
+  assert.equal(transport.rawPreview(otherResponse, resolved).content, null);
+  assert.equal(transport.result(otherResponse).text, 'other protocol');
+});
+
 test('permission denial and invalid config prevent any network access', async () => {
   const w = fixture([], { permission: false }); assert.equal((await w.run(message())).code, 'PERMISSION'); assert.equal(w.calls.length, 0);
   for (const invalid of [{ endpoint: 'http://remote.invalid' }, { endpoint: config.endpoint, apiKey: {} }]) {
@@ -178,8 +191,12 @@ test('Anthropic native /v1/messages protocol handles headers, model discovery, t
   const turn1 = JSON.parse(w.calls[1].init.body);
   assert.equal(turn1.model, 'claude-sonnet-4-6');
   assert.equal(typeof turn1.system, 'string');
+  assert.equal(turn1.max_tokens, 2048);
+  assert.deepEqual(turn1.thinking, { type: 'enabled', budget_tokens: 1024 });
   assert.equal(turn1.tools[0].input_schema.type, 'object');
   const turn2 = JSON.parse(w.calls[2].init.body);
+  assert.equal(turn2.max_tokens, 2048);
+  assert.deepEqual(turn2.thinking, turn1.thinking);
   assert.equal(turn2.messages[1].role, 'assistant');
   assert.deepEqual(turn2.messages[1].content[0], thinkingBlock);
   assert.equal(turn2.messages[1].content[1].type, 'tool_use');
@@ -190,6 +207,26 @@ test('Anthropic native /v1/messages protocol handles headers, model discovery, t
   // Anthropic usage without cache_* keys normalizes inputTokens cleanly
   const normalized = Usage.normalizeUsage({ usage: { input_tokens: 180, output_tokens: 20 } }, { format: 'anthropic' });
   assert.deepEqual(normalized, { inputTokens: 180, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: null, uncachedInputTokens: 180 });
+});
+
+test('Anthropic preserves thinking while respecting the actual per-turn token cap', async () => {
+  const Endpoint = require('../extension/adapters/model-endpoint.js');
+  const Transport = require('../extension/model-session-transport.js');
+  const config = { endpoint: 'https://api.anthropic.com', apiProtocol: 'anthropic', model: 'claude-sonnet-4-6', thinking: true, maxTokens: 32768 };
+  const options = Endpoint.outputOptions(config);
+  assert.deepEqual(options.thinking, { type: 'enabled', budget_tokens: 16384 });
+  for (const [turnLimit, expectedMax, expectedBudget] of [[40000, 32768, 16384], [6000, 6000, 3000], [1025, 1025, 1024]]) {
+    const payload = Transport.body({ maxTokens: turnLimit }, config, options);
+    assert.equal(payload.max_tokens, expectedMax);
+    assert.deepEqual(payload.thinking, { type: 'enabled', budget_tokens: expectedBudget });
+  }
+  assert.throws(() => Transport.body({ maxTokens: 1024 }, config, options), /本轮输出上限须大于 1024/);
+
+  const diagnostic = fixture([]);
+  const result = await diagnostic.run(message('model:diagnose', { config: { ...config, maxTokens: 1024 } }));
+  assert.equal(result.code, 'THINKING_BUDGET');
+  assert.match(result.error, /输出上限须大于 1024/);
+  assert.equal(diagnostic.calls.length, 0);
 });
 
 test('OpenAI Responses protocol handles /v1/responses, reasoning replay, function_call_output and model discovery', async () => {

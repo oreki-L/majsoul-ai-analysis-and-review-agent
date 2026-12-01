@@ -27,7 +27,7 @@ python scripts/package-public.py
 - `dist/majsoul-ai-analysis-and-review-agent-<version>.zip`：标准版，不含聊天模块或 `alarms` 权限。
 - `dist/majsoul-agent-chat-<version>.zip`：可选聊天版，含独立聊天模块及 `alarms` 权限，发送默认关闭，与标准版二选一。
 - `dist/majsoul-collector-<version>.zip`：仅获取器，不含模型代码、设置页或模型主机权限。
-- `dist/SHA256SUMS-<version>.txt`：本次上传的 ZIP 的 SHA-256。若另发模型管理工具包，上传前补入其校验。工具包未变更时可链接原 Release 及校验文件，不重新命名。
+- `dist/SHA256SUMS-<version>.txt`：本次上传的 ZIP 的 SHA-256。指定 `--release-runtime` 时自动包含该便携运行包的校验。
 
 `npm run build` 生成三个可加载目录，不压缩。再次生成时会将旧目录改名为 `.previous-时间戳`。一个浏览器配置中仅启用一个安装包。
 
@@ -35,7 +35,7 @@ python scripts/package-public.py
 
 白名单排除`.git`、`research/`、旧安装包、HAR、日志与浏览器配置，并扫描部分常见凭据格式。它不能替代人工审查。完整源码中的截图是离线模拟，牌面为37张原创SVG，不打包早期游戏截图。
 
-正式发布使用 `git -c core.autocrlf=false -c core.eol=lf archive` 将选定提交解压至独立目录，再执行 `npm ci`、`python scripts/package-public.py` 和 `npm run eval`。不要直接打包带有未提交修改的工作区。上传前核对资产清单、SHA-256，以及源码／manifest／profile／锁文件版本一致。
+正式发布使用 `git -c core.autocrlf=false -c core.eol=lf archive` 将选定提交解压至独立目录，再执行 `npm ci`、`python scripts/package-public.py --release-runtime RUNTIME_ZIP` 和 `npm run eval`。上传前核对资产清单、SHA-256，以及源码／manifest／profile／锁文件版本一致。标准版与聊天版的设置页内置本次经过校验的 Windows 运行包直链。直接加载源码或使用不带该参数的构建时，运行包入口默认打开 Releases 列表。
 
 ## 可选模型管理工具包
 
@@ -51,7 +51,7 @@ node scripts/verify-mortal-toolkit.cjs NEW_TOOLKIT_DIR
 
 打包前后必须核对固定 `agent/mortal-source.json`、运行时锁、native SHA-256／ABI／构建记录。包内保留完整固定 Mortal 源码、`Cargo.lock`、匹配的完整 vendored crate 源码及原许可、Rust／GCC 运行库公告、项目许可和 native 构建说明；不能只分发 `.pyd` 而省略对应源码与许可证，也不能用本项目 MIT 覆盖第三方许可。完整 vendored crate 复制前后均须通过 Cargo 的 `.cargo-checksum.json` 复核；依赖源码中也可能包含名为 `target` 的目录，不得套用构建产物过滤。逐文件清单为 `TOOLKIT-SHA256.json`，验证脚本通过后再将目录内容压缩为 `majsoul-model-manager-windows-x64-<version>.zip`，解压后直接包含 `start.cmd`。
 
-若在最后审查时更新管理 UI、后端或文档，应从同一最终提交重新生成工具包，再重算清单和 ZIP 哈希。`--refresh` 只能刷新已经识别且没有安装数据的工具包，不替代发布来源一致性审查。首次在线下载链路、干净环境和真实推理的已测／未测范围必须保留在包内指南与 [验收记录](../validation/MORTAL_V4_VALIDATION.md)，不得用离线复制成功替代在线安装验收。
+`RUNTIME_ZIP` 是同一干净提交生成的 `majsoul-model-manager-windows-x64-<version>.zip` 本地路径。公开打包脚本校验 ZIP 中的引导包和管理端源码，复制到 `dist` 并加入 SHA-256 清单。若在最后审查时更新管理 UI、后端或文档，应从同一最终提交重新生成工具包，再重算清单和 ZIP 哈希。`--refresh` 只能刷新已经识别且没有安装数据的工具包。首次在线下载链路、干净环境和真实推理的已测／未测范围必须保留在包内指南与 [验收记录](../validation/MORTAL_V4_VALIDATION.md)。
 
 ## 上传与匿名复核
 

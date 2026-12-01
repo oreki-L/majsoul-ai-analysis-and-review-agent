@@ -11,9 +11,10 @@
       try {
         const settings = await storage.get(['modelConfig', 'analysisProviders']);
         const source = settings.modelConfig;
-        const config = source?.workflow === 'mortal-explain' ? { ...settings.analysisProviders?.chat, enabled: source.enabled } : source;
-        if (busy() || !config?.enabled || config.provider === 'mjai') return;
-        const protocol = root.MJModelEndpoint.apiProtocol ? root.MJModelEndpoint.apiProtocol(config) : 'openai-chat';
+        const selected = source?.workflow === 'mortal-explain' ? { ...settings.analysisProviders?.chat, enabled: source.enabled } : source;
+        if (busy() || !selected?.enabled || selected.provider === 'mjai') return;
+        const config = root.MJModelEndpoint.resolveConfig(selected);
+        const protocol = config.apiProtocol;
         const url = root.MJModelEndpoint.requestUrl ? root.MJModelEndpoint.requestUrl(config) : root.MJModelEndpoint.endpoint(config.endpoint, protocol);
         if (!await permissions.contains({ origins: [root.MJModelEndpoint.permissionOrigin(url.href, protocol)] }) || busy()) return;
         const controller = new AbortController(); active = controller;

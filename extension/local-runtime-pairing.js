@@ -63,22 +63,52 @@
   }
   async function managerRequest(token, path, { method = 'GET', body, signal, fetcher = root.fetch.bind(root) } = {}) {
     if (typeof token !== 'string' || !token) throw Object.assign(new Error('尚未接管本机管理。'), { code: 'UNAUTHORIZED', status: 401 });
+    const timeout = AbortSignal.timeout(8000);
     const response = await fetcher(base + path, {
       method,
       headers: { Authorization: 'Bearer ' + token, 'X-Manager-Request': '1', ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
       ...(method === 'POST' ? { body: JSON.stringify(body ?? {}) } : {}),
-      credentials: 'omit', cache: 'no-store', redirect: 'error', signal
+      credentials: 'omit', cache: 'no-store', redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout
     });
     let data = null; try { data = await response.json(); } catch (_) {}
     if (!response.ok) throw Object.assign(new Error('操作未完成：' + (data?.error || 'HTTP ' + response.status)), { code: data?.error || ('HTTP_' + response.status), status: response.status });
-    if (path === '/api/ext/disconnect') return data || { ok: true };
+    if (path === '/api/ext/disconnect') {
+      if (data?.ok !== true) throw new Error('本机管理授权撤销未得到确认。');
+      return data;
+    }
     if (data?.format !== 'local-model-manager-v1' || !Array.isArray(data.models)) throw new Error('管理服务协议不匹配，请核对运行包版本。');
     return data;
   }
   async function disconnectManage(token, options = {}) {
     return managerRequest(token, '/api/ext/disconnect', { ...options, method: 'POST', body: {} });
   }
-  const api = { connect, apply, requestManage, managerRequest, disconnectManage, supports: profile => Object.hasOwn(ports, profile) };
+  function createManagerSession() {
+    let refresh = null;
+    let failures = 0;
+    let state = 'checking';
+    function cancel() {
+      const pending = refresh;
+      refresh = null;
+      pending?.abort();
+    }
+    return {
+      get state() { return state; },
+      get refreshing() { return refresh !== null; },
+      begin() {
+        if (refresh) return null;
+        refresh = new AbortController();
+        return refresh.signal;
+      },
+      owns(signal) { return refresh?.signal === signal; },
+      finish(signal) { if (refresh?.signal === signal) refresh = null; },
+      cancel,
+      reset() { cancel(); failures = 0; state = 'checking'; },
+      connected() { failures = 0; state = 'connected'; },
+      unavailable() { failures = Math.min(failures + 1, 5); state = 'reconnecting'; },
+      retryDelay() { return failures ? Math.min(30000, 2500 * 2 ** (failures - 1)) : 0; }
+    };
+  }
+  const api = { connect, apply, requestManage, managerRequest, disconnectManage, createManagerSession, supports: profile => Object.hasOwn(ports, profile) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MJLocalRuntimePairing = api;
 })(globalThis);

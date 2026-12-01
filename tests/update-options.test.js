@@ -312,8 +312,7 @@ function makeMockNode(tagName, extra = {}) {
   return node;
 }
 
-function createOptionsFixture({ useBrowser = false, permission = true, handlers = {}, initialStorage = {}, onReload = null } = {}) {
-  const html = readExt('options.html');
+function createOptionsFixture({ useBrowser = false, permission = true, handlers = {}, initialStorage = {}, onReload = null, html = readExt('options.html') } = {}) {
   const elements = new Map();
   for (const match of html.matchAll(/<([a-z0-9-]+)[^>]*\bid="([^"]+)"[^>]*>/gi)) {
     const [full, tagName, id] = match;
@@ -360,7 +359,7 @@ function createOptionsFixture({ useBrowser = false, permission = true, handlers 
     structuredClone,
     document: {
       getElementById: id => elements.get(id),
-      body: { appendChild() {} },
+      body: { dataset: { modelManagerRelease: html.match(/data-model-manager-release="([^"]*)"/)?.[1] }, appendChild() {} },
       createElement: tag => makeMockNode(tag),
       createTextNode: text => ({ nodeType: 3, textContent: String(text ?? '') })
     },
@@ -446,7 +445,9 @@ test('options UI requests github api permission before manual check and renders 
   assert.match(page.el('updateMeta').textContent, /v0\.16\.18.*Firefox/);
   assert.equal(page.el('updateResult').hidden, true);
   assert.equal(page.el('updateReleasePage').href, releasesPageUrl);
-  assert.equal(page.el('runtimeDownload').href, 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.10/majsoul-model-manager-windows-x64-0.16.10.zip');
+  assert.equal(page.el('runtimeDownload').href, releasesPageUrl);
+  assert.equal(page.el('guideRuntimeDownload').href, releasesPageUrl);
+  assert.match(page.el('runtimeDownload').textContent, /发布页/);
 
   const beforeCount = page.calls.length;
   await page.el('checkUpdate').onclick();
@@ -487,8 +488,35 @@ test('options UI requests github api permission before manual check and renders 
   assert.equal(notesEl.children[3].children.some(c => c.tagName === 'IMG'), false);
   assert.equal(notesEl.children[3].textContent, '<img src=x onerror=alert(1)>');
   assert.equal(page.el('runtimeDownload').href, latest.runtimeAsset.url);
+  assert.equal(page.el('guideRuntimeDownload').href, latest.runtimeAsset.url);
+  assert.equal(page.el('runtimeDownload').textContent, '下载 Windows 运行包');
   assert.equal(page.el('updateStatus').textContent, '');
   assert.equal(page.el('checkUpdate').disabled, false);
+});
+
+test('runtime links use bundled release metadata before update checks and fall back without an asset', async () => {
+  const releasesPageUrl = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases';
+  const version = require('../package.json').version;
+  const degraded = { ok: true, latest: { tagName: 'v1.0.0', runtimeAsset: null } };
+  const unsafe = { ok: true, latest: { tagName: 'v1.0.0', runtimeAsset: { version: '1.0.0', url: 'https://example.com/runtime.zip' } } };
+  const valid = { ok: true, latest: { tagName: 'v1.0.0', runtimeAsset: { version: '1.0.0', url: `${releasesPageUrl}/download/v1.0.0/majsoul-model-manager-windows-x64-1.0.0.zip` } } };
+  let response = valid;
+  const handlers = { 'update:status': () => response, 'update:check': () => response };
+  const bundled = createOptionsFixture({ handlers, html: readExt('options.html').replace('data-model-manager-release=""', `data-model-manager-release="${version}"`) });
+  const bundledUrl = `${releasesPageUrl}/download/v${version}/majsoul-model-manager-windows-x64-${version}.zip`;
+  assert.equal(bundled.el('runtimeDownload').href, bundledUrl);
+  const source = createOptionsFixture({ handlers });
+  await flush();
+  assert.equal(bundled.el('guideRuntimeDownload').href, bundledUrl);
+  assert.equal(source.el('runtimeDownload').href, valid.latest.runtimeAsset.url);
+  for (const update of [unsafe, degraded]) {
+    response = update;
+    await source.el('checkUpdate').onclick();
+    await bundled.el('checkUpdate').onclick();
+    assert.equal(bundled.el('guideRuntimeDownload').href, bundledUrl);
+    assert.equal(source.el('runtimeDownload').href, releasesPageUrl);
+    assert.match(source.el('guideRuntimeDownload').textContent, /发布页/);
+  }
 });
 
 test('options UI handles permission denial on manual check and reverts autoCheckUpdate when denied', async () => {

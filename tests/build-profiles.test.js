@@ -172,6 +172,7 @@ test('all target builds all 6 Chromium and Firefox directories and CLI defaults 
   assert.deepEqual(parseBuildArgs([]), { destination: undefined, target: 'all' });
   assert.deepEqual(parseBuildArgs(['out', '--target', 'firefox']), { destination: 'out', target: 'firefox' });
   assert.deepEqual(parseBuildArgs(['--target=chromium', 'out']), { destination: 'out', target: 'chromium' });
+  assert.deepEqual(parseBuildArgs(['out', '--runtime-release-version', pkg.version]), { destination: 'out', target: 'all', runtimeReleaseVersion: pkg.version });
   assert.throws(() => parseBuildArgs(['--target', 'safari']), /Unsupported build target/);
   assert.throws(() => parseBuildArgs(['--unknown']), /Unknown option/);
   const temporary = mkdtempSync(join(tmpdir(), 'majsoul-all-profiles-'));
@@ -197,6 +198,17 @@ test('all target builds all 6 Chromium and Firefox directories and CLI defaults 
       assert.ok(Array.isArray(manifest.background.scripts));
       assert.equal('service_worker' in manifest.background, false);
       assert.equal(manifest.browser_specific_settings?.gecko?.strict_min_version, '128.0');
+    }
+    for (const index of [0, 2, 3, 5]) {
+      assert.match(readFileSync(join(outputs[index], 'options.html'), 'utf8'), /data-model-manager-release=""/);
+    }
+    assert.throws(() => buildExtensions(temporary, { runtimeReleaseVersion: '9.9.9' }), /must match the extension version/);
+    const release = buildExtensions(join(temporary, 'release'), { target: 'all', runtimeReleaseVersion: pkg.version });
+    for (const index of [0, 2, 3, 5]) {
+      assert.ok(readFileSync(join(release[index], 'options.html'), 'utf8').includes(`data-model-manager-release="${pkg.version}"`));
+    }
+    for (const index of [1, 4]) {
+      assert.equal(existsSync(join(release[index], 'options.html')), false);
     }
   } finally { rmSync(temporary, { recursive: true, force: true }); }
 });

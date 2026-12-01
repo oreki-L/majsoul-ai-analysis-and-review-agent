@@ -10,7 +10,7 @@ function runPython(source) {
   return result.stdout;
 }
 const load = `
-import sys, importlib.util, json, tempfile, subprocess
+import sys, importlib.util, hashlib, json, tempfile, subprocess
 from pathlib import Path
 from zipfile import ZipFile
 sys.dont_write_bytecode = True
@@ -205,6 +205,20 @@ with tempfile.TemporaryDirectory(prefix='majsoul-package-targets-') as directory
     sums_multi = [line.split('  ', 1)[1] for line in (out_multi / 'SHA256SUMS-1.2.3.txt').read_text(encoding='utf-8').splitlines()]
     assert sums_multi == expected_multi, sums_multi
 
+    release_zip = base / 'majsoul-model-manager-windows-x64-1.2.3.zip'
+    release_zip.write_bytes(b'fixture runtime')
+    out_release = base / 'out-release'
+    def fake_runtime_check(path, version):
+        assert path.name == release_zip.name and version == '1.2.3'
+        assert path.read_bytes() == release_zip.read_bytes()
+    with patch.object(packager, 'verify'), patch.object(packager, 'verify_release_runtime', side_effect=fake_runtime_check) as verify_runtime, patch.object(packager.subprocess, 'run', side_effect=fake_build):
+        packager.main(out_release, release_runtime=release_zip)
+        verify_runtime.assert_called_once()
+    assert calls[-1][-2:] == ['--runtime-release-version', '1.2.3'], calls[-1]
+    assert (out_release / release_zip.name).read_bytes() == release_zip.read_bytes()
+    sums_release = (out_release / 'SHA256SUMS-1.2.3.txt').read_text(encoding='utf-8').splitlines()
+    assert sums_release[-1] == hashlib.sha256(release_zip.read_bytes()).hexdigest() + '  ' + release_zip.name
+
     # Legacy snapshot without browser-api.js must not pass --target and must only package Chromium ZIPs.
     (repo / 'extension/browser-api.js').unlink()
     with patch.object(packager, 'verify'), patch.object(packager.subprocess, 'run', side_effect=fake_build):
@@ -218,5 +232,48 @@ with tempfile.TemporaryDirectory(prefix='majsoul-package-targets-') as directory
     ]
     sums_legacy = [line.split('  ', 1)[1] for line in (out_legacy / 'SHA256SUMS-1.2.3.txt').read_text(encoding='utf-8').splitlines()]
     assert sums_legacy == expected_legacy, sums_legacy
+`);
+});
+
+test('public release runtime validation enforces archive version, bootstrap contents and current manager sources', { skip: !python && 'Python is not installed' }, () => {
+  runPython(load + `
+from unittest.mock import patch
+with tempfile.TemporaryDirectory(prefix='majsoul-release-runtime-') as directory:
+    packager.ROOT = Path(directory).resolve()
+    sources = ['agent/model-manager.cjs', 'agent/manager-access.cjs', 'extension/adapters/mjai.js', 'agent/model-manager-ui/app.js']
+    for name in sources:
+        path = packager.ROOT / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'current source')
+    archive = packager.ROOT / 'majsoul-model-manager-windows-x64-1.2.3.zip'
+    def make_archive(profile='bootstrap', stale=None, bad_entry=None):
+        with ZipFile(archive, 'w') as package:
+            package.writestr('TOOLKIT-SHA256.json', json.dumps({'profile': profile}))
+            for name in sources:
+                package.writestr(name, b'old source' if name == stale else b'current source')
+            if bad_entry:
+                package.writestr(bad_entry, b'bad path')
+    def rejects(version, expected):
+        try:
+            packager.verify_release_runtime(archive, version)
+        except ValueError as problem:
+            assert expected in str(problem), str(problem)
+        else:
+            raise AssertionError('Accepted invalid runtime release')
+    make_archive()
+    with patch.object(packager.subprocess, 'run') as verifier:
+        rejects('1.2.2', 'Release requires a local')
+        packager.verify_release_runtime(archive, '1.2.3')
+        verifier.assert_called_once()
+        assert '{strict: true}' in verifier.call_args.args[0][2]
+        assert verifier.call_args.kwargs == {'check': True}
+        make_archive(profile='yuchen-582500')
+        rejects('1.2.3', 'bootstrap toolkit')
+        make_archive(bad_entry='installations/active.json')
+        rejects('1.2.3', 'bootstrap toolkit')
+        make_archive(bad_entry='../outside')
+        rejects('1.2.3', 'Invalid runtime ZIP entry')
+        make_archive(stale='agent/model-manager-ui/app.js')
+        rejects('1.2.3', 'Runtime does not match the selected source')
 `);
 });

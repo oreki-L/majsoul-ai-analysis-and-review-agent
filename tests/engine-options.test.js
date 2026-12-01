@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const Endpoint = require('../extension/adapters/engine-endpoint.js');
 const ChatEndpoint = require('../extension/adapters/model-endpoint.js');
 
-async function settings(initial = {}, { permission = true, permissionContains = false, beforeSet, clearResult = { ok: true }, usageResult, modelResult, pairing, sessionInitial = {} } = {}) {
+async function settings(initial = {}, { permission = true, permissionContains = false, beforeSet, clearResult = { ok: true }, usageResult, modelResult, pairing, sessionInitial = {}, timers = { setTimeout, clearTimeout } } = {}) {
   const data = structuredClone(initial), sessionData = structuredClone(sessionInitial), calls = [], elements = new Map(), downloads = [];
   const makeNode = (tag = 'div') => ({
     tagName: tag.toUpperCase(), className: '', value: '', checked: false, hidden: false, open: false, disabled: false, textContent: '', dataset: {}, children: [],
@@ -29,7 +29,7 @@ async function settings(initial = {}, { permission = true, permissionContains = 
     remove: async keys => { for (const key of Array.isArray(keys) ? keys : [keys]) delete sessionData[key]; }
   };
   elements.set('modelManager', { href: '' });
-  const context = vm.createContext({ AbortController, MJLocalRuntimePairing: pairing || require('../extension/local-runtime-pairing.js'), Blob, setTimeout, clearTimeout, structuredClone, URL: {
+  const context = vm.createContext({ AbortController, MJLocalRuntimePairing: pairing || require('../extension/local-runtime-pairing.js'), Blob, ...timers, structuredClone, URL: {
     createObjectURL(blob) { downloads.push({ blob }); return 'blob:usage-' + downloads.length; },
     revokeObjectURL(url) { calls.push(['revoke', url]); }
   }, document: { getElementById: id => elements.get(id), body: { appendChild() {} }, createElement: tag => makeNode(tag) }, chrome: { storage: { local, session }, runtime: { sendMessage: async message => {
@@ -712,18 +712,136 @@ test('older runtime returning MANAGE_UNSUPPORTED opens legacy pair fallback clea
   assert.match(p.el('localManagerStatus').textContent, /版本较旧/);
 });
 
+test('local manager retries transient status failures and forgets the saved token only after 401', async () => {
+  const helper = require('../extension/local-runtime-pairing.js');
+  const token = 'a'.repeat(64);
+  const activeTimers = new Map();
+  const timers = {
+    setTimeout(callback, delay) { const id = Symbol(); activeTimers.set(id, { callback, delay }); return id; },
+    clearTimeout(id) { activeTimers.delete(id); }
+  };
+  const tick = async delay => {
+    assert.deepEqual([...activeTimers.values()].map(timer => timer.delay), [delay]);
+    const [{ callback }] = activeTimers.values();
+    callback();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const snapshot = {
+    models: [{ id: 'yuchen-582500', installable: true, installed: false }],
+    bridge: { state: 'stopped' }
+  };
+  const errors = [new TypeError('Failed to fetch'), { status: 502, code: 'UNAUTHORIZED' }, { status: 503 }, null, { status: 401 }];
+  const requested = [];
+  const page = await settings({}, {
+    permissionContains: true, sessionInitial: { localManagerSessionV1: token }, timers,
+    pairing: {
+      ...helper,
+      managerRequest: async sessionToken => {
+        requested.push(sessionToken);
+        const error = errors.shift();
+        if (error) throw error;
+        return snapshot;
+      }
+    }
+  });
+  assert.equal(page.el('localManagerBadge').textContent, '正在重连');
+  assert.equal(page.el('localManagerWorkspace').hidden, false);
+  assert.equal(page.el('localStopEngine').disabled, true);
+  assert.match(page.el('localManagerStatus').textContent, /已保留接管授权/);
+  assert.equal(page.sessionData.localManagerSessionV1, token);
+  page.select('mjai');
+  await new Promise(resolve => setImmediate(resolve));
+  await tick(5000);
+  assert.equal(page.sessionData.localManagerSessionV1, token);
+  await tick(10000);
+  assert.equal(page.el('localManagerBadge').textContent, '已接管');
+  assert.match(page.el('localManagerStatus').textContent, /已恢复/);
+  assert.equal(page.el('localModelsList').children.length, 1);
+  await tick(2500);
+  assert.equal(page.el('localManagerBadge').textContent, '未接管');
+  assert.match(page.el('localManagerStatus').textContent, /会话已失效/);
+  assert.equal(page.sessionData.localManagerSessionV1, undefined);
+  assert.equal(activeTimers.size, 0);
+  assert.deepEqual(requested, Array(5).fill(token));
+});
+
+test('local manager coalesces refreshes and ignores a stale 401 after disconnect and takeover', async () => {
+  const helper = require('../extension/local-runtime-pairing.js');
+  const oldToken = 'a'.repeat(64), newToken = 'b'.repeat(64);
+  const requests = [], revocations = [];
+  let rejectRefresh;
+  let oldSignal;
+  const page = await settings({}, {
+    permissionContains: true, sessionInitial: { localManagerSessionV1: oldToken },
+    pairing: {
+      ...helper,
+      requestManage: async () => ({ token: newToken }),
+      managerRequest: async (token, path, { signal }) => {
+        requests.push({ token, path });
+        if (token === oldToken) {
+          oldSignal = signal;
+          return new Promise((resolve, reject) => { rejectRefresh = reject; });
+        }
+        return { models: [], bridge: { state: 'stopped' } };
+      },
+      disconnectManage: async token => { revocations.push(token); }
+    }
+  });
+  page.select('mjai');
+  await page.el('localRefreshManager').onclick();
+  assert.equal(requests.length, 1);
+  await page.el('localDisconnectManager').onclick();
+  assert.deepEqual(revocations, [oldToken]);
+  assert.equal(oldSignal.aborted, true);
+  await page.el('takeoverManager').onclick();
+  rejectRefresh({ status: 401 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.sessionData.localManagerSessionV1, newToken);
+  assert.equal(page.el('localManagerBadge').textContent, '已接管');
+  await page.el('localDisconnectManager').onclick();
+});
+
+test('a local manager write cancels an older status request and preserves its newer snapshot', async () => {
+  const helper = require('../extension/local-runtime-pairing.js');
+  const snapshot = state => ({ models: [], bridge: { state } });
+  let statusReads = 0;
+  let resolvePoll;
+  let pollSignal;
+  const page = await settings({}, {
+    pairing: {
+      ...helper,
+      requestManage: async () => ({ token: 'a'.repeat(64) }),
+      managerRequest: async (token, path, { signal }) => {
+        if (path === '/api/stop') return snapshot('stopped');
+        if (++statusReads === 1) return snapshot('running');
+        pollSignal = signal;
+        return new Promise(resolve => { resolvePoll = resolve; });
+      },
+      disconnectManage: async () => ({ ok: true })
+    }
+  });
+  page.select('mjai');
+  await page.el('takeoverManager').onclick();
+  const refresh = page.el('localRefreshManager').onclick();
+  await page.el('localStopEngine').onclick();
+  assert.equal(pollSignal.aborted, true);
+  resolvePoll(snapshot('running'));
+  await refresh;
+  assert.equal(page.el('localRunningState').textContent, '未运行');
+  await page.el('localDisconnectManager').onclick();
+});
+
 test('provider presets prefill endpoint and quick model chips while preserving custom hand-typed models and syncing live list', async () => {
   const page = await settings({}, { modelResult: { ok: true, models: [{ id: 'qwen3-max-live', name: 'Qwen3 Max' }] } });
-  assert.equal(page.el('providerPreset').value, 'custom');
-  assert.equal(page.el('presetModelChips').hidden, true);
-
-  // Select DeepSeek preset -> fills official endpoint & deepseek-flash + chips
-  page.el('providerPreset').value = 'deepseek';
-  page.el('providerPreset').onchange();
+  // Fresh unconfigured page defaults to DeepSeek with endpoint, model and quick chips ready
+  assert.equal(page.el('providerPreset').value, 'deepseek');
   assert.equal(page.el('endpoint').value, 'https://api.deepseek.com');
   assert.equal(page.el('model').value, 'deepseek-flash');
   assert.equal(page.el('thinking').disabled, false);
   assert.equal(page.el('presetModelChips').hidden, false);
+  assert.equal(page.el('providerPreset').children[0].tagName, 'OPTGROUP');
+  assert.equal(page.el('providerPreset').children[0].children[0].value, 'deepseek');
+  assert.equal(page.el('providerPreset').children[0].children[1].value, 'qwen-cn');
   const v4ProChip = page.el('presetModelChips').children.find(c => c.textContent === 'deepseek-v4-pro');
   assert.ok(v4ProChip);
   v4ProChip.onclick();

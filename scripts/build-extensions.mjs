@@ -185,6 +185,11 @@ export function buildExtensions(destination = join(root, 'dist'), options = {}) 
   const profiles = checkProfiles(source, { target: options.target ?? 'chromium' }), outputs = [];
   mkdirSync(destination, { recursive: true });
   const project = json(join(root, 'package.json')).name;
+  const runtimeReleaseVersion = options.runtimeReleaseVersion;
+  if (runtimeReleaseVersion !== undefined && (!/^\d+\.\d+\.\d+$/.test(runtimeReleaseVersion) ||
+      profiles.some(({ manifest }) => manifest.version !== runtimeReleaseVersion))) {
+    throw new Error('Runtime release version must match the extension version');
+  }
   const names = { agent: project, collector: 'majsoul-collector', chat: 'majsoul-agent-chat' };
   for (const { target: profileTarget, name, manifest, files, generated = {} } of profiles) {
     const suffix = profileTarget === 'firefox' ? '-firefox' : '';
@@ -194,7 +199,12 @@ export function buildExtensions(destination = join(root, 'dist'), options = {}) 
     for (const file of files) {
       const target = join(directory, file);
       mkdirSync(join(directory, posix.dirname(file)), { recursive: true });
-      if (Object.hasOwn(generated, file)) writeFileSync(target, generated[file]);
+      if (file === 'options.html' && runtimeReleaseVersion) {
+        const html = generated[file] ?? readFileSync(join(source, file), 'utf8');
+        const slot = 'data-model-manager-release=""';
+        if (html.split(slot).length !== 2) throw new Error('Expected one model manager release slot');
+        writeFileSync(target, html.replace(slot, `data-model-manager-release="${runtimeReleaseVersion}"`));
+      } else if (Object.hasOwn(generated, file)) writeFileSync(target, generated[file]);
       else cpSync(join(source, file), target);
     }
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
@@ -211,7 +221,7 @@ export function buildExtensions(destination = join(root, 'dist'), options = {}) 
   return outputs;
 }
 export function parseBuildArgs(argv) {
-  let destination, target = 'all';
+  let destination, runtimeReleaseVersion, target = 'all';
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--target') {
@@ -219,6 +229,9 @@ export function parseBuildArgs(argv) {
       target = argv[++i];
     } else if (arg.startsWith('--target=')) {
       target = arg.slice('--target='.length);
+    } else if (arg === '--runtime-release-version') {
+      if (i + 1 >= argv.length) throw new Error('Missing value for --runtime-release-version');
+      runtimeReleaseVersion = argv[++i];
     } else if (arg.startsWith('-')) {
       throw new Error('Unknown option: ' + arg);
     } else if (destination === undefined) {
@@ -228,11 +241,11 @@ export function parseBuildArgs(argv) {
     }
   }
   normalizeTargets(target);
-  return { destination, target };
+  return { destination, target, ...(runtimeReleaseVersion !== undefined ? { runtimeReleaseVersion } : {}) };
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const { destination, target } = parseBuildArgs(process.argv.slice(2));
+  const { destination, target, runtimeReleaseVersion } = parseBuildArgs(process.argv.slice(2));
   const { bundlePiRuntime } = await import('./bundle-pi-runtime.mjs');
   await bundlePiRuntime();
-  for (const path of buildExtensions(destination, { target })) console.log(path);
+  for (const path of buildExtensions(destination, { target, runtimeReleaseVersion })) console.log(path);
 }

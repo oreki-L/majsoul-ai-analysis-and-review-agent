@@ -1,15 +1,33 @@
 'use strict';
 const root = typeof globalThis !== 'undefined' ? globalThis : this;
 const ext = root.MJBrowserApi?.get?.() || (typeof browser !== 'undefined' && browser?.runtime ? browser : typeof chrome !== 'undefined' ? chrome : null);
-const DEFAULT_RUNTIME_DOWNLOAD_URL = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.10/majsoul-model-manager-windows-x64-0.16.10.zip';
 const DEFAULT_REPO_URL = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent';
 const DEFAULT_RELEASES_PAGE_URL = DEFAULT_REPO_URL + '/releases';
 const STAR_PROMPT_STORAGE_KEY = 'firstRunStarPromptSeenV1';
 const STAR_PROMPT_FALLBACK_KEY = 'mj-star-prompt-seen-v1';
 const UPDATE_PERMISSION_ORIGIN = 'https://api.github.com/*';
 const UPDATE_WEB_PERMISSION_ORIGIN = 'https://github.com/*';
-let runtimeDownloadUrl = DEFAULT_RUNTIME_DOWNLOAD_URL;
 const $ = id => document.getElementById(id);
+const runtimeReleaseVersion = document.body?.dataset?.modelManagerRelease;
+const bundledRuntimeDownloadUrl = /^\d+\.\d+\.\d+$/.test(runtimeReleaseVersion)
+  ? `${DEFAULT_RELEASES_PAGE_URL}/download/v${runtimeReleaseVersion}/majsoul-model-manager-windows-x64-${runtimeReleaseVersion}.zip`
+  : '';
+function renderRuntimeDownload(latest) {
+  const assetUrl = latest?.runtimeAsset?.url;
+  const runtimeVersion = latest?.runtimeAsset?.version;
+  const tagName = latest?.tagName;
+  const expectedUrl = /^v\d+\.\d+\.\d+$/.test(tagName) && /^\d+\.\d+\.\d+$/.test(runtimeVersion)
+    ? `${DEFAULT_RELEASES_PAGE_URL}/download/${tagName}/majsoul-model-manager-windows-x64-${runtimeVersion}.zip`
+    : '';
+  const downloadUrl = bundledRuntimeDownloadUrl || (expectedUrl === assetUrl ? expectedUrl : '');
+  for (const id of ['runtimeDownload', 'guideRuntimeDownload']) {
+    const link = $(id);
+    if (!link) continue;
+    link.href = downloadUrl || DEFAULT_RELEASES_PAGE_URL;
+    link.textContent = downloadUrl ? '下载 Windows 运行包' : '前往发布页查找 Windows 运行包';
+  }
+}
+renderRuntimeDownload();
 function inferTone(text) {
   if (!text) return '';
   if (/失败|无效|未授予|未找到|未检测到|不能|须为|请先|请填写|错误|拒绝|超时|未响应|不支持/.test(text)) return 'error';
@@ -60,23 +78,23 @@ let modelDirectoryIdentity = null;
 let discoveredModelsCache = [];
 let currentApiProtocol = 'openai-chat';
 const LLM_PROVIDER_PRESETS = [
-  { id: 'deepseek', name: 'DeepSeek（官方）', endpoint: 'https://api.deepseek.com', aliases: ['https://api.deepseek.com/v1'], models: ['deepseek-flash', 'deepseek-v4-pro'] },
-  { id: 'anthropic', name: 'Anthropic Claude（官方）', endpoint: 'https://api.anthropic.com', aliases: ['https://api.anthropic.com/v1'], apiProtocol: 'anthropic', models: ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5'] },
-  { id: 'openai', name: 'OpenAI', endpoint: 'https://api.openai.com/v1', models: ['gpt-5.4', 'gpt-5.4-mini', 'o4-mini'] },
-  { id: 'gemini', name: 'Google Gemini（官方）', endpoint: 'https://generativelanguage.googleapis.com', aliases: ['https://generativelanguage.googleapis.com/v1beta', 'https://generativelanguage.googleapis.com/v1beta/openai'], apiProtocol: 'gemini', models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3-flash'] },
-  { id: 'qwen-cn', name: '通义千问 Qwen（阿里云百炼·国内）', endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-max', 'qwen3-max'] },
-  { id: 'qwen-intl', name: '通义千问 Qwen（阿里云百炼·国际）', endpoint: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-max', 'qwen3-max'] },
-  { id: 'zhipu', name: '智谱 BigModel（GLM）', endpoint: 'https://open.bigmodel.cn/api/paas/v4', models: ['glm-5.3', 'glm-5.3-flash', 'glm-4.7'] },
-  { id: 'moonshot', name: 'Kimi（月之暗面）', endpoint: 'https://api.moonshot.cn/v1', models: ['kimi-k3', 'kimi-k2.5'] },
-  { id: 'doubao', name: '火山引擎·豆包（方舟 Ark）', endpoint: 'https://ark.cn-beijing.volces.com/api/v3', models: ['doubao-seed-1.8'] },
-  { id: 'openrouter', name: 'OpenRouter（多模型聚合）', endpoint: 'https://openrouter.ai/api/v1', models: ['anthropic/claude-sonnet-4.6', 'openai/gpt-5.4-mini', 'deepseek/deepseek-flash'] },
-  { id: 'siliconflow', name: '硅基流动 SiliconFlow', endpoint: 'https://api.siliconflow.cn/v1', models: ['deepseek-ai/DeepSeek-V3', 'Qwen/Qwen3-32B'] },
-  { id: 'ollama', name: 'Ollama（本机）', endpoint: 'http://127.0.0.1:11434/v1', aliases: ['http://localhost:11434/v1'], models: [] },
-  { id: 'lmstudio', name: 'LM Studio（本机）', endpoint: 'http://127.0.0.1:1234/v1', aliases: ['http://localhost:1234/v1'], models: [] },
-  { id: 'magpie', name: 'Magpie（本机网关）', endpoint: 'http://127.0.0.1:3425/v1', aliases: ['http://localhost:3425/v1'], defaultKey: 'magpie-majsoul-agent', models: [] },
-  { id: 'cc-switch', name: 'CC Switch（本机网关·实验）', endpoint: 'http://127.0.0.1:15721/v1', aliases: ['http://localhost:15721/v1'], models: [] },
-  { id: 'custom-anthropic', name: '自定义（Anthropic 协议中转）', endpoint: '', apiProtocol: 'anthropic', models: [] },
-  { id: 'custom', name: '自定义（OpenAI 兼容 / OpenCode 等）', endpoint: '', apiProtocol: 'openai-chat', models: [] }
+  { id: 'deepseek', group: '热门服务商', name: 'DeepSeek（推荐）', endpoint: 'https://api.deepseek.com', aliases: ['https://api.deepseek.com/v1'], models: ['deepseek-flash', 'deepseek-v4-pro'] },
+  { id: 'qwen-cn', group: '热门服务商', name: '通义千问（国内）', endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-max', 'qwen3-max'] },
+  { id: 'doubao', group: '热门服务商', name: '豆包（火山引擎）', endpoint: 'https://ark.cn-beijing.volces.com/api/v3', models: ['doubao-seed-1.8'] },
+  { id: 'moonshot', group: '热门服务商', name: 'Kimi（月之暗面）', endpoint: 'https://api.moonshot.cn/v1', models: ['kimi-k3', 'kimi-k2.5'] },
+  { id: 'zhipu', group: '热门服务商', name: '智谱清言（GLM）', endpoint: 'https://open.bigmodel.cn/api/paas/v4', models: ['glm-5.3', 'glm-5.3-flash', 'glm-4.7'] },
+  { id: 'siliconflow', group: '热门服务商', name: '硅基流动', endpoint: 'https://api.siliconflow.cn/v1', models: ['deepseek-ai/DeepSeek-V3', 'Qwen/Qwen3-32B'] },
+  { id: 'openai', group: '热门服务商', name: 'OpenAI（ChatGPT）', endpoint: 'https://api.openai.com/v1', models: ['gpt-5.4', 'gpt-5.4-mini', 'o4-mini'] },
+  { id: 'gemini', group: '热门服务商', name: 'Google Gemini', endpoint: 'https://generativelanguage.googleapis.com', aliases: ['https://generativelanguage.googleapis.com/v1beta', 'https://generativelanguage.googleapis.com/v1beta/openai'], apiProtocol: 'gemini', models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3-flash'] },
+  { id: 'anthropic', group: '热门服务商', name: 'Claude（Anthropic）', endpoint: 'https://api.anthropic.com', aliases: ['https://api.anthropic.com/v1'], apiProtocol: 'anthropic', models: ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5'] },
+  { id: 'openrouter', group: '热门服务商', name: 'OpenRouter（多模型聚合）', endpoint: 'https://openrouter.ai/api/v1', models: ['deepseek/deepseek-flash', 'openai/gpt-5.4-mini', 'anthropic/claude-sonnet-4.6'] },
+  { id: 'qwen-intl', group: '热门服务商', name: '通义千问（国际）', endpoint: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-max', 'qwen3-max'] },
+  { id: 'custom', group: '其他与本机服务', name: '自定义中转 / 其他服务', endpoint: '', apiProtocol: 'openai-chat', models: [] },
+  { id: 'custom-anthropic', group: '其他与本机服务', name: '自定义 Claude 中转', endpoint: '', apiProtocol: 'anthropic', models: [] },
+  { id: 'ollama', group: '其他与本机服务', name: 'Ollama（本机）', endpoint: 'http://127.0.0.1:11434/v1', aliases: ['http://localhost:11434/v1'], models: [] },
+  { id: 'lmstudio', group: '其他与本机服务', name: 'LM Studio（本机）', endpoint: 'http://127.0.0.1:1234/v1', aliases: ['http://localhost:1234/v1'], models: [] },
+  { id: 'magpie', group: '其他与本机服务', name: 'Magpie（本机）', endpoint: 'http://127.0.0.1:3425/v1', aliases: ['http://localhost:3425/v1'], defaultKey: 'magpie-majsoul-agent', models: [] },
+  { id: 'cc-switch', group: '其他与本机服务', name: 'CC Switch（本机）', endpoint: 'http://127.0.0.1:15721/v1', aliases: ['http://localhost:15721/v1'], models: [] }
 ];
 const ALL_PRESET_MODELS = new Set(LLM_PROVIDER_PRESETS.flatMap(item => item.models));
 function normalizePresetBase(value) {
@@ -171,13 +189,20 @@ function syncProviderPreset() {
   const matched = matchProviderPreset($('endpoint')?.value || '', currentApiProtocol);
   if (select) {
     if (!select.children?.length && typeof select.replaceChildren === 'function') {
-      const opts = LLM_PROVIDER_PRESETS.map(p => {
+      const groups = new Map();
+      for (const p of LLM_PROVIDER_PRESETS) {
+        const groupLabel = p.group || '其他';
+        if (!groups.has(groupLabel)) {
+          const og = document.createElement('optgroup');
+          og.label = groupLabel;
+          groups.set(groupLabel, og);
+        }
         const option = document.createElement('option');
         option.value = p.id;
         option.textContent = p.name;
-        return option;
-      });
-      select.replaceChildren(...opts);
+        groups.get(groupLabel).appendChild(option);
+      }
+      select.replaceChildren(...groups.values());
     }
     select.value = matched.id;
   }
@@ -298,16 +323,16 @@ function show(provider) {
   if ($('cancelRuntime')) $('cancelRuntime').hidden = !pairingController;
   $('engineGuide').href = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/blob/main/docs/guides/MJAI.md';
   $('modelManager').href = 'http://127.0.0.1:17343/';
-  if ($('runtimeDownload')) $('runtimeDownload').href = runtimeDownloadUrl;
   if ($('guideModelManager')) $('guideModelManager').href = 'http://127.0.0.1:17343/';
-  if ($('guideRuntimeDownload')) $('guideRuntimeDownload').href = runtimeDownloadUrl;
   $('provider').value = provider; currentEnabled = !!c.enabled;
+  const isFreshChat = !engine && !c.endpoint && !c.endpointInput && !c.model && !c.apiKey && !c.apiProtocol;
+  const defaultPreset = isFreshChat ? LLM_PROVIDER_PRESETS[0] : null;
   currentApiProtocol = !engine && MJModelEndpoint.apiProtocol ? MJModelEndpoint.apiProtocol(c) : 'openai-chat';
   if ($('providerPresetGroup')) $('providerPresetGroup').hidden = engine;
   if ($('loadModels')) $('loadModels').hidden = engine;
-  $('endpoint').value = engine ? (c.endpoint || '') : (c.endpointInput || c.endpoint || ''); $('endpoint').placeholder = engine ? 'http://127.0.0.1:17341/analyze' : 'https://api.deepseek.com';
+  $('endpoint').value = engine ? (c.endpoint || '') : (c.endpointInput || c.endpoint || defaultPreset?.endpoint || ''); $('endpoint').placeholder = engine ? 'http://127.0.0.1:17341/analyze' : 'https://api.deepseek.com';
   updateEndpointHint();
-  $('model').value = engine ? 'mjai' : c.model || ''; $('model').readOnly = engine;
+  $('model').value = engine ? 'mjai' : (c.model || defaultPreset?.models?.[0] || ''); $('model').readOnly = engine;
   $('chatOptions').hidden = engine; $('maxTokens').disabled = engine;
   for (const id of ['priceCurrency', ...Object.values(priceFields)]) $(id).disabled = engine;
   $('thinking').checked = c.thinking === true;
@@ -770,14 +795,19 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
   const LOCAL_MANAGER_SESSION_KEY = 'localManagerSessionV1';
   const LM_STATES = { 'not-installed': '未安装', installed: '已安装', invalid: '校验未通过', installing: '正在安装', removing: '正在删除', starting: '正在启动', running: '运行中', error: '操作失败', stopped: '未运行', stopping: '正在停止' };
   const LM_STAGES = { install: '正在下载并安装模型与运行环境（首次可能需要几分钟）…', 'verify-model': '正在校验模型文件…', 'verify-runtime': '正在校验运行环境…', 'load-model': '正在加载模型…', warmup: '正在检查模型推理…', listen: '正在开启分析接口…' };
+  const managerSession = MJLocalRuntimePairing.createManagerSession();
+  const managerSessionExpired = error => error?.status === 401;
+  const managerExpiredMessage = '本机管理会话已失效，请重新点「接管本机管理」。';
   let managerToken = '';
   let managerSnapshot = null;
-  let managerSending = false;
+  let managerMutation = null;
   let managerPollTimer = null;
   let managerGeneration = 0;
   let takeoverController = null;
   let pendingAutoApplyProfile = null;
   let lastManagerModelsKey = null;
+  let managerStorage = Promise.resolve();
+  let managerPageHidden = false;
 
   const setManagerFeedback = text => applyFeedback($('localManagerStatus'), text);
   const formatMiB = bytes => (Number.isFinite(bytes) ? (bytes / 1048576).toFixed(1) + ' MiB' : '大小待确认');
@@ -787,31 +817,31 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
       return typeof stored?.[LOCAL_MANAGER_SESSION_KEY] === 'string' ? stored[LOCAL_MANAGER_SESSION_KEY] : '';
     } catch (_) { return ''; }
   };
-  const writeSessionToken = async token => {
-    try { await ext?.storage?.session?.set?.({ [LOCAL_MANAGER_SESSION_KEY]: token }); } catch (_) {}
-  };
-  const clearSessionToken = async () => {
-    try { await ext?.storage?.session?.remove?.(LOCAL_MANAGER_SESSION_KEY); } catch (_) {}
+  const queueManagerStorage = run => {
+    managerStorage = managerStorage.then(run).catch(() => {});
+    return managerStorage;
   };
   const clearManagerPoll = () => {
     if (managerPollTimer) { clearTimeout(managerPollTimer); managerPollTimer = null; }
   };
   const scheduleManagerPoll = () => {
     clearManagerPoll();
-    if (!managerToken) return;
+    if (!managerToken || managerPageHidden || managerMutation || managerSession.refreshing) return;
     const activeOp = managerSnapshot?.operation?.state === 'running' || ['starting', 'stopping'].includes(managerSnapshot?.bridge?.state);
-    if (currentProvider !== 'mjai' && !activeOp) return;
-    managerPollTimer = setTimeout(() => { refreshLocalManager({ silent: true }); }, activeOp ? 1200 : 2500);
+    if (currentProvider !== 'mjai' && !activeOp && !pendingAutoApplyProfile) return;
+    managerPollTimer = setTimeout(() => { refreshLocalManager({ silent: true }); }, managerSession.retryDelay() || (activeOp ? 1200 : 2500));
   };
-  const syncManagerHeader = (state = managerToken ? 'connected' : (takeoverController ? 'waiting' : 'idle')) => {
+  const syncManagerHeader = (state = managerToken ? managerSession.state : (takeoverController ? 'waiting' : 'idle')) => {
+    const hasSession = ['checking', 'connected', 'reconnecting'].includes(state);
+    const labels = { checking: '正在验证', connected: '已接管', reconnecting: '正在重连', waiting: '等待确认', idle: '未接管' };
     const badge = $('localManagerBadge');
     if (badge) {
-      badge.textContent = state === 'connected' ? '已接管' : state === 'waiting' ? '等待确认' : '未接管';
+      badge.textContent = labels[state];
       if (badge.dataset) badge.dataset.active = state === 'connected' ? 'true' : 'false';
     }
-    if ($('localManagerConnectBox')) $('localManagerConnectBox').hidden = state === 'connected';
-    if ($('localManagerWorkspace')) $('localManagerWorkspace').hidden = state !== 'connected';
-    if ($('takeoverManager')) $('takeoverManager').disabled = state === 'waiting';
+    if ($('localManagerConnectBox')) $('localManagerConnectBox').hidden = hasSession;
+    if ($('localManagerWorkspace')) $('localManagerWorkspace').hidden = !hasSession;
+    if ($('takeoverManager')) $('takeoverManager').disabled = state === 'waiting' || hasSession;
     if ($('cancelTakeover')) $('cancelTakeover').hidden = state !== 'waiting';
   };
   const isBridgeApplied = (profile, bridge) => Boolean(
@@ -819,7 +849,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
     drafts.mjai?.enabled === true && drafts.mjai?.engineProfile === profile &&
     drafts.mjai?.endpoint === bridge.url && drafts.mjai?.apiKey === bridge.token
   );
-  const applyRunningBridge = async (profile, bridge, modelName) => {
+  const applyRunningBridge = async (profile, bridge, modelName, isCurrent = () => true) => {
     const generation = configStore.invalidate();
     try {
       if (!MJLocalRuntimePairing.supports(profile)) throw new Error('暂不支持自动接入该模型。');
@@ -840,26 +870,36 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
       if (currentProvider === 'mjai') show('mjai');
       syncHeaderState(false);
       const msg = '已启动并启用 ' + (modelName || profile) + '！回到牌局面板勾选「调用模型」即可使用。';
-      status(msg);
-      setManagerFeedback(msg);
-      lastManagerModelsKey = null;
-      renderLocalManager();
+      if (isCurrent()) {
+        status(msg);
+        setManagerFeedback(msg);
+        lastManagerModelsKey = null;
+        renderLocalManager();
+      }
     } catch (error) {
-      if (generation === configStore.generation) setManagerFeedback(error.message || '应用模型配置失败，请重试。');
+      if (generation === configStore.generation && isCurrent()) setManagerFeedback(error.message || '应用模型配置失败，请重试。');
     }
   };
   const renderLocalManager = () => {
     syncManagerHeader();
-    if (!managerToken || !managerSnapshot) return;
+    if (!managerToken) return;
+    if ($('localRefreshManager')) $('localRefreshManager').disabled = Boolean(managerMutation) || managerSession.refreshing;
+    if ($('localStopEngine')) $('localStopEngine').disabled = true;
+    if (!managerSnapshot) {
+      if ($('localRunningState')) $('localRunningState').textContent = '状态待确认';
+      if ($('localRunningBar')?.dataset) $('localRunningBar').dataset.running = 'false';
+      return;
+    }
     const bridge = managerSnapshot.bridge || { state: 'stopped' };
-    const busy = managerSending || managerSnapshot.operation?.state === 'running' || ['starting', 'stopping'].includes(bridge.state);
+    const unavailable = managerSession.state !== 'connected';
+    const controlsLocked = unavailable || Boolean(managerMutation);
+    const busy = controlsLocked || managerSnapshot.operation?.state === 'running' || ['starting', 'stopping'].includes(bridge.state);
     const activeModel = managerSnapshot.models.find(m => m.id === bridge.profile);
     if ($('localRunningState')) {
-      $('localRunningState').textContent = (LM_STATES[bridge.state] || bridge.state) + (bridge.profile ? '：' + (activeModel?.name || bridge.profile) : '');
+      $('localRunningState').textContent = (LM_STATES[bridge.state] || bridge.state) + (bridge.profile ? '：' + (activeModel?.name || bridge.profile) : '') + (unavailable ? '（上次同步）' : '');
     }
-    if ($('localRunningBar')?.dataset) $('localRunningBar').dataset.running = bridge.state === 'running' ? 'true' : 'false';
-    if ($('localStopEngine')) $('localStopEngine').disabled = managerSending || !['running', 'error'].includes(bridge.state) || managerSnapshot.operation?.state === 'running';
-    if ($('localRefreshManager')) $('localRefreshManager').disabled = managerSending;
+    if ($('localRunningBar')?.dataset) $('localRunningBar').dataset.running = !unavailable && bridge.state === 'running' ? 'true' : 'false';
+    if ($('localStopEngine')) $('localStopEngine').disabled = controlsLocked || !['running', 'error'].includes(bridge.state) || managerSnapshot.operation?.state === 'running';
     if ($('localDataDir')) $('localDataDir').textContent = managerSnapshot.dataDir || managerSnapshot.root || '服务未提供';
     if ($('localRuntimesList') && typeof document.createElement === 'function') {
       const rtNodes = [];
@@ -872,7 +912,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
     }
     const modelsHost = $('localModelsList');
     if (!modelsHost || typeof document.createElement !== 'function' || typeof modelsHost.replaceChildren !== 'function') return;
-    const viewKey = JSON.stringify([managerSnapshot.models, managerSnapshot.operation, bridge, managerSending, drafts.mjai?.enabled, drafts.mjai?.engineProfile, drafts.mjai?.apiKey]);
+    const viewKey = JSON.stringify([managerSnapshot.models, managerSnapshot.operation, bridge, controlsLocked, drafts.mjai?.enabled, drafts.mjai?.engineProfile, drafts.mjai?.apiKey]);
     if (viewKey === lastManagerModelsKey) return;
     lastManagerModelsKey = viewKey;
     const cards = [];
@@ -938,7 +978,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
           applyBtn.type = 'button';
           applyBtn.className = applied ? '' : 'primary-secondary';
           applyBtn.textContent = applied ? '已启用' : '应用并启用';
-          applyBtn.disabled = applied || managerSending;
+          applyBtn.disabled = applied || controlsLocked;
           applyBtn.onclick = () => applyRunningBridge(model.id, bridge, model.name);
           actions.appendChild(applyBtn);
         } else {
@@ -947,10 +987,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
           startBtn.className = 'primary-secondary';
           startBtn.textContent = bridge.state === 'running' ? '切换并启用' : '启动并启用';
           startBtn.disabled = !canStart;
-          startBtn.onclick = () => {
-            pendingAutoApplyProfile = model.id;
-            mutateLocalManager('/api/models/' + encodeURIComponent(model.id) + '/start', {}, '正在启动 ' + (model.name || model.id) + '，启动完成后将自动启用…');
-          };
+          startBtn.onclick = () => mutateLocalManager('/api/models/' + encodeURIComponent(model.id) + '/start', {}, '正在启动 ' + (model.name || model.id) + '，启动完成后将自动启用…', model.id);
           actions.appendChild(startBtn);
         }
         const removeBtn = document.createElement('button');
@@ -968,88 +1005,131 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
   };
   const disconnectLocalManager = async ({ notifyServer = false, messageText = '' } = {}) => {
     const oldToken = managerToken;
-    ++managerGeneration;
+    if (!oldToken) return;
+    const generation = ++managerGeneration;
     clearManagerPoll();
+    managerSession.reset();
+    managerMutation?.abort();
+    managerMutation = null;
     takeoverController?.abort();
     takeoverController = null;
     pendingAutoApplyProfile = null;
     managerToken = '';
     managerSnapshot = null;
-    managerSending = false;
     lastManagerModelsKey = null;
-    await clearSessionToken();
-    if (notifyServer && oldToken && typeof MJLocalRuntimePairing.disconnectManage === 'function') {
-      MJLocalRuntimePairing.disconnectManage(oldToken).catch(() => {});
-    }
     if ($('localModelsList')?.replaceChildren) $('localModelsList').replaceChildren();
+    if ($('localRuntimesList')?.replaceChildren) $('localRuntimesList').replaceChildren();
+    if ($('localDataDir')) $('localDataDir').textContent = '未提供';
     syncManagerHeader('idle');
-    if (messageText !== null) setManagerFeedback(messageText);
+    const removeToken = queueManagerStorage(async () => {
+      if (await readSessionToken() === oldToken) await ext?.storage?.session?.remove?.(LOCAL_MANAGER_SESSION_KEY);
+    });
+    if (!notifyServer) {
+      setManagerFeedback(messageText);
+      await removeToken;
+      return;
+    }
+    setManagerFeedback('正在撤销本机管理授权…');
+    let revoked = false;
+    try {
+      await MJLocalRuntimePairing.disconnectManage(oldToken);
+      revoked = true;
+    } catch (error) {
+      revoked = managerSessionExpired(error);
+    }
+    await removeToken;
+    if (generation === managerGeneration) setManagerFeedback(revoked ? messageText : '已在扩展内断开，未能确认本机运行包已撤销授权。');
+  };
+  const managerUnavailable = () => {
+    const wasReconnecting = managerSession.state === 'reconnecting';
+    managerSession.unavailable();
+    if (!wasReconnecting) setManagerFeedback('暂时无法同步本机管理状态，已保留接管授权并自动重试。请确认 start.cmd 正在运行，或点「刷新」立即重试。');
   };
   const refreshLocalManager = async ({ silent = false } = {}) => {
-    if (!managerToken) return;
-    const gen = managerGeneration;
+    if (!managerToken || managerMutation || managerPageHidden) return;
+    const signal = managerSession.begin();
+    if (!signal) return;
+    clearManagerPoll();
+    renderLocalManager();
+    const generation = managerGeneration;
+    const isCurrent = () => generation === managerGeneration && managerSession.owns(signal);
     try {
-      const next = await MJLocalRuntimePairing.managerRequest(managerToken, '/api/status');
-      if (gen !== managerGeneration) return;
+      const next = await MJLocalRuntimePairing.managerRequest(managerToken, '/api/status', { signal });
+      if (!isCurrent()) return;
+      const previousState = managerSession.state;
+      managerSession.connected();
       managerSnapshot = next;
-      renderLocalManager();
-      if (pendingAutoApplyProfile && next.operation?.state !== 'running') {
+      if (pendingAutoApplyProfile && next.operation?.state !== 'running' && !['starting', 'stopping'].includes(next.bridge?.state)) {
         const target = pendingAutoApplyProfile;
         pendingAutoApplyProfile = null;
         if (next.bridge?.state === 'running' && next.bridge.profile === target && next.bridge.url && next.bridge.token) {
           const model = next.models.find(m => m.id === target);
-          await applyRunningBridge(target, next.bridge, model?.name);
+          await applyRunningBridge(target, next.bridge, model?.name, isCurrent);
+          return;
         } else if (next.operation?.state === 'failed') {
           setManagerFeedback('启动失败：' + (next.operation.error || '请查看运行包终端。'));
+          return;
         }
-      } else if (next.operation?.state === 'failed') {
+      }
+      if (next.operation?.state === 'failed') {
         setManagerFeedback('操作失败：' + (next.operation.error || '请查看运行包终端。'));
       } else if (next.operation?.state === 'running') {
         setManagerFeedback(LM_STAGES[next.operation.stage] || '操作进行中，请稍候…');
+      } else if (previousState === 'reconnecting') {
+        setManagerFeedback('已恢复本机管理连接，模型状态已同步。');
+      } else if (previousState === 'checking') {
+        setManagerFeedback('已接管本机模型管理，可直接在下方安装、启停和切换模型。');
       } else if (!silent) {
         setManagerFeedback('已同步本机模型状态。');
       }
-      scheduleManagerPoll();
     } catch (error) {
-      if (gen !== managerGeneration) return;
-      const expired = error.status === 401 || error.code === 'UNAUTHORIZED';
-      await disconnectLocalManager({
-        notifyServer: false,
-        messageText: silent ? '' : (expired ? '本机管理会话已失效（可能重启了 start.cmd），请重新点「接管本机管理」。' : '本机运行包未响应（127.0.0.1:17343），请确认 start.cmd 正在运行。')
-      });
+      if (!isCurrent()) return;
+      if (managerSessionExpired(error)) await disconnectLocalManager({ messageText: managerExpiredMessage });
+      else managerUnavailable();
+    } finally {
+      if (isCurrent()) {
+        managerSession.finish(signal);
+        renderLocalManager();
+        scheduleManagerPoll();
+      }
     }
   };
-  const mutateLocalManager = async (path, body = {}, pendingText = '已发送操作，等待本机服务响应…') => {
-    if (!managerToken || managerSending) return;
-    managerSending = true;
+  const mutateLocalManager = async (path, body = {}, pendingText = '已发送操作，等待本机服务响应…', autoApplyProfile = null) => {
+    if (!managerToken || managerMutation || managerSession.state !== 'connected' || managerPageHidden) return;
+    const controller = new AbortController();
+    managerMutation = controller;
+    pendingAutoApplyProfile = autoApplyProfile;
     clearManagerPoll();
-    lastManagerModelsKey = null;
+    managerSession.cancel();
     renderLocalManager();
     setManagerFeedback(pendingText);
-    const gen = managerGeneration;
+    const generation = managerGeneration;
     try {
-      const next = await MJLocalRuntimePairing.managerRequest(managerToken, path, { method: 'POST', body });
-      if (gen !== managerGeneration) return;
+      const next = await MJLocalRuntimePairing.managerRequest(managerToken, path, { method: 'POST', body, signal: controller.signal });
+      if (generation !== managerGeneration) return;
       managerSnapshot = next;
       if (next.operation?.state === 'failed') setManagerFeedback('操作失败：' + (next.operation.error || '请重试。'));
     } catch (error) {
-      if (gen !== managerGeneration) return;
-      if (error.status === 401 || error.code === 'UNAUTHORIZED') {
-        await disconnectLocalManager({ notifyServer: false, messageText: '本机管理会话已失效，请重新点「接管本机管理」。' });
+      if (generation !== managerGeneration) return;
+      if (managerSessionExpired(error)) {
+        await disconnectLocalManager({ messageText: managerExpiredMessage });
         return;
       }
-      setManagerFeedback(error.message || '操作失败，请重试。');
+      if (!error?.status || error.status >= 500) managerUnavailable();
+      else {
+        pendingAutoApplyProfile = null;
+        setManagerFeedback(error.message || '操作失败，请重试。');
+      }
     } finally {
-      if (gen === managerGeneration) {
-        managerSending = false;
-        lastManagerModelsKey = null;
+      if (generation === managerGeneration) {
+        managerMutation = null;
         renderLocalManager();
         scheduleManagerPoll();
       }
     }
   };
   const startManagerTakeover = async () => {
-    if (takeoverController) return;
+    if (takeoverController || managerToken) return;
     const controller = new AbortController();
     takeoverController = controller;
     const gen = ++managerGeneration;
@@ -1074,10 +1154,12 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
       if (gen !== managerGeneration || controller.signal.aborted) return;
       takeoverController = null;
       managerToken = result.token;
-      await writeSessionToken(managerToken);
-      setManagerFeedback('已接管本机模型管理！正在读取模型目录…');
+      managerSession.reset();
+      renderLocalManager();
+      setManagerFeedback('正在验证本机管理会话并读取模型目录…');
+      await queueManagerStorage(() => ext?.storage?.session?.set?.({ [LOCAL_MANAGER_SESSION_KEY]: result.token }));
+      if (gen !== managerGeneration) return;
       await refreshLocalManager({ silent: true });
-      if (gen === managerGeneration && managerToken) setManagerFeedback('已接管本机模型管理，可直接在下方安装、启停和切换模型。');
     } catch (error) {
       if (gen !== managerGeneration) return;
       takeoverController = null;
@@ -1098,17 +1180,17 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
   if ($('takeoverManager')) $('takeoverManager').onclick = () => startManagerTakeover();
   if ($('cancelTakeover')) $('cancelTakeover').onclick = () => { takeoverController?.abort(); };
   if ($('localRefreshManager')) $('localRefreshManager').onclick = () => refreshLocalManager({ silent: false });
-  if ($('localStopEngine')) $('localStopEngine').onclick = () => { pendingAutoApplyProfile = null; mutateLocalManager('/api/stop', {}, '正在停止分析服务…'); };
+  if ($('localStopEngine')) $('localStopEngine').onclick = () => mutateLocalManager('/api/stop', {}, '正在停止分析服务…');
   if ($('localDisconnectManager')) $('localDisconnectManager').onclick = () => disconnectLocalManager({ notifyServer: true, messageText: '已断开本机管理接管。' });
 
-  // Silently restore an existing browser-session takeover if permission is already granted.
+  const restoreGeneration = managerGeneration;
   Promise.resolve().then(async () => {
     const savedToken = await readSessionToken();
     if (!savedToken || managerToken || takeoverController) return;
     const hasPerm = typeof ext?.permissions?.contains === 'function'
       ? await ext.permissions.contains({ origins: ['http://127.0.0.1/*'] }).catch(() => false)
       : false;
-    if (!hasPerm || managerToken || takeoverController) return;
+    if (!hasPerm || restoreGeneration !== managerGeneration || managerToken || takeoverController) return;
     managerToken = savedToken;
     await refreshLocalManager({ silent: true });
   }).catch(() => {});
@@ -1118,11 +1200,22 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
     $('provider').onchange = (...args) => {
       const result = prevProviderChange(...args);
       if (currentProvider === 'mjai' && managerToken) refreshLocalManager({ silent: true });
-      else clearManagerPoll();
+      else scheduleManagerPoll();
       return result;
     };
   }
-  root.addEventListener?.('pagehide', () => { clearManagerPoll(); takeoverController?.abort(); });
+  root.addEventListener?.('pagehide', () => {
+    managerPageHidden = true;
+    clearManagerPoll();
+    managerSession.cancel();
+    takeoverController?.abort();
+  });
+  root.addEventListener?.('pageshow', event => {
+    if (!event.persisted) return;
+    managerPageHidden = false;
+    if (currentProvider === 'mjai') refreshLocalManager({ silent: true });
+    else scheduleManagerPoll();
+  });
 }
 
 if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
@@ -1325,11 +1418,7 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
       updatePermissionOrigins = [data.permissionOrigin];
     }
     if ($('updateReleasePage')) $('updateReleasePage').href = data.releasesPageUrl || DEFAULT_RELEASES_PAGE_URL;
-    if (data.latest?.runtimeAsset?.url) {
-      runtimeDownloadUrl = data.latest.runtimeAsset.url;
-      if ($('runtimeDownload')) $('runtimeDownload').href = runtimeDownloadUrl;
-      if ($('guideRuntimeDownload')) $('guideRuntimeDownload').href = runtimeDownloadUrl;
-    }
+    renderRuntimeDownload(data.latest);
     if ($('updateMeta')) {
       const targetLabel = data.target === 'firefox' ? 'Firefox' : 'Chromium';
       const profileSuffix = data.profile === 'chat' ? ' · Chat' : '';

@@ -1,5 +1,5 @@
 """Build allowlisted public-source and extension ZIPs, without private Git history."""
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import hashlib
 import json
@@ -161,7 +161,38 @@ def install_snapshot_dependencies(destination):
     subprocess.run([npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], cwd=destination, check=True)
 
 
-def main(output=None):
+def verify_release_runtime(archive, version):
+    expected = f'majsoul-model-manager-windows-x64-{version}.zip'
+    if archive.name != expected or not archive.is_file():
+        raise ValueError(f'Release requires a local {expected}')
+    with tempfile.TemporaryDirectory(prefix='majsoul-runtime-') as folder, ZipFile(archive) as package:
+        paths = set()
+        for item in package.infolist():
+            name = item.filename.removesuffix('/')
+            path = PurePosixPath(name)
+            kind = (item.external_attr >> 16) & 0o170000
+            if (not name or path.as_posix() != name or '\\' in name or
+                    any(part in {'', '.', '..'} or part.endswith(('.', ' ')) or
+                        re.search(r'[:<>"|?*\x00-\x1f]', part) for part in name.split('/')) or
+                    path.as_posix().casefold() in paths or kind not in {0, 0o100000, 0o040000}):
+                raise ValueError('Invalid runtime ZIP entry: ' + item.filename)
+            paths.add(name.casefold())
+        package.extractall(folder)
+        runtime = Path(folder)
+        manifest = json.loads((runtime / 'TOOLKIT-SHA256.json').read_text(encoding='utf-8'))
+        if manifest.get('profile') != 'bootstrap' or (runtime / 'installations').exists():
+            raise ValueError('Release runtime must be a bootstrap toolkit')
+        verify_code = ("require(process.argv[1]).verify(process.argv[2], {strict: true})"
+                       ".catch(error => {console.error(error.message); process.exitCode = 1;})")
+        subprocess.run(['node', '-e', verify_code, str(ROOT / 'scripts/verify-mortal-toolkit.cjs'), folder], check=True)
+        paired_sources = ['agent/model-manager.cjs', 'agent/manager-access.cjs', 'extension/adapters/mjai.js']
+        paired_sources += [path.relative_to(ROOT).as_posix() for path in (ROOT / 'agent/model-manager-ui').rglob('*') if path.is_file()]
+        for name in paired_sources:
+            if not (runtime / name).is_file() or (runtime / name).read_bytes() != (ROOT / name).read_bytes():
+                raise ValueError('Runtime does not match the selected source: ' + name)
+
+
+def main(output=None, release_runtime=None):
     verify()
     files = allowed_files()
     manifest = json.loads((ROOT / 'extension/manifest.json').read_text(encoding='utf-8'))
@@ -180,6 +211,19 @@ def main(output=None):
     output.mkdir(exist_ok=True)
     agent_project = (ROOT / 'extension/agent.js').is_file()
     project = package['name'] if agent_project else 'majsoul-observer'
+    runtime = None
+    if release_runtime is not None:
+        if not agent_project:
+            raise ValueError('The selected snapshot does not support a model manager release')
+        runtime = output / release_runtime.name
+        if runtime.resolve() == release_runtime.resolve():
+            verify_release_runtime(runtime, version)
+        else:
+            with tempfile.TemporaryDirectory(prefix='.runtime-release-', dir=output) as folder:
+                staged = Path(folder) / release_runtime.name
+                shutil.copyfile(release_runtime, staged)
+                verify_release_runtime(staged, version)
+                staged.replace(runtime)
     source = output / (project + '-source-' + version + '.zip')
     write_zip(source, [(path, project + '/' + path.relative_to(ROOT).as_posix()) for path in files])
     archives = [source]
@@ -188,6 +232,8 @@ def main(output=None):
         build_cmd = ['node', str(ROOT / 'scripts/build-extensions.mjs'), str(output)]
         if multi_target:
             build_cmd += ['--target', 'all']
+        if runtime:
+            build_cmd += ['--runtime-release-version', version]
         subprocess.run(build_cmd, check=True)
         profiles = [project, 'majsoul-collector']
         if (ROOT / 'extension/background-chat.js').is_file():
@@ -211,6 +257,8 @@ def main(output=None):
         extension_files += [(ROOT / name, name) for name in ['LICENSE', 'THIRD_PARTY_NOTICES.md']]
         write_zip(extension, extension_files)
         archives.append(extension)
+    if runtime:
+        archives.append(runtime)
     checksums = []
     for path in archives:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -225,8 +273,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base-ref', help='Read runtime and tests from a committed ref, excluding concurrent feature work')
     parser.add_argument('--snapshot-version', default='0.2.1', help='Version for an isolated base-ref snapshot')
+    parser.add_argument('--release-runtime', type=Path, help='Validate and include the Windows bootstrap ZIP, then embed its download link')
     args = parser.parse_args()
     if args.base_ref:
+        if args.release_runtime is not None:
+            parser.error('--release-runtime requires a clean export of the selected release commit')
         output = ROOT / 'dist'
         with tempfile.TemporaryDirectory(prefix='majsoul-public-') as folder:
             destination = Path(folder)
@@ -235,4 +286,4 @@ if __name__ == '__main__':
             ROOT = destination
             main(output)
     else:
-        main()
+        main(release_runtime=args.release_runtime)

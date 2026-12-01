@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>设置 · Majsoul Agent</title>
-<link rel="stylesheet" href="options.css"></head><body>
+<link rel="stylesheet" href="options.css"></head><body data-model-manager-release="">
 <div class="app-shell">
 <aside class="sidebar" aria-label="设置导航"><div class="sidebar-brand"><div class="brand"><span class="brand-mark" aria-hidden="true">雀</span><span class="brand-text"><strong>Majsoul Agent</strong></span></div></div><div class="sidebar-nav-wrap"><p class="nav-group-label" aria-hidden="true">配置模块</p><nav class="navigation" aria-label="设置页面"><button type="button" id="navChat" aria-current="page">模型管理</button><button type="button" id="navEngine"><span class="nav-title-row"><span>本地麻将模型</span><span class="nav-recommend-tag">推荐</span></span></button></nav></div><div class="sidebar-footer"><button type="button" id="headerCheckUpdate" class="header-update-btn sidebar-update-btn" title="版本与更新 · 检查新版本"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 11.5-3.5-3.5-3.5 3.5"/><path d="M12 16V8"/></svg><span id="headerCheckUpdateLabel">检查更新</span></button><div class="sidebar-footer-row"><span id="stateBadge" class="status-pill" data-active="false">未启用</span><button type="button" id="themeToggle" class="icon-btn" aria-label="切换深色模式" title="切换深色模式">深色</button></div></div></aside>
 <div class="app-content">
@@ -24,7 +24,7 @@
 <div class="lm-header"><div class="lm-title-group"><h3 id="engineSetupTitle">本机模型管理</h3><span id="localManagerBadge" class="status-pill" data-active="false">未接管</span></div><span class="step-meta">仅四麻半庄</span></div>
 <div id="localManagerConnectBox" class="lm-connect-box">
 <p class="step-desc">下载解压 Windows 运行包并双击 <code>start.cmd</code> 后，点下方按钮即可在当前页面直接管理模型（首次会自动打开一次本机确认页，确认后全程页内操作，无需再切独立页面）。</p>
-<div class="actions compact"><button type="button" id="takeoverManager" class="primary-secondary">接管本机管理</button><button type="button" id="cancelTakeover" hidden>取消等待</button><a id="runtimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">下载 Windows 运行包</a><a id="modelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开独立管理页</a></div>
+<div class="actions compact"><button type="button" id="takeoverManager" class="primary-secondary">接管本机管理</button><button type="button" id="cancelTakeover" hidden>取消等待</button><a id="runtimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">前往发布页查找 Windows 运行包</a><a id="modelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开独立管理页</a></div>
 </div>
 <div id="localManagerWorkspace" class="lm-workspace" hidden>
 <div class="lm-running" id="localRunningBar"><div class="lm-running-copy"><span class="lm-running-label">当前分析服务</span><strong id="localRunningState">未运行</strong></div><div class="actions compact lm-running-actions"><button type="button" id="localRefreshManager">刷新</button><button type="button" id="localStopEngine" class="danger-ghost" disabled>停止服务</button><button type="button" id="localDisconnectManager">断开接管</button></div></div>
@@ -47,7 +47,7 @@
 </aside>
 <details id="manualConnection" class="connection-group"><summary id="manualConnectionSummary">手动连接自备服务</summary>
 <div id="providerPresetGroup" class="field-group"><label for="providerPreset">服务商</label><select id="providerPreset"></select>
-<p class="hint">选择常用服务商自动填入地址与推荐模型；其他中转站或 OpenCode 兼容接口选「自定义」。</p></div>
+<p class="hint">选好服务商会自动填好地址和推荐模型，粘贴 API Key 保存即可；其他中转站选「自定义中转」。</p></div>
 <div class="field-group"><label for="endpoint">服务地址</label><input id="endpoint" class="mono-input" type="url" placeholder="https://api.deepseek.com" required>
 <p id="endpointHint" class="hint"></p></div>
 <div class="field-group"><label for="key" id="keyLabel">API Key</label><div class="secret-row"><input id="key" class="mono-input" type="password" autocomplete="off" placeholder="本地服务无需密钥时可留空" maxlength="4096"><button type="button" id="toggleKey" class="secret-toggle" aria-pressed="false" aria-label="显示密钥" title="显示"><svg class="icon-eye" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg><svg class="icon-eye-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg></button></div>
@@ -56,7 +56,7 @@
 <div id="presetModelChips" class="model-chips" hidden></div>
 <div id="discoveredModelsRow" class="discovered-row" hidden><select id="discoveredModels" aria-label="从服务商返回的模型中选择"><option value="">点击「获取列表」拉取可用模型</option></select></div></div>
 <div id="chatOptions">
-<div class="diag-test-bar"><button type="button" id="diagnose">测试连接</button><button type="button" id="cancelDiagnostic" hidden>取消测试</button><span class="hint">发送极短测试消息验证配置（不含牌局数据，可能产生极少费用）</span></div>
+<div class="diag-test-bar"><button type="button" id="diagnose">测试连接</button><button type="button" id="cancelDiagnostic" hidden>取消测试</button><span class="hint">仅测接口连通，不含牌局数据</span></div>
 <p id="diagnosticStatus" class="feedback-line" role="status" aria-live="polite"></p>
 <details class="inline-details"><summary>本机网关工具（Magpie / CC Switch）</summary>
 <p class="hint">仅在使用本机 Magpie 或 CC Switch 代理网关时需要；普通 API（如 DeepSeek / Qwen / OpenAI）无需操作。</p>
@@ -81,7 +81,7 @@
 <li>
 <strong>启动 Windows 运行包</strong>
 <span>下载解压运行包并双击 <code>start.cmd</code> 保持运行（扩展无法直接启动本地程序）。</span>
-<div class="actions compact guide-step-actions"><a id="guideRuntimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">下载 Windows 运行包</a><a id="guideModelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开本机管理页</a></div>
+<div class="actions compact guide-step-actions"><a id="guideRuntimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">前往发布页查找 Windows 运行包</a><a id="guideModelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开本机管理页</a></div>
 </li>
 <li>
 <strong>连接并启用推荐模型</strong>

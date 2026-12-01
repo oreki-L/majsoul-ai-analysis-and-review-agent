@@ -1,22 +1,6 @@
 (function (root) {
   'use strict';
   const text = content => typeof content === 'string' ? content : (content || []).filter(x => x.type === 'text').map(x => x.text).join('\n');
-  function protocolOf(config) {
-    if (['anthropic', 'openai-responses', 'gemini', 'openai-chat'].includes(config?.apiProtocol)) return config.apiProtocol;
-    if (typeof config?.endpoint === 'string') {
-      try {
-        const u = new URL(config.endpoint.trim());
-        const path = u.pathname.replace(/\/+$/, '').toLowerCase();
-        if (path.endsWith('/chat/completions')) return 'openai-chat';
-        if (path.endsWith('/responses')) return 'openai-responses';
-        if (path.endsWith('/messages') || path.endsWith('/anthropic') || path.endsWith('/anthropic/v1')) return 'anthropic';
-        if (u.hostname === 'api.anthropic.com') return 'anthropic';
-        if (/:generatecontent$/i.test(path)) return 'gemini';
-        if (u.hostname === 'generativelanguage.googleapis.com' && !path.includes('/openai')) return 'gemini';
-      } catch (_) {}
-    }
-    return 'openai-chat';
-  }
   function sanitizeGeminiSchema(schema) {
     if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return schema;
     const out = {};
@@ -152,7 +136,7 @@
     for (const key of ['max_tokens', 'max_completion_tokens', 'max_output_tokens', 'maxOutputTokens']) {
       if (Number.isFinite(options[key]) && Number.isFinite(request.maxTokens)) options[key] = Math.min(options[key], request.maxTokens);
     }
-    const proto = protocolOf(config);
+    const proto = config.apiProtocol;
     if (proto === 'anthropic') {
       const maxTokens = Number.isFinite(options.max_tokens) ? options.max_tokens : (Number.isFinite(request.maxTokens) ? request.maxTokens : 8192);
       const payload = {
@@ -162,8 +146,12 @@
         messages: anthropicMessages(request),
         ...(request.tools?.length ? { tools: request.tools.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.parameters })) } : {})
       };
-      if (options.thinking?.type === 'enabled' && Number.isInteger(options.thinking.budget_tokens) && maxTokens > options.thinking.budget_tokens) {
-        payload.thinking = options.thinking;
+      if (options.thinking?.type === 'enabled') {
+        if (maxTokens <= 1024) throw new Error('Anthropic 开启思考时，本轮输出上限须大于 1024。');
+        const configuredBudget = options.thinking.budget_tokens;
+        const budget = Math.min(Number.isInteger(configuredBudget) && configuredBudget >= 1024 ? configuredBudget : 16384,
+          Math.max(1024, Math.floor(maxTokens / 2)));
+        payload.thinking = { type: 'enabled', budget_tokens: budget };
       }
       return payload;
     }
@@ -300,15 +288,25 @@
     if (joinedText.length > 32000) throw new Error('模型分析结果过长，请重试。');
     return { text: joinedText };
   }
+  function responseProtocol(data, config) {
+    if (config?.apiProtocol) return config.apiProtocol;
+    if (data?.type === 'message') return 'anthropic';
+    if (!Array.isArray(data?.choices)) {
+      if (Array.isArray(data?.content)) return 'anthropic';
+      if (Array.isArray(data?.output)) return 'openai-responses';
+      if (Array.isArray(data?.candidates)) return 'gemini';
+    }
+    return 'openai-chat';
+  }
   function result(data, allowTools = false, config = null) {
-    const proto = protocolOf(config);
-    if (proto === 'anthropic' || (data && (data.type === 'message' || (Array.isArray(data.content) && !Array.isArray(data.choices))))) {
+    const proto = responseProtocol(data, config);
+    if (proto === 'anthropic') {
       return parseAnthropicResult(data, allowTools);
     }
-    if (proto === 'openai-responses' || (data && Array.isArray(data.output) && !Array.isArray(data.choices))) {
+    if (proto === 'openai-responses') {
       return parseResponsesResult(data, allowTools);
     }
-    if (proto === 'gemini' || (data && Array.isArray(data.candidates) && !Array.isArray(data.choices))) {
+    if (proto === 'gemini') {
       return parseGeminiResult(data, allowTools);
     }
     const choice = data?.choices?.[0], message = choice?.message;
@@ -341,13 +339,13 @@
     return { text: content };
   }
   function rawPreview(data, config = null) {
-    const proto = protocolOf(config);
-    if (proto === 'anthropic' || (data && (data.type === 'message' || (Array.isArray(data.content) && !Array.isArray(data.choices))))) {
+    const proto = responseProtocol(data, config);
+    if (proto === 'anthropic') {
       const blocks = Array.isArray(data?.content) ? data.content : [];
       const content = blocks.filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n');
       return { content: content || null, finishReason: typeof data?.stop_reason === 'string' ? data.stop_reason : null };
     }
-    if (proto === 'openai-responses' || (data && Array.isArray(data.output) && !Array.isArray(data.choices))) {
+    if (proto === 'openai-responses') {
       const textParts = (Array.isArray(data?.output) ? data.output : [])
         .filter(item => item?.type === 'message')
         .flatMap(item => Array.isArray(item.content) ? item.content : [])
@@ -356,7 +354,7 @@
       const content = textParts.length ? textParts.join('\n') : (typeof data?.output_text === 'string' ? data.output_text : '');
       return { content: content || null, finishReason: typeof data?.status === 'string' ? data.status : null };
     }
-    if (proto === 'gemini' || (data && Array.isArray(data.candidates) && !Array.isArray(data.choices))) {
+    if (proto === 'gemini') {
       const cand = Array.isArray(data?.candidates) ? data.candidates[0] : null;
       const parts = Array.isArray(cand?.content?.parts) ? cand.content.parts : [];
       const content = parts.filter(p => !p?.thought && typeof p?.text === 'string').map(p => p.text).join('\n');

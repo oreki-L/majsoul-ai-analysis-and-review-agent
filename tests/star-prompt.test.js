@@ -25,7 +25,7 @@ function createOptionsFixture({ initialStorage = {}, initialLocalStorage = {} } 
       textContent: '',
       children: [],
       attributes: {},
-      replaceChildren() { this.children = []; },
+      replaceChildren(...children) { this.children = children; },
       appendChild(item) { this.children.push(item); },
       setAttribute(name, value) { this.attributes[name] = value; },
       removeAttribute(name) { delete this.attributes[name]; if (name === 'href') this.href = ''; }
@@ -69,7 +69,7 @@ function createOptionsFixture({ initialStorage = {}, initialLocalStorage = {} } 
     document: {
       getElementById: id => elements.get(id),
       body: { appendChild() {} },
-      createElement: () => ({ value: '', textContent: '', click() {}, remove() {} })
+      createElement: () => ({ value: '', textContent: '', children: [], appendChild(item) { this.children.push(item); }, click() {}, remove() {} })
     },
     chrome: api,
     MJModelEndpoint: require('../extension/adapters/model-endpoint.js'),

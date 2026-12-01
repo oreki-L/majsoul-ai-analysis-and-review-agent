@@ -22,6 +22,9 @@
     } catch (_) {}
     return 'openai-chat';
   }
+  function resolveConfig(config) {
+    return { ...config, apiProtocol: apiProtocol(config) };
+  }
   function endpoint(value, protocol) {
     const u = parseBaseUrl(value);
     const resolved = apiProtocol(value, protocol);
@@ -164,8 +167,8 @@
       if (thinking) out.reasoning_effort = 'medium';
     } else if (mode === 'anthropic') {
       if (thinking) {
+        if (max <= 1024) throw Object.assign(new Error('Anthropic 开启思考时，输出上限须大于 1024。'), { code: 'THINKING_BUDGET' });
         const budget = Math.max(1024, Math.min(Math.floor(max / 2), 16384));
-        if (max <= budget) throw new Error('Anthropic 开启思考时，输出上限须大于 1024。');
         out.thinking = { type: 'enabled', budget_tokens: budget };
       }
     }
@@ -180,7 +183,7 @@
       options?.thinkingConfig?.includeThoughts === true
     );
   }
-  const api = { apiProtocol, endpoint, requestUrl, modelsUrl, permissionOrigin, headers, supportsThinking, thinkingModeFor, usesMaxCompletionTokens, defaultMaxTokens, outputOptions, isThinkingEnabled };
+  const api = { apiProtocol, resolveConfig, endpoint, requestUrl, modelsUrl, permissionOrigin, headers, supportsThinking, thinkingModeFor, usesMaxCompletionTokens, defaultMaxTokens, outputOptions, isThinkingEnabled };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MJModelEndpoint = api;
 })(globalThis);

@@ -8,7 +8,7 @@
     NETWORK: '无法连接模型接口，请检查地址、网络与服务状态。', HTTP: '接口请求失败，请检查凭据、模型与服务状态。',
     AUTH: '接口鉴权失败，请检查 Bearer 标识、API Key 或服务授权。', MODEL: '接口拒绝模型、路径或请求参数；请检查模型 ID，以及服务是否支持 function tools。',
     RESPONSE: '接口响应格式无效或过大。', TOOLS: '模型未完成预期的 function tool 调用。', JSON: '模型最终回答未通过 JSON 最小合同校验。',
-    IDENTITY: '服务响应未能确认 Magpie 身份。'
+    IDENTITY: '服务响应未能确认 Magpie 身份。', THINKING_BUDGET: 'Anthropic 开启思考时，输出上限须大于 1024。'
   };
   const fail = code => Object.assign(new Error(errors[code]), { code });
   function create({ permissions, fetchModel, timeoutMs = 25000 } = {}) {
@@ -49,10 +49,10 @@
         } catch (error) { check(); throw fail('RESPONSE'); }
       }
       try {
-        const config = message.config;
-        if (!config || config.provider === 'mjai' || typeof config.endpoint !== 'string' || config.endpoint.length > 2048 ||
+        const config = endpoint.resolveConfig(message.config);
+        if (config.provider === 'mjai' || typeof config.endpoint !== 'string' || config.endpoint.length > 2048 ||
           (config.apiKey !== undefined && (typeof config.apiKey !== 'string' || config.apiKey.length > 4096))) throw fail('INVALID');
-        const protocol = typeof endpoint.apiProtocol === 'function' ? endpoint.apiProtocol(config) : 'openai-chat';
+        const protocol = config.apiProtocol;
         let url;
         try { url = endpoint.endpoint(config.endpoint, protocol); } catch (_) { throw fail('INVALID'); }
         if (!await wait(permissions.contains({ origins: [endpoint.permissionOrigin(url.href, protocol)] }))) throw fail('PERMISSION');
@@ -94,8 +94,9 @@
         let postUrl;
         try { postUrl = typeof endpoint.requestUrl === 'function' ? endpoint.requestUrl(config) : url; } catch (_) { throw fail('INVALID'); }
         let outputOptions;
-        try { outputOptions = endpoint.outputOptions(config); } catch (_) { throw fail('INVALID'); }
-        const request = { maxTokens: 1024, systemPrompt: 'This is an artificial connectivity diagnostic. First call diagnostic_echo with {"value":"ping"}. After its tool result, reply only with {"ok":true,"echo":"pong"}. Do not perform other actions.',
+        try { outputOptions = endpoint.outputOptions(config); } catch (error) { throw fail(error.code === 'THINKING_BUDGET' ? error.code : 'INVALID'); }
+        const maxTokens = protocol === 'anthropic' && outputOptions.thinking?.type === 'enabled' ? 2048 : 1024;
+        const request = { maxTokens, systemPrompt: 'This is an artificial connectivity diagnostic. First call diagnostic_echo with {"value":"ping"}. After its tool result, reply only with {"ok":true,"echo":"pong"}. Do not perform other actions.',
           messages: [{ role: 'user', content: 'Run the fixed artificial diagnostic now.' }],
           tools: [{ name: 'diagnostic_echo', description: 'Return the fixed harmless diagnostic response. No side effects.', parameters: { type: 'object', properties: { value: { type: 'string', enum: ['ping'] } }, required: ['value'], additionalProperties: false } }] };
         const post = req => json(postUrl.href, { method: 'POST', headers, body: JSON.stringify(transport.body(req, config, outputOptions)) });

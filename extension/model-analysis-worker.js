@@ -128,7 +128,8 @@
           }
           if (hybrid && !c?.model?.trim()) throw new Error('独立 LLM 解释服务未配置。');
           // Each service has its own endpoint, credential and permission check.
-          const llmProtocol = root.MJModelEndpoint.apiProtocol ? root.MJModelEndpoint.apiProtocol(c) : 'openai-chat';
+          c = root.MJModelEndpoint.resolveConfig(c);
+          const llmProtocol = c.apiProtocol;
           const llmUrl = root.MJModelEndpoint.requestUrl ? root.MJModelEndpoint.requestUrl(c) : root.MJModelEndpoint.endpoint(c.endpoint, llmProtocol);
           if (!await permissions.contains({ origins: [root.MJModelEndpoint.permissionOrigin(llmUrl.href, llmProtocol)] })) throw new Error('LLM 解释接口权限未授予。');
           checkCancelled();

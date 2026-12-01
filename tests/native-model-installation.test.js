@@ -10,16 +10,25 @@ async function fixture(t, entries = ['akagi-native.exe', 'sources/LICENSE'], aft
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'native-install-'));
   t.after(() => fs.rm(temporary, { recursive: true, force: true }));
   const zip = path.join(temporary, 'runtime.zip');
-  const spec = path.join(temporary, 'entries.json');
-  await fs.writeFile(spec, JSON.stringify(entries));
-  const script = path.join(temporary, 'zip.ps1');
-  await fs.writeFile(script, `param($Out,$Spec)
+  const script = `
+$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
-$stream=[IO.File]::Open($Out,[IO.FileMode]::CreateNew)
-$zip=New-Object IO.Compression.ZipArchive($stream,[IO.Compression.ZipArchiveMode]::Create)
-try { foreach($name in (Get-Content -LiteralPath $Spec -Raw | ConvertFrom-Json)) { $entry=$zip.CreateEntry($name); $output=$entry.Open(); try {$bytes=[Text.Encoding]::UTF8.GetBytes('native fixture');$output.Write($bytes,0,$bytes.Length)} finally {$output.Dispose()} } } finally {$zip.Dispose();$stream.Dispose()}
-`);
-  execFileSync('powershell.exe', ['-NoProfile', '-File', script, zip, spec], { windowsHide: true });
+$stream = [IO.File]::Open($env:MJ_NATIVE_FIXTURE_ZIP, [IO.FileMode]::CreateNew)
+try {
+  $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
+  try {
+    $bytes = [Text.Encoding]::UTF8.GetBytes('native fixture')
+    foreach ($name in (ConvertFrom-Json -InputObject $env:MJ_NATIVE_FIXTURE_ENTRIES)) {
+      $output = $zip.CreateEntry($name).Open()
+      try { $output.Write($bytes, 0, $bytes.Length) } finally { $output.Dispose() }
+    }
+  } finally { $zip.Dispose() }
+} finally { $stream.Dispose() }
+`;
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    windowsHide: true,
+    env: { ...process.env, MJ_NATIVE_FIXTURE_ZIP: zip, MJ_NATIVE_FIXTURE_ENTRIES: JSON.stringify(entries) }
+  });
   const archive = await fs.readFile(zip), bytes = Buffer.from('native fixture');
   const source = { repository: 'https://github.com/shinkuan/Akagi', files: [{ name: 'akagi4p.safetensors', size: bytes.length, sha256: hash(bytes), url: 'https://fixture.invalid/weights' }], runtime: { id: catalog.models.find(p => p.id === id).runtimeFamily, buildId: 'fixture-only', executable: 'akagi-native.exe', archive: { name: 'runtime.zip', size: archive.length, sha256: hash(archive), url: 'https://fixture.invalid/runtime' }, files: ['akagi-native.exe', 'sources/LICENSE'].map(name => ({ name, size: bytes.length, sha256: hash(bytes) })) } };
   const originalSource = registry.sourceFor;
