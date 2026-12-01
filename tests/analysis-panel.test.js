@@ -923,7 +923,9 @@ test('first-run non-intrusive coachmark points directly to model-settings beside
   assert.doesNotMatch(p1.html(), /analysis-onboarding-overlay/);
   assert.match(p1.html(), /analysis-coachmark is-point-up-right/);
   assert.match(p1.html(), /id="model-settings" class="analysis-model-config is-highlighted"/);
-  assert.match(p1.html(), /跳过教程/);
+  assert.match(p1.html(), /首次使用/);
+  assert.match(p1.html(), /接入你自己的 API/);
+  assert.match(p1.html(), /id="analysis-onboarding-skip"[^>]*>跳过<\/button>/);
   p1.element('analysis-onboarding-skip').onclick();
   assert.doesNotMatch(p1.html(), /analysis-coachmark/);
   p1.destroy();

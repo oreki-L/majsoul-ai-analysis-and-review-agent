@@ -88,13 +88,13 @@ function fields(provider) { return { provider, enabled: $('enabled').checked, en
 function updateThinking() {
   const supported = currentProvider === 'chat' && MJModelEndpoint.supportsThinking($('endpoint').value.trim(), $('model').value.trim());
   $('thinking').disabled = !supported;
-  $('thinkingHint').textContent = supported ? '默认关闭；开启后可能增加耗时和费用。' : '思考开关仅支持 DeepSeek 官方接口；经网关不会发送关闭思考参数，请在网关设置，并确认输出上限。';
+  $('thinkingHint').textContent = supported ? '开启后可能增加耗时与费用。' : '仅支持 DeepSeek 官方接口；经网关请直接在网关侧配置。';
 }
 function show(provider) {
   const c = drafts[provider] || defaults(provider), engine = provider === 'mjai';
   currentProvider = provider;
   if ($('pageTitle')) $('pageTitle').textContent = engine ? '本地麻将模型' : '模型管理';
-  if ($('pageDescription')) $('pageDescription').textContent = engine ? '安装、启动并连接本地麻将模型。' : '连接已有的模型服务。';
+  if ($('pageDescription')) $('pageDescription').textContent = engine ? '本机运行 Mortal / Akagi 四麻引擎。' : '连接自有大模型 API。';
   for (const [id, active] of [['navChat', !engine], ['navEngine', engine]]) {
     const tab = $(id);
     if (tab) { if (active && !$('modelSettings')?.hidden) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current'); }

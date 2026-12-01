@@ -1,5 +1,5 @@
 <main id="channelSettings" hidden aria-labelledby="channelTitle">
-<div class="page-heading"><div class="heading-copy"><h1 id="channelTitle" tabindex="-1">聊天分享</h1><p class="channel-subtitle">将整盘复盘摘要或整场结算结果推送至飞书群或自定义 HTTPS Webhook。</p></div></div>
+<div class="page-heading"><div class="heading-copy"><h1 id="channelTitle" tabindex="-1">聊天分享</h1><p class="channel-subtitle">推送复盘摘要或终局战绩到飞书群 / Webhook。</p></div></div>
 <p id="channelStatus" role="status" aria-live="polite"></p>
 <div class="actions compact" id="channelUnavailable" hidden><button id="channelReload" type="button">重新读取</button></div>
 <fieldset id="channelControls" class="channel-controls" disabled>
@@ -15,7 +15,7 @@
 <section class="form-section channel-section" aria-labelledby="channelSendTitle">
 <h2 id="channelSendTitle">发送开关</h2><div class="section-content">
 <label class="switch-line channel-switch"><span>允许发送</span><input id="channelEnabled" type="checkbox"></label>
-<p class="hint">关闭后不再发起新投递，不能撤回已发出的消息。</p>
+<p class="hint">关闭后不再发起新推送。</p>
 </div></section>
 <section class="form-section channel-section" aria-labelledby="channelTargetTitle">
 <h2 id="channelTargetTitle">发送目标</h2><div class="section-content">
@@ -43,7 +43,7 @@
 </div></section>
 <section class="form-section channel-section" aria-labelledby="channelDeliveryTitle">
 <h2 id="channelDeliveryTitle">投递记录</h2><div class="section-content">
-<p class="hint channel-delivery-note">“平台已受理”不代表已读。“结果不明”可能已送达，重发可能产生重复消息。</p>
+<p class="hint channel-delivery-note">「结果不明」可能已送达，重发或产生重复消息。</p>
 <div id="channelDeliveries" class="channel-list"></div>
 <div class="actions compact"><button id="channelRefresh" type="button">刷新状态</button><button id="channelClear" type="button" class="danger-ghost">清除投递记录</button></div>
 </div></section>

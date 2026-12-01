@@ -2,38 +2,36 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>模型管理 · 雀魂助手</title>
 <link rel="stylesheet" href="options.css"></head><body>
 <div class="app-shell">
-<aside class="sidebar" aria-label="设置导航"><div class="sidebar-brand"><div class="brand"><span class="brand-mark" aria-hidden="true">雀</span><span class="brand-text"><strong>雀魂助手</strong><span class="brand-sub">设置台</span></span></div></div><div class="sidebar-nav-wrap"><p class="nav-group-label" aria-hidden="true">配置模块</p><nav class="navigation" aria-label="设置页面"><button type="button" id="navChat" aria-current="page">模型管理</button><button type="button" id="navEngine">本地麻将模型</button></nav></div><div class="sidebar-footer"><span id="stateBadge" class="status-pill" data-active="false">分析已关闭</span><button type="button" id="themeToggle" class="icon-btn" aria-label="切换深色模式" title="切换深色模式">深色</button></div></aside>
+<aside class="sidebar" aria-label="设置导航"><div class="sidebar-brand"><div class="brand"><span class="brand-mark" aria-hidden="true">雀</span><span class="brand-text"><strong>雀魂助手</strong><span class="brand-sub">设置台</span></span></div></div><div class="sidebar-nav-wrap"><p class="nav-group-label" aria-hidden="true">配置模块</p><nav class="navigation" aria-label="设置页面"><button type="button" id="navChat" aria-current="page">模型管理</button><button type="button" id="navEngine"><span class="nav-title-row"><span>本地麻将模型</span><span class="nav-recommend-tag">推荐</span></span></button></nav></div><div class="sidebar-footer"><span id="stateBadge" class="status-pill" data-active="false">分析已关闭</span><button type="button" id="themeToggle" class="icon-btn" aria-label="切换深色模式" title="切换深色模式">深色</button></div></aside>
 <div class="app-content">
 <main id="modelSettings">
-<div class="page-heading"><div class="heading-copy"><h1 id="pageTitle">模型管理</h1><p id="pageDescription">连接已有的模型服务。</p></div><span id="dirtyBadge" class="dirty-pill" hidden>有未保存的更改</span></div>
-<p class="notice"><span class="notice-mark" aria-hidden="true">提示</span><span>开启模型调用后，公开牌局信息和自家手牌会发送至所选服务，可能产生费用。</span></p>
+<div class="page-heading"><div class="heading-copy"><h1 id="pageTitle">模型管理</h1><p id="pageDescription">连接自有大模型 API。</p></div><span id="dirtyBadge" class="dirty-pill" hidden>有未保存的更改</span></div>
+<p class="notice"><span class="notice-mark" aria-hidden="true">提示</span><span>开启后公开牌局与自家手牌会发送至所选服务，可能产生费用。</span></p>
 <div class="workspace-grid">
 <div class="primary-column">
 <form id="config" class="config-card">
 <div class="provider-select" aria-hidden="true"><label for="provider">服务类型</label><select id="provider" tabindex="-1"><option value="chat">模型服务</option><option value="mjai">本地引擎</option></select></div>
-<section class="form-section"><div class="section-head"><h2>分析设置</h2><p class="section-lead">配置连接参数后需点击下方“保存设置”生效。</p></div><div class="section-content">
-<label class="switch-line master-switch"><span class="switch-copy"><span>开启模型分析</span><span class="switch-sub">保存后在牌局面板打开“调用模型”即可实时生效</span></span><input id="enabled" type="checkbox"></label>
+<section class="form-section"><div class="section-head"><h2>分析设置</h2></div><div class="section-content">
+<label class="switch-line master-switch"><span class="switch-copy"><span>开启模型分析</span><span class="switch-sub">保存后在牌局面板勾选「调用模型」生效</span></span><input id="enabled" type="checkbox"></label>
 <section id="profilesPanel" class="sub-panel">
 <label for="profile">已保存的配置</label><select id="profile"></select>
 <details class="inline-details"><summary>管理配置与预设</summary>
 <label for="profileName">配置名称</label><input id="profileName" maxlength="40" placeholder="例如：直连 / 本机网关">
 <div class="actions compact"><button type="button" id="newProfile">新增配置</button><button type="button" id="magpiePreset">Magpie 预设</button><button type="button" id="ccSwitchPreset">CC Switch 预设</button><button type="button" id="deleteProfile" class="danger-ghost">删除此配置</button></div>
-<p class="hint">选择或编辑配置后，保存设置才会应用。切换配置会自动关闭分析。</p></details>
+<p class="hint">切换配置会自动关闭分析，保存后生效。</p></details>
 </section>
-<p id="providerHint" class="hint provider-hint"></p>
 <aside id="engineSetup" class="engine-setup" hidden aria-labelledby="engineSetupTitle">
-<div class="step-block"><div class="step-head"><span class="step-badge" aria-hidden="true">1</span><div><h3 id="engineSetupTitle">安装并启动模型</h3><p class="hint">先解压运行包并启动，再进入本机管理页安装和启动模型。</p></div></div>
+<div class="step-block"><div class="step-head"><span class="step-badge" aria-hidden="true">1</span><h3 id="engineSetupTitle">安装并启动模型</h3></div>
 <p class="link-row"><a id="modelManager" class="action-link" target="_blank" rel="noopener noreferrer">打开本机管理页</a><a id="runtimeDownload" class="text-link" target="_blank" rel="noopener noreferrer">下载 Windows 运行包</a></p></div>
-<div class="step-block connect-heading"><div class="step-head"><span class="step-badge" aria-hidden="true">2</span><div><h3>连接扩展到所选模型</h3><p class="hint">选择已启动的同一模型。社区 v4 和 Akagi v3 仅支持四人半庄。</p></div></div>
-<label for="engineProfile">本地模型</label><select id="engineProfile"></select>
+<div class="step-block connect-heading"><div class="step-head"><span class="step-badge" aria-hidden="true">2</span><h3>连接本地模型</h3><span class="step-meta">仅四麻半庄</span></div>
+<select id="engineProfile" aria-label="本地模型"></select>
 <div class="actions compact"><button type="button" id="connectRuntime" class="primary-secondary">连接所选模型</button><button type="button" id="cancelRuntime">取消连接</button></div></div>
-<details class="inline-details"><summary>安装与使用说明</summary>
-<p class="hint">先解压运行包并双击 <code>start.cmd</code>。连接时在管理页允许本扩展；连接只更新草稿，不开启分析。切换模型后请重新连接。</p>
-<p class="hint">可以不安装任何模型。下载、删除和启停由本机管理页明确操作，切换保留已安装资产。运行包与扩展分别安装；启动管理页不会安装模型或运行推理。</p>
-<p class="hint">两个社区 v4 模型共用已验证的运行库。限定人工局面验证不等于整场兼容、官网 4.1 或牌力认证。VoidShine 作者不推荐排位。</p>
-<p class="hint">保存并授予接口权限后，在牌局面板授权信息与自家手牌，确认座位后选择“综合攻守”并手动分析。</p>
-<a id="engineGuide" class="text-link" target="_blank" rel="noopener noreferrer">下载、检查与启动指南</a></details>
-<label class="switch-line engine-explain"><span class="switch-copy"><span>使用模型服务解释引擎建议</span><span class="switch-sub">引擎先显示动作，LLM 仅做讲解且不改写首选</span></span><input id="engineExplain" type="checkbox"></label>
+<label class="switch-line engine-explain"><span class="switch-copy"><span>用大模型讲解引擎建议</span><span class="switch-sub">引擎定出牌，大模型只做解释</span></span><input id="engineExplain" type="checkbox"></label>
+<details class="inline-details"><summary>更多说明与指南</summary>
+<p id="providerHint" class="hint"></p>
+<p class="hint">解压运行包并双击 <code>start.cmd</code> 后在管理页安装和启停模型；连接只更新草稿，切换模型后请重新连接。</p>
+<p class="hint">社区 v4 权重共用已验证运行库，限定人工局面验证不等于整场兼容、官网 4.1 或牌力认证；VoidShine 作者不推荐排位。</p>
+<a id="engineGuide" class="text-link" target="_blank" rel="noopener noreferrer">完整安装与排障指南</a></details>
 </aside>
 <details id="manualConnection" class="connection-group"><summary id="manualConnectionSummary">手动连接自备服务</summary>
 <div class="field-group"><label for="endpoint">服务地址</label><input id="endpoint" class="mono-input" type="url" placeholder="https://api.openai.com/v1" required>
@@ -45,14 +43,14 @@
 <details class="inline-details"><summary>模型发现与连接测试</summary>
 <div class="actions compact"><button type="button" id="magpieHello">识别 Magpie</button><button type="button" id="loadModels">加载标准 / Magpie 模型</button><button type="button" id="loadCcSwitchModels">加载 CC Switch Codex 目录</button></div>
 <label for="discoveredModels">服务返回的模型</label><select id="discoveredModels"><option value="">请选择</option></select>
-<p class="hint">也可手填模型名称。模型目录存在不代表支持工具。</p>
+<p class="hint">也可手填模型名称。</p>
 <details class="inline-details nested-details"><summary>Magpie 与 CC Switch 说明</summary><p class="hint">Magpie 适用于自主运行的网关，默认 http://127.0.0.1:3425/v1。Bearer 标识 magpie-majsoul-agent 不是上游 API Key，也不提供额度。模型 ID 原样发送，路由费用未知。</p><p class="hint">CC Switch 为可选实验接入，默认 http://127.0.0.1:15721/v1；须自行启用 Codex 路由并选支持 Chat Completions 的上游。调用共用 Codex 供应商、切换与用量统计，没有独立应用隔离。预设密钥留空，不读取桌面凭据；本机服务要求鉴权时请自行填写。Codex 目录可能为空，模型 ID 与 ccs- 前缀须原样保留。真实云模型及全面兼容仍未验证。</p></details>
-<div class="actions compact"><button type="button" id="diagnose">发送测试请求（可能收费）</button><button type="button" id="cancelDiagnostic">取消测试</button></div><p class="hint">仅发送人工测试内容，不含牌局或历史。测试通过不代表麻将分析质量或所有输出均兼容。</p><p id="diagnosticStatus" class="feedback-line" role="status" aria-live="polite"></p></details>
+<div class="actions compact"><button type="button" id="diagnose">发送测试请求（可能收费）</button><button type="button" id="cancelDiagnostic">取消测试</button></div><p class="hint">仅发送测试文本，不含牌局或历史。</p><p id="diagnosticStatus" class="feedback-line" role="status" aria-live="polite"></p></details>
 <details class="inline-details"><summary>高级设置与费用估算</summary>
 <label class="switch-line compact-switch"><span>开启思考</span><input id="thinking" type="checkbox"></label><p id="thinkingHint" class="hint"></p>
 <label for="maxTokens">输出上限（tokens）</label><input id="maxTokens" class="mono-input" type="number" min="1" max="393216" step="1" required>
-<p class="hint">包含思考与正文；实际可用上限以模型为准。模型分析使用本局连续会话，本地只读工具默认开启，API 需支持 tools。</p>
-<details class="inline-details nested-details"><summary>费用估算（每百万 token 价格）</summary><p class="hint">填写每百万 token 的价格；未知项留空。不会自动查询价格或换算币种。</p>
+<p class="hint">含思考与正文，以模型上限为准；API 需支持 tools。</p>
+<details class="inline-details nested-details"><summary>费用估算（每百万 token 价格）</summary><p class="hint">按每百万 token 填写，未知项留空。</p>
 <label for="priceCurrency">币种</label><input id="priceCurrency" placeholder="例如 USD 或 CNY" maxlength="16"><div class="price-grid"><div><label for="priceInput">未缓存输入</label><input id="priceInput" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label for="priceOutput">输出（含思考）</label><input id="priceOutput" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label for="priceCacheRead">缓存读取</label><input id="priceCacheRead" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label for="priceCacheWrite">缓存写入</label><input id="priceCacheWrite" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div></div></details></details>
 </div></details>
 </div></section>
@@ -60,39 +58,37 @@
 </form>
 </div>
 <aside class="side-rail" aria-label="扩展工具与状态">
-<details class="lower-section onboarding-card" id="mortalGuideSection" open><summary>新手上手：配置推荐 Mortal 模型</summary><div class="section-body">
-<div class="guide-recommend"><span class="guide-tag">推荐模型</span><strong>Yuchen1457/mortal-582500</strong><p class="hint">当前目录中训练步数最高的社区 Mortal v4 权重（124.7 MiB，仅限四人半庄；社区 v4 不等于官网 Mortal 4.1）。若想免 Python 轻装体验，可选 2.5 MiB 的 Akagi v3 native。</p></div>
+<details class="lower-section onboarding-card" id="mortalGuideSection" open><summary>首次使用：配置推荐 Mortal 模型</summary><div class="section-body">
+<div class="guide-recommend"><span class="guide-tag">推荐</span><strong>Yuchen1457/mortal-582500</strong><p class="hint">社区 Mortal v4 权重（124.7 MiB）；轻量免 Python 可选 Akagi v3。</p></div>
 <ol class="guide-steps">
-<li><strong>启动运行包</strong><span>下载并完整解压 Windows 便携运行包，双击 <code>start.cmd</code>（自带 Node，无需自装 Python），保持窗口开启。</span></li>
-<li><strong>安装并启动模型</strong><span>在自动打开的本机管理页找到 <strong>Yuchen1457/mortal-582500</strong>，依次点击「安装」→「启动分析」。</span></li>
-<li><strong>扩展一键配对</strong><span>点击下方「一键预选」，再点「连接所选模型」，随后到本机管理页点击「允许连接当前模型」。</span></li>
-<li><strong>可选：开启 LLM 讲解</strong><span>先在「模型管理」保存自己的 LLM 接口，再勾选「使用模型服务解释引擎建议」，让 AI 解释引擎为何如此出牌。</span></li>
-<li><strong>保存并回到牌桌</strong><span>勾选「开启模型分析」并点「保存设置」，回到雀魂四麻半庄牌局打开悬浮卡中的「调用模型」即可使用。</span></li>
+<li><strong>启动运行包</strong><span>解压 Windows 运行包，双击 <code>start.cmd</code> 保持运行。</span></li>
+<li><strong>安装并启动</strong><span>在管理页安装推荐模型并点击「启动分析」。</span></li>
+<li><strong>配对连接</strong><span>点下方「一键预选」→「连接所选模型」，在管理页允许。</span></li>
+<li><strong>保存使用</strong><span>打开「开启模型分析」并保存，在牌局面板勾选「调用模型」。</span></li>
 </ol>
 <div class="actions compact guide-actions"><button type="button" id="quickSelectBestMortal" class="primary-secondary">一键预选 Yuchen 582500</button><a id="guideRuntimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">下载运行包</a><a id="guideModelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开本机管理页</a></div>
 </div></details>
 <details class="lower-section" id="updateSection"><summary>版本与更新</summary><div class="section-body">
 <p id="updateMeta" class="hint update-meta"></p>
 <label class="switch-line compact-switch"><span>每日自动检查更新提醒</span><input id="autoCheckUpdate" type="checkbox"></label>
-<p class="hint">默认关闭；开启后最多每 24 小时核对一次 GitHub Release。</p>
+<p class="hint">开启后每 24 小时检查一次 GitHub Release。</p>
 <div class="actions compact update-actions"><button type="button" id="checkUpdate" class="primary-secondary">立即检查更新</button><a id="updateReleasePage" class="action-link" target="_blank" rel="noopener noreferrer">GitHub Releases</a></div>
 <p id="updateStatus" class="feedback-line" role="status" aria-live="polite"></p>
 <div id="updateResult" class="update-result" hidden>
 <p id="updateHeadline" class="update-headline"></p>
 <p class="link-row update-links"><a id="updateDownload" class="action-link" target="_blank" rel="noopener noreferrer" hidden>下载当前平台压缩包</a><a id="updateChecksum" class="text-link" target="_blank" rel="noopener noreferrer" hidden>查看 SHA256SUMS</a></p>
 <pre id="updateNotes" class="update-notes" hidden></pre>
-<p class="hint update-upgrade-guide">保数据覆盖升级：下载新版 ZIP 后，解压<strong>覆盖原扩展目录</strong>，再到浏览器扩展管理页（<code>chrome://extensions</code> / <code>edge://extensions</code> / Firefox <code>about:debugging</code>）点击刷新／重载，即可保留本机模型配置、API Key 与对局历史；请勿先删除扩展再重装。</p>
+<p class="hint update-upgrade-guide">覆盖升级：解压新版 ZIP <strong>覆盖原扩展目录</strong>后在扩展页重载，保留全部配置与历史（请勿先删再装）。</p>
 </div>
 </div></details>
-<details class="lower-section"><summary>用量与本地会话</summary><div class="section-body"><p class="hint">用量记录保存在本机，不包含提示词、牌局正文或密钥。</p><div class="actions compact"><button type="button" id="exportUsage">导出用量记录</button><button type="button" id="clearAgentData" class="danger-ghost">清除会话与用量</button></div></div></details>
+<details class="lower-section"><summary>用量与本地会话</summary><div class="section-body"><p class="hint">仅存本机统计，不含牌局内容或密钥。</p><div class="actions compact"><button type="button" id="exportUsage">导出用量记录</button><button type="button" id="clearAgentData" class="danger-ghost">清除会话与用量</button></div></div></details>
 <details class="lower-section"><summary id="memoryTitle">整场记忆学习</summary><div class="section-body">
 <label class="switch-line compact-switch"><span>采集并学习本机自家实战行为</span><input id="memoryEnabled" type="checkbox"></label>
-<p class="hint">仅采集开启后的本人 live 实战；观看、牌谱和历史复盘不会自动学为自己。换账号前请关闭或清除。</p>
-<p class="hint">整场结束且覆盖可靠的完整小局与动作达到门槛后，才使用当前自配模型额外请求总结。默认只新增待确认候选，可能产生额外费用。</p>
-<details class="inline-details nested-details"><summary>学习门槛与费用说明</summary><p class="hint">明确整场东风或半庄结束，且至少有 3 个覆盖可靠的完整小局、20 个完整自家动作时，才请求一次总结。额外 token 和费用单列在任务记录。实时分析优先；浏览器关闭或 worker 休眠不保证后台继续，未知请求不会自动重试。</p><p class="hint">修正、删除或清除记忆会取消旧会话，防止旧版本重新写回。</p></details>
+<p class="hint">仅采集开启后的本人实战；整场达门槛后按当前模型生成待确认总结，可能产生额外费用。</p>
+<details class="inline-details nested-details"><summary>门槛与说明</summary><p class="hint">完整东风或半庄结束，且至少 3 个可靠小局、20 个完整自家动作时请求总结；观看与复盘不采集，换账号前请关闭或清除。</p><p class="hint">修正、删除或清除记忆会取消旧会话，防止旧版本重新写回。</p></details>
 <label for="memoryPreference">明确偏好（最多 300 字）</label><textarea id="memoryPreference" maxlength="300" rows="3" placeholder="例如：解释时先说明安全依据，再说明牌效率。"></textarea>
 <div class="actions compact"><button type="button" id="memorySave">保存偏好</button><button type="button" id="memoryRefresh">刷新</button><button type="button" id="memoryClear" class="danger-ghost">清除记忆</button></div>
-<p class="hint">关闭学习会停止采集和自动总结；已保存记忆仍可查看、删除并用于后续解释。</p><div id="memoryEntries" class="memory-entries"></div>
+<p class="hint">关闭后停止采集，已有记忆仍保留。</p><div id="memoryEntries" class="memory-entries"></div>
 <details class="inline-details nested-details"><summary>记忆任务与额外用量</summary><pre id="memoryJobs" class="memory-pre"></pre></details><details class="inline-details nested-details"><summary>原始任务记录（复现用）</summary><div class="actions compact"><button type="button" id="memoryCopyRaw">复制原始记录</button></div><pre id="memoryRawJobs" class="memory-pre"></pre></details><p id="memoryStatus" class="feedback-line" role="status" aria-live="polite"></p>
 </div></details>
 </aside>

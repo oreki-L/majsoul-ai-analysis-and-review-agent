@@ -670,9 +670,9 @@
     const showOnboarding = available && preferencesLoaded && !enabled && !onboardingSeen && !showModelPrompt;
     const modelPromptHtml = showModelPrompt ? `<div class="analysis-model-callout" role="status"><span>请先点这里配置模型</span><button type="button" id="model-use-dismiss" class="analysis-onboarding-close" aria-label="关闭提示" title="关闭">×</button></div>` : '';
     const coachHtml = showOnboarding ? `<div class="analysis-coachmark is-point-up-right" role="dialog" aria-labelledby="analysis-onboarding-title">
-      <div class="analysis-coachmark-head"><div><span class="analysis-onboarding-badge">新手引导</span><strong id="analysis-onboarding-title">点击上方「模型配置」开始使用</strong></div><button type="button" id="analysis-onboarding-close" class="analysis-onboarding-close" aria-label="关闭引导" title="关闭">×</button></div>
-      <p class="analysis-coachmark-desc">可接入自己的 LLM，或按页内指引一键配置推荐本地 Mortal；保存后勾选「调用模型」即可生效。</p>
-      <div class="analysis-coachmark-actions"><button type="button" id="analysis-onboarding-settings" class="analysis-onboarding-primary">立即配置</button><button type="button" id="analysis-onboarding-skip" class="analysis-onboarding-skip">跳过教程</button></div>
+      <div class="analysis-coachmark-head"><div><span class="analysis-onboarding-badge">首次使用</span><strong id="analysis-onboarding-title">点击上方「模型配置」开始使用</strong></div><button type="button" id="analysis-onboarding-close" class="analysis-onboarding-close" aria-label="关闭提示" title="关闭">×</button></div>
+      <p class="analysis-coachmark-desc">支持接入你自己的 API，或一键配置本地 Mortal。保存后勾选「调用模型」即可开始分析。</p>
+      <div class="analysis-coachmark-actions"><button type="button" id="analysis-onboarding-settings" class="analysis-onboarding-primary">立即配置</button><button type="button" id="analysis-onboarding-skip" class="analysis-onboarding-skip">跳过</button></div>
     </div>` : '';
     const previewOutputHtml = preview
       ? (error ? `<p class="${current.round ? 'warn' : 'muted'}">${escape(error)}</p>` : `<pre>${escape(payload)}</pre>`)

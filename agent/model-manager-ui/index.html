@@ -33,14 +33,14 @@
       <div class="page-heading">
         <div class="heading-copy">
           <h1>本机模型管理</h1>
-          <p class="subtitle">在本机安装、校验和启停麻将引擎模型，仅对已授权扩展开放本地接口。</p>
+          <p class="subtitle">安装与启停本机麻将引擎，仅对已授权扩展开放。</p>
         </div>
         <button type="button" id="disconnect" class="secondary" hidden>断开连接</button>
       </div>
 
       <section id="access" class="card access" aria-labelledby="accessTitle">
-        <h2 id="accessTitle">高级手动连接</h2>
-        <p class="hint">双击运行包 <code>start.cmd</code> 会自动带入一次性会话链接；如在终端手动启动，可在此粘贴管理 Token。</p>
+        <h2 id="accessTitle">手动连接</h2>
+        <p class="hint">双击 <code>start.cmd</code> 会自动连接；手动启动时可在此粘贴管理 Token。</p>
         <form id="connectForm">
           <label for="managementToken">管理 Token</label>
           <div class="connect-row">
@@ -51,22 +51,21 @@
             <button type="submit" id="connect">连接本机服务</button>
           </div>
         </form>
-        <p class="hint">若会话过期，请关闭管理终端并重新双击启动运行包。</p>
       </section>
 
-      <p id="message" role="status" aria-live="polite">未连接时不会查询目录、安装模型或启动推理。</p>
+      <p id="message" role="status" aria-live="polite">未连接，不会安装或运行任何模型。</p>
 
       <div id="workspace" hidden>
         <section id="pairing" class="pairing-area" aria-label="扩展连接请求"></section>
 
         <details class="card guide-banner" open>
-          <summary>新手配置指引：4 步上手推荐模型 Yuchen1457/mortal-582500</summary>
-          <p class="hint"><strong>Yuchen1457/mortal-582500</strong> 是当前目录中训练步数最高的社区 Mortal v4 权重（124.7 MiB，仅限四人半庄；社区 v4 不等于官网 Mortal 4.1）。若想免 Python 轻装体验，可选 2.5 MiB 的 Akagi v3 native。</p>
+          <summary>首次使用：配置推荐模型 Yuchen1457/mortal-582500</summary>
+          <p class="hint">社区 Mortal v4 权重（124.7 MiB，四麻半庄）；轻量免 Python 可选 Akagi v3。</p>
           <ol class="guide-steps">
-            <li>在下方目录找到标有「推荐」的 <strong>Yuchen1457/mortal-582500</strong>，点击「安装」（首次需联网下载权重与便携 CPU 运行环境）。</li>
-            <li>安装完成后点击「启动分析」，等待「当前分析服务」状态变为 <strong>运行中</strong>。</li>
-            <li>打开浏览器扩展「设置 → 本地麻将模型」，选择 <strong>Yuchen1457/mortal-582500</strong> 并点击「连接所选模型」。</li>
-            <li>回到本页点击顶部弹出的「允许连接当前模型」，再回扩展勾选「开启模型分析」并保存，即可在四麻半庄牌桌使用。</li>
+            <li>在下方目录找到「推荐」模型，点击「安装」。</li>
+            <li>安装后点击「启动分析」，待顶部变为 <strong>运行中</strong>。</li>
+            <li>在扩展「本地麻将模型」选择该模型并点「连接所选模型」。</li>
+            <li>回到本页点「允许连接当前模型」，再回扩展开启并保存。</li>
           </ol>
         </details>
 
@@ -79,8 +78,8 @@
             <button id="stop" type="button" class="danger" disabled>停止分析服务</button>
           </div>
           <details id="analysisConfig" hidden>
-            <summary>高级：查看或手动复制分析服务凭据</summary>
-            <p class="hint">推荐在扩展设置中选择同一模型并点击“连接本地运行包”，再在本页允许连接；连接后分析仍保持默认关闭。</p>
+            <summary>手动查看分析凭据</summary>
+            <p class="hint">推荐直接在扩展设置点击「连接所选模型」自动配对。</p>
             <label for="analysisEndpoint">分析接口</label>
             <div class="copy-row">
               <input id="analysisEndpoint" class="mono-input" readonly>
@@ -94,7 +93,7 @@
               </div>
               <button type="button" id="copyToken" class="secondary">复制分析 Token</button>
             </div>
-            <p class="hint">这是分析服务凭据，与上方的管理 Token 不同。停止服务后自动失效且不再显示。</p>
+            <p class="hint">停止服务后此 Token 自动失效。</p>
           </details>
         </section>
 
@@ -115,12 +114,12 @@
             <dt>安装目录</dt>
             <dd id="dataDirectory" class="mono-text">未提供</dd>
           </dl>
-          <p class="hint">按需安装所选模型；VoidShine 无需 Akagi。删除模型会保留共享运行环境。</p>
+          <p class="hint">删除模型时保留共享运行环境。</p>
           <div id="runtimes"></div>
         </details>
       </div>
 
-      <footer>模型、环境与推理均默认关闭。社区权重不等于官网 Mortal 4.1，也不代表牌力认证。</footer>
+      <footer>模型与推理默认关闭；社区权重不等同官网 Mortal 4.1。</footer>
     </main>
   </div>
 </div>
