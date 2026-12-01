@@ -56,3 +56,64 @@ test('summaries retain unknown usage and separate currencies without assuming ex
   assert.deepEqual(summary.cost, { byCurrency: { USD: 1, CNY: 2 }, unknownRequests: 1 });
   assert.equal(U.summarize([{ usage }, { usage }]).usage.inputTokens, 200);
 });
+
+test('price multiplier scales rates, approxTotalCost provides upper bound when cache rates are missing, and cacheHitRate formats ratio', () => {
+  const usage = U.normalizeUsage({ input: 200000, output: 200000, cacheRead: 700000, cacheWrite: 100000 }, { format: 'pi' });
+  const half = U.estimateCost(usage, { currency: 'USD', input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, multiplier: 0.5 });
+  assert.equal(half.totalCost, 1.395);
+  assert.equal(half.approxTotalCost, undefined);
+
+  const partial = U.estimateCost(usage, { currency: 'CNY', input: 2, output: 3, multiplier: 0.5 });
+  assert.equal(partial.totalCost, null);
+  assert.equal(partial.approxTotalCost, 1.3);
+
+  const noCacheBreakdown = U.estimateCost(U.normalizeUsage({ prompt_tokens: 1000000, completion_tokens: 500000 }), { currency: 'CNY', input: 2, output: 3 });
+  assert.equal(noCacheBreakdown.totalCost, null);
+  assert.equal(noCacheBreakdown.approxTotalCost, 3.5);
+
+  assert.equal(U.cacheHitRate(usage), 70);
+  assert.equal(U.cacheHitRate(U.normalizeUsage({ prompt_tokens: 1000, prompt_tokens_details: { cached_tokens: 0 } })), 0);
+  assert.equal(U.cacheHitRate(U.normalizeUsage({ prompt_tokens: 1000 })), null);
+});
+
+test('run store maintains 90-day daily usage rollup without double-counting idempotent updates and clears cleanly', async () => {
+  const RunStore = require('../extension/agent-run-store.js');
+  const data = {};
+  const storage = {
+    get: async keys => Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter(k => k in data).map(k => [k, structuredClone(data[k])])),
+    set: async value => { Object.assign(data, structuredClone(value)); }
+  };
+  const store = RunStore.create({ storage });
+  const now = Date.now();
+  await store.append({ id: 'r1', at: now, status: 'completed', stage: 'llm', calls: 1, elapsedMs: 500,
+    usage: { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 800, cacheWriteTokens: 0, reasoningTokens: 50, uncachedInputTokens: 200 },
+    cost: { currency: 'CNY', totalCost: 0.002 } });
+  // Updating same id replaces its daily contribution instead of double-counting.
+  await store.append({ id: 'r1', at: now, status: 'failed', stage: 'llm', calls: 1, elapsedMs: 600,
+    usage: { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 800, cacheWriteTokens: 0, reasoningTokens: 50, uncachedInputTokens: 200 },
+    cost: { currency: 'CNY', totalCost: 0.002 } });
+  // Engine stage increments engineCalls without inflating LLM requests.
+  await store.append({ id: 'e1', at: now, status: 'completed', workflow: 'mortal-explain', stage: 'engine', engineCalls: 1, calls: 0, elapsedMs: 120, usage: {}, cost: {} });
+  // Approximate cost goes into approxByCurrency.
+  await store.append({ id: 'r2', at: now - 86400000, status: 'completed', stage: 'llm', calls: 1, elapsedMs: 400,
+    usage: { inputTokens: 2000, outputTokens: 500, cacheReadTokens: null, cacheWriteTokens: null, reasoningTokens: null, uncachedInputTokens: null },
+    cost: { currency: 'CNY', totalCost: null, approxTotalCost: 0.0055 } });
+
+  const sum = await store.summary();
+  assert.equal(sum.days, 2);
+  assert.equal(sum.today.requests, 1);
+  assert.equal(sum.today.engineCalls, 1);
+  assert.equal(sum.today.inputTokens, 1000);
+  assert.equal(sum.today.outputTokens, 200);
+  assert.equal(sum.today.cacheHitRate, 80);
+  assert.equal(sum.today.costByCurrency.CNY, 0.002);
+  assert.equal(sum.total.requests, 2);
+  assert.equal(sum.total.inputTokens, 3000);
+  assert.equal(sum.total.cacheHitRate, 80);
+  assert.equal(sum.total.approxByCurrency.CNY, 0.0055);
+
+  await store.clear();
+  const afterClear = await store.summary();
+  assert.equal(afterClear.total.requests, 0);
+  assert.equal(afterClear.days, 0);
+});

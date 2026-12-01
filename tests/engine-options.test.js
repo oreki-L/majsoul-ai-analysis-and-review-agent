@@ -13,7 +13,7 @@ async function settings(initial = {}, { permission = true, permissionContains = 
     replaceChildren(...items) { this.children = items; }, appendChild(item) { this.children.push(item); return item; },
     click() { if (tag === 'a') { Object.assign(downloads.at(-1), { href: this.href, filename: this.download }); calls.push(['download']); } }, remove() {}
   });
-  for (const id of ['stateBadge', 'privacyNoticeText', 'mortalGuideSection', 'guideOpenEngineTab', 'runtimeDownload', 'engineProfileSummary', 'enginePairStatus', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'providerPresetGroup', 'providerPreset', 'modelSuggestions', 'presetModelChips', 'discoveredModelsRow', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'maxTokens', 'priceCurrency', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage', 'localManagerPanel', 'localManagerBadge', 'localManagerConnectBox', 'takeoverManager', 'cancelTakeover', 'localManagerWorkspace', 'localRunningBar', 'localRunningState', 'localRefreshManager', 'localStopEngine', 'localDisconnectManager', 'localModelsList', 'localDataDir', 'localRuntimesList', 'localManagerStatus', 'legacyPairDetails']) elements.set(id, makeNode());
+  for (const id of ['stateBadge', 'privacyNoticeText', 'mortalGuideSection', 'guideOpenEngineTab', 'runtimeDownload', 'engineProfileSummary', 'enginePairStatus', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'providerPresetGroup', 'providerPreset', 'protocolRow', 'apiProtocol', 'modelSuggestions', 'presetModelChips', 'discoveredModelsRow', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'thinkingEffortRow', 'thinkingEffort', 'timeoutSec', 'fillRefPricing', 'refPricingHint', 'priceCurrency', 'priceMultiplier', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'budgetDailyCost', 'budgetDailyTokensW', 'usageSection', 'usageDashboard', 'refreshUsage', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage', 'localManagerPanel', 'localManagerBadge', 'localManagerConnectBox', 'takeoverManager', 'cancelTakeover', 'localManagerWorkspace', 'localRunningBar', 'localRunningState', 'localRefreshManager', 'localStopEngine', 'localDisconnectManager', 'localModelsList', 'localDataDir', 'localRuntimesList', 'localManagerStatus', 'legacyPairDetails']) elements.set(id, makeNode());
   elements.get('localManagerWorkspace').hidden = true;
   elements.get('cancelTakeover').hidden = true;
   for (const id of ['navChat', 'navEngine']) elements.set(id, { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
@@ -169,34 +169,30 @@ test('mjai token is required and permission runs before asynchronous storage', a
   assert.equal(page.data.analysisProviders.mjai.apiKey, 'ENGINE_SECRET');
 });
 
-test('thinking defaults off, follows mode defaults and preserves custom output limits across providers and reload', async () => {
+test('thinking defaults off, reveals effort selector when enabled and survives provider switch and reload', async () => {
   const page = await settings({ modelConfig: { enabled: true, endpoint: 'https://api.deepseek.com', model: 'deepseek-flash' } });
   assert.equal(page.el('thinking').checked, false); assert.equal(page.el('thinking').disabled, false);
-  assert.equal(Number(page.el('maxTokens').value), 8192);
+  assert.equal(page.el('thinkingEffortRow').hidden, true);
   page.el('thinking').checked = true; page.el('thinking').onchange();
-  assert.equal(Number(page.el('maxTokens').value), 32768);
-  page.el('maxTokens').value = '16000';
+  assert.equal(page.el('thinkingEffortRow').hidden, false);
   page.el('thinking').checked = false; page.el('thinking').onchange();
-  assert.equal(Number(page.el('maxTokens').value), 16000);
+  assert.equal(page.el('thinkingEffortRow').hidden, true);
   page.el('thinking').checked = true; page.el('thinking').onchange();
-  page.select('mjai'); assert.equal(page.el('chatOptions').hidden, true); assert.equal(page.el('maxTokens').disabled, true);
+  page.select('mjai'); assert.equal(page.el('chatOptions').hidden, true); assert.equal(page.el('timeoutSec').disabled, true);
   page.select('chat'); assert.equal(page.el('thinking').checked, true);
   await page.submit();
-  assert.equal(page.data.modelConfig.thinking, true); assert.equal(page.data.modelConfig.maxTokens, 16000);
+  assert.equal(page.data.modelConfig.thinking, true);
+  assert.equal('maxTokens' in page.data.modelConfig, false);
   const reloaded = await settings(page.data);
-  assert.equal(reloaded.el('thinking').checked, true); assert.equal(Number(reloaded.el('maxTokens').value), 16000);
+  assert.equal(reloaded.el('thinking').checked, true);
 });
 
-test('invalid output limits save nothing and unsupported services cannot enable thinking', async () => {
+test('unsupported services cannot enable thinking', async () => {
   const page = await settings();
   page.el('endpoint').value = 'https://provider.example/v1'; page.el('model').value = 'chat'; page.el('endpoint').oninput();
   assert.equal(page.el('thinking').disabled, true);
-  for (const value of ['', '0', '1.5', '393217', 'NaN']) {
-    page.el('maxTokens').value = value; await page.submit();
-    assert.match(page.el('status').textContent, /输出上限/);
-    assert.equal('modelConfig' in page.data, false);
-  }
-  page.el('maxTokens').value = '12000'; page.el('thinking').checked = true;
+  assert.equal(page.el('thinkingEffortRow').hidden, true);
+  page.el('thinking').checked = true;
   await page.submit(); assert.equal(page.data.modelConfig.thinking, false);
 });
 
@@ -886,4 +882,121 @@ test('provider presets prefill endpoint and quick model chips while preserving c
   page.el('endpoint').oninput();
   assert.equal(page.el('providerPreset').value, 'custom');
   assert.equal(page.el('discoveredModelsRow').hidden, true);
+});
+
+test('reference pricing fill, price multiplier, daily budget validation and usage dashboard work end-to-end', async () => {
+  const summary = {
+    todayKey: '2026-12-02',
+    days: 3,
+    today: { requests: 4, calls: 5, inputTokens: 12000, outputTokens: 3000, cacheReadTokens: 8000, cacheHitRate: 66.7, costByCurrency: { CNY: 0.032 }, approxByCurrency: {} },
+    total: { requests: 18, calls: 20, inputTokens: 90000, outputTokens: 20000, cacheReadTokens: 60000, cacheHitRate: 66.7, costByCurrency: { CNY: 0.25 }, approxByCurrency: { USD: 0.01 } }
+  };
+  const page = await settings({}, { usageResult: { ok: true, records: [], summary } });
+
+  // One-click reference pricing for default DeepSeek model
+  page.el('fillRefPricing').onclick();
+  assert.equal(page.el('priceCurrency').value, 'CNY');
+  assert.equal(page.el('priceInput').value, '2');
+  assert.equal(page.el('priceOutput').value, '3');
+  assert.equal(page.el('priceCacheRead').value, '0.2');
+  assert.match(page.el('refPricingHint').textContent, /deepseek-flash/);
+
+  // Multiplier validation rejects negative/excessive values before permission
+  page.el('priceMultiplier').value = '-0.5';
+  await page.submit();
+  assert.match(page.el('status').textContent, /价格倍率/);
+  assert.equal('modelConfig' in page.data, false);
+
+  // Cost budget without pricing is rejected
+  page.el('priceMultiplier').value = '0.5';
+  page.el('priceCurrency').value = '';
+  page.el('budgetDailyCost').value = '5';
+  await page.submit();
+  assert.match(page.el('status').textContent, /每日费用上限时请先填写/);
+  assert.equal('modelConfig' in page.data, false);
+
+  // Valid multiplier + daily cost & token budget save and reload cleanly
+  page.el('fillRefPricing').onclick();
+  page.el('budgetDailyCost').value = '5';
+  page.el('budgetDailyTokensW').value = '10';
+  await page.submit();
+  assert.equal(page.data.modelConfig.pricing.multiplier, 0.5);
+  assert.deepEqual(page.data.modelConfig.budget, { dailyCost: 5, dailyTokens: 100000 });
+
+  const reloaded = await settings(page.data, { usageResult: { ok: true, records: [], summary } });
+  assert.equal(reloaded.el('priceMultiplier').value, '0.5');
+  assert.equal(reloaded.el('budgetDailyCost').value, '5');
+  assert.equal(reloaded.el('budgetDailyTokensW').value, '10');
+
+  // Refresh usage dashboard renders Today & 90-day summary cards without innerHTML
+  await reloaded.el('refreshUsage').onclick();
+  const textOf = node => (node.textContent || '') + (node.children || []).map(textOf).join(' ');
+  const dashText = textOf(reloaded.el('usageDashboard'));
+  assert.match(dashText, /今日/);
+  assert.match(dashText, /4 次/);
+  assert.match(dashText, /66\.7%/);
+  assert.match(dashText, /CNY 0\.0320/);
+  assert.match(dashText, /近 90 天/);
+  assert.match(dashText, /≤ USD 0\.0100/);
+
+  // Clear agent data resets dashboard to zeros
+  await reloaded.el('clearAgentData').onclick();
+  const clearedText = textOf(reloaded.el('usageDashboard'));
+  assert.match(clearedText, /0 次/);
+  assert.match(clearedText, /未计费 \/ 未配价/);
+});
+
+test('unified custom preset reveals protocol selector while thinking effort and timeoutSec validate, save, reload and clear', async () => {
+  const page = await settings();
+  // Official preset hides protocol selector and preset list has no separate custom-anthropic option
+  assert.equal(page.el('protocolRow').hidden, true);
+  const allPresetValues = page.el('providerPreset').children.flatMap(g => g.children.map(o => o.value));
+  assert.equal(allPresetValues.includes('custom'), true);
+  assert.equal(allPresetValues.includes('custom-anthropic'), false);
+
+  // Selecting custom preset reveals protocol selector
+  page.el('providerPreset').value = 'custom';
+  page.el('providerPreset').onchange();
+  assert.equal(page.el('protocolRow').hidden, false);
+  page.el('endpoint').value = 'https://proxy.example/relay';
+  page.el('endpoint').oninput();
+  page.el('apiProtocol').value = 'anthropic';
+  page.el('apiProtocol').onchange();
+  assert.equal(page.el('thinking').disabled, false);
+
+  // Enable thinking + set effort low + validate timeoutSec
+  page.el('thinking').checked = true;
+  page.el('thinking').onchange();
+  assert.equal(page.el('thinkingEffortRow').hidden, false);
+  page.el('thinkingEffort').value = 'low';
+
+  for (const badTimeout of ['9', '181', '12.5', 'NaN']) {
+    page.el('timeoutSec').value = badTimeout;
+    await page.submit();
+    assert.match(page.el('status').textContent, /请求超时/);
+    assert.equal('modelConfig' in page.data, false);
+  }
+
+  page.el('timeoutSec').value = '45';
+  await page.submit();
+  assert.equal(page.data.modelConfig.apiProtocol, 'anthropic');
+  assert.equal(page.data.modelConfig.endpoint, 'https://proxy.example/relay/v1/messages');
+  assert.equal(page.data.modelConfig.thinkingEffort, 'low');
+  assert.equal(page.data.modelConfig.timeoutSec, 45);
+  assert.equal('maxTokens' in page.data.modelConfig, false);
+
+  // Reload restores custom preset + protocol selector + effort + timeoutSec
+  const reloaded = await settings(page.data);
+  assert.equal(reloaded.el('providerPreset').value, 'custom');
+  assert.equal(reloaded.el('protocolRow').hidden, false);
+  assert.equal(reloaded.el('apiProtocol').value, 'anthropic');
+  assert.equal(reloaded.el('thinkingEffort').value, 'low');
+  assert.equal(reloaded.el('timeoutSec').value, '45');
+
+  // Clearing timeoutSec & resetting effort to medium removes overrides
+  reloaded.el('timeoutSec').value = '';
+  reloaded.el('thinkingEffort').value = 'medium';
+  await reloaded.submit();
+  assert.equal('timeoutSec' in reloaded.data.modelConfig, false);
+  assert.equal('thinkingEffort' in reloaded.data.modelConfig, false);
 });

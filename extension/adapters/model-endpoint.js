@@ -139,20 +139,24 @@
     } catch (_) { return false; }
   }
   const defaultMaxTokens = thinking => thinking ? 32768 : 8192;
+  const normalizeThinkingEffort = value => ['low', 'medium', 'high'].includes(value) ? value : 'medium';
   function outputOptions(config) {
     const resolved = apiProtocol(config);
     const mode = thinkingModeFor(config.endpoint, config.model, resolved);
     const thinking = mode !== null && config.thinking === true;
+    const effort = normalizeThinkingEffort(config.thinkingEffort);
     const max = config.maxTokens ?? defaultMaxTokens(thinking);
     if (!Number.isInteger(max) || max < 1 || max > 393216) throw new Error('输出上限须为 1–393216 的整数，请按模型支持范围设置。');
     if (resolved === 'openai-responses') {
       const out = { max_output_tokens: max };
-      if (thinking) out.reasoning = { effort: 'medium' };
+      if (thinking) out.reasoning = { effort };
       return out;
     }
     if (resolved === 'gemini') {
       const out = { maxOutputTokens: max };
-      if (thinking) out.thinkingConfig = { includeThoughts: true };
+      if (thinking) {
+        out.thinkingConfig = { includeThoughts: true, ...(effort === 'low' ? { thinkingBudget: 2048 } : effort === 'high' ? { thinkingBudget: 16384 } : {}) };
+      }
       return out;
     }
     const tokenField = usesMaxCompletionTokens(config.endpoint, config.model, resolved) ? 'max_completion_tokens' : 'max_tokens';
@@ -163,12 +167,16 @@
       if (thinking) out.thinking = { type: 'enabled' };
     } else if (mode === 'qwen') {
       out.enable_thinking = thinking;
+      if (thinking && effort === 'low') out.thinking_budget = 2048;
+      else if (thinking && effort === 'high') out.thinking_budget = 16384;
     } else if (mode === 'openai-reasoning' || mode === 'gemini-reasoning' || mode === 'kimi-reasoning') {
-      if (thinking) out.reasoning_effort = 'medium';
+      if (thinking) out.reasoning_effort = effort;
     } else if (mode === 'anthropic') {
       if (thinking) {
         if (max <= 1024) throw Object.assign(new Error('Anthropic 开启思考时，输出上限须大于 1024。'), { code: 'THINKING_BUDGET' });
-        const budget = Math.max(1024, Math.min(Math.floor(max / 2), 16384));
+        const ratio = effort === 'low' ? 0.25 : effort === 'high' ? 0.75 : 0.5;
+        const cap = effort === 'low' ? 4096 : effort === 'high' ? 24576 : 16384;
+        const budget = Math.max(1024, Math.min(Math.floor(max * ratio), cap, max - 1));
         out.thinking = { type: 'enabled', budget_tokens: budget };
       }
     }
@@ -183,7 +191,7 @@
       options?.thinkingConfig?.includeThoughts === true
     );
   }
-  const api = { apiProtocol, resolveConfig, endpoint, requestUrl, modelsUrl, permissionOrigin, headers, supportsThinking, thinkingModeFor, usesMaxCompletionTokens, defaultMaxTokens, outputOptions, isThinkingEnabled };
+  const api = { apiProtocol, resolveConfig, endpoint, requestUrl, modelsUrl, permissionOrigin, headers, supportsThinking, thinkingModeFor, usesMaxCompletionTokens, defaultMaxTokens, normalizeThinkingEffort, outputOptions, isThinkingEnabled };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MJModelEndpoint = api;
 })(globalThis);

@@ -25,6 +25,11 @@
 <div id="localManagerConnectBox" class="lm-connect-box">
 <p class="step-desc">下载解压 Windows 运行包并双击 <code>start.cmd</code> 后，点下方按钮即可在当前页面直接管理模型（首次会自动打开一次本机确认页，确认后全程页内操作，无需再切独立页面）。</p>
 <div class="actions compact"><button type="button" id="takeoverManager" class="primary-secondary">接管本机管理</button><button type="button" id="cancelTakeover" hidden>取消等待</button><a id="runtimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">前往发布页查找 Windows 运行包</a><a id="modelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开独立管理页</a></div>
+<div id="runtimeFindGuide" class="runtime-find-guide">
+<p class="runtime-find-head">在发布页展开 <strong>Assets</strong>，下载以下文件名格式的 ZIP：</p>
+<div class="runtime-find-pattern"><code>majsoul-model-manager-windows-x64-版本号.zip</code><button type="button" id="copyRuntimePrefix" class="runtime-copy-btn">复制前缀</button></div>
+<p class="runtime-find-note">选版本号最新的一个；<strong>不要下</strong> <code>majsoul-ai-analysis-</code>、<code>agent-chat-</code>（扩展本体）或 <code>source</code>（源码包）。若顶部版本未附带，可向下翻找或<a id="runtimeSearchLink" class="text-link" target="_blank" rel="noopener noreferrer">按运行包筛选发布页</a>。</p>
+</div>
 </div>
 <div id="localManagerWorkspace" class="lm-workspace" hidden>
 <div class="lm-running" id="localRunningBar"><div class="lm-running-copy"><span class="lm-running-label">当前分析服务</span><strong id="localRunningState">未运行</strong></div><div class="actions compact lm-running-actions"><button type="button" id="localRefreshManager">刷新</button><button type="button" id="localStopEngine" class="danger-ghost" disabled>停止服务</button><button type="button" id="localDisconnectManager">断开接管</button></div></div>
@@ -48,6 +53,7 @@
 <details id="manualConnection" class="connection-group"><summary id="manualConnectionSummary">手动连接自备服务</summary>
 <div id="providerPresetGroup" class="field-group"><label for="providerPreset">服务商</label><select id="providerPreset"></select>
 <p class="hint">选好服务商会自动填好地址和推荐模型，粘贴 API Key 保存即可；其他中转站选「自定义中转」。</p></div>
+<div id="protocolRow" class="field-group" hidden><label for="apiProtocol">接口协议</label><select id="apiProtocol"><option value="openai-chat">OpenAI 兼容（/chat/completions）</option><option value="openai-responses">OpenAI Responses（/responses）</option><option value="anthropic">Claude / Anthropic（/v1/messages）</option><option value="gemini">Google Gemini（原生）</option></select></div>
 <div class="field-group"><label for="endpoint">服务地址</label><input id="endpoint" class="mono-input" type="url" placeholder="https://api.deepseek.com" required>
 <p id="endpointHint" class="hint"></p></div>
 <div class="field-group"><label for="key" id="keyLabel">API Key</label><div class="secret-row"><input id="key" class="mono-input" type="password" autocomplete="off" placeholder="本地服务无需密钥时可留空" maxlength="4096"><button type="button" id="toggleKey" class="secret-toggle" aria-pressed="false" aria-label="显示密钥" title="显示"><svg class="icon-eye" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg><svg class="icon-eye-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg></button></div>
@@ -65,10 +71,13 @@
 </details>
 <details class="inline-details"><summary>高级设置与费用估算</summary>
 <label class="switch-line compact-switch"><span>开启思考</span><input id="thinking" type="checkbox"></label><p id="thinkingHint" class="hint"></p>
-<label for="maxTokens">输出上限（tokens）</label><input id="maxTokens" class="mono-input" type="number" min="1" max="393216" step="1" required>
-<p class="hint">含思考与正文，以模型上限为准；API 需支持 tools。</p>
-<details class="inline-details nested-details"><summary>费用估算（每百万 token 价格）</summary><p class="hint">按每百万 token 填写，未知项留空。</p>
-<label for="priceCurrency">币种</label><input id="priceCurrency" placeholder="例如 USD 或 CNY" maxlength="16"><div class="price-grid"><div><label for="priceInput">未缓存输入</label><input id="priceInput" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label for="priceOutput">输出（含思考）</label><input id="priceOutput" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label for="priceCacheRead">缓存读取</label><input id="priceCacheRead" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label for="priceCacheWrite">缓存写入</label><input id="priceCacheWrite" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div></div></details></details>
+<div id="thinkingEffortRow" class="field-group" hidden><label for="thinkingEffort">思考深度</label><select id="thinkingEffort"><option value="low">低（更快，适合实时对局）</option><option value="medium" selected>中（均衡，默认）</option><option value="high">高（更深入，适合复盘）</option></select></div>
+<div class="field-group"><label for="timeoutSec">请求超时（秒）</label><input id="timeoutSec" class="mono-input" type="number" min="10" max="180" step="1" placeholder="自动（普通 25 / 思考 120）"></div>
+<p class="hint">留空按自动默认值运行；API 需支持 tools。</p>
+<details class="inline-details nested-details"><summary>费用估算（每百万 token 价格）</summary><div class="actions compact price-actions"><button type="button" id="fillRefPricing">填入参考价</button><span id="refPricingHint" class="hint">按每百万 token 填写，未知项留空。</span></div>
+<div class="price-grid"><div><label for="priceCurrency">币种</label><input id="priceCurrency" placeholder="例如 CNY 或 USD" maxlength="16"></div><div><label for="priceMultiplier">价格倍率（选填）</label><input id="priceMultiplier" class="mono-input" type="number" min="0" max="1000" step="any" placeholder="默认 1，如 0.5 为 5 折"></div></div><div class="price-grid"><div><label for="priceInput">未缓存输入</label><input id="priceInput" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label for="priceOutput">输出（含思考）</label><input id="priceOutput" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label for="priceCacheRead">缓存读取</label><input id="priceCacheRead" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label for="priceCacheWrite">缓存写入</label><input id="priceCacheWrite" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div></div></details>
+<details class="inline-details nested-details"><summary>每日自动调用预算（选填）</summary><p class="hint">仅限制牌局内自动分析，超限后暂停自动调用；手动点击与追问不受限，留空表示不限。</p>
+<div class="price-grid"><div><label for="budgetDailyCost">每日费用上限</label><input id="budgetDailyCost" class="mono-input" type="number" min="0" step="any" placeholder="不限"></div><div><label for="budgetDailyTokensW">每日 Token 上限（万）</label><input id="budgetDailyTokensW" class="mono-input" type="number" min="0" step="any" placeholder="不限"></div></div></details></details>
 </div></details>
 </div></section>
 <div class="sticky-footer"><p id="status" class="feedback-line" role="status" aria-live="polite"></p><div class="actions main-actions"><button type="submit" title="Ctrl+S 快捷保存">保存设置</button><button type="button" id="disable">停用模型</button><span class="shortcut-hint" aria-hidden="true">Ctrl+S 保存</span><button type="button" id="clear" class="danger-ghost">清除配置</button></div></div>
@@ -82,6 +91,11 @@
 <strong>启动 Windows 运行包</strong>
 <span>下载解压运行包并双击 <code>start.cmd</code> 保持运行（扩展无法直接启动本地程序）。</span>
 <div class="actions compact guide-step-actions"><a id="guideRuntimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">前往发布页查找 Windows 运行包</a><a id="guideModelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开本机管理页</a></div>
+<div id="guideRuntimeFindGuide" class="runtime-find-guide">
+<p class="runtime-find-head">在发布页展开 <strong>Assets</strong>，下载以下文件名格式的 ZIP：</p>
+<div class="runtime-find-pattern"><code>majsoul-model-manager-windows-x64-版本号.zip</code><button type="button" id="copyGuideRuntimePrefix" class="runtime-copy-btn">复制前缀</button></div>
+<p class="runtime-find-note">选版本号最新的一个；<strong>不要下</strong> <code>majsoul-ai-analysis-</code>、<code>agent-chat-</code>（扩展本体）或 <code>source</code>（源码包）。若顶部版本未附带，可向下翻找或<a id="guideRuntimeSearchLink" class="text-link" target="_blank" rel="noopener noreferrer">按运行包筛选发布页</a>。</p>
+</div>
 </li>
 <li>
 <strong>连接并启用推荐模型</strong>
@@ -92,7 +106,7 @@
 </ol>
 <p class="guide-more"><button type="button" id="guideOpenEngineTab" class="inline-link-btn">切换其他本地模型（含免 Python 的 Akagi v3） →</button></p>
 </div></details>
-<details class="lower-section"><summary>用量与本地会话</summary><div class="section-body"><p class="hint">仅存本机统计，不含牌局内容或密钥。</p><div class="actions compact"><button type="button" id="exportUsage">导出用量记录</button><button type="button" id="clearAgentData" class="danger-ghost">清除会话与用量</button></div></div></details>
+<details id="usageSection" class="lower-section"><summary>用量与本地会话</summary><div class="section-body"><div id="usageDashboard" class="usage-dashboard" aria-live="polite"></div><p class="hint">仅存本机统计，不含牌局内容或密钥。</p><div class="actions compact"><button type="button" id="refreshUsage">刷新统计</button><button type="button" id="exportUsage">导出用量记录</button><button type="button" id="clearAgentData" class="danger-ghost">清除会话与用量</button></div></div></details>
 <details class="lower-section"><summary id="memoryTitle">整场记忆学习</summary><div class="section-body">
 <label class="switch-line compact-switch"><span>采集并学习本机自家实战行为</span><input id="memoryEnabled" type="checkbox"></label>
 <p class="hint">仅采集开启后的本人实战；整场达门槛后按当前模型生成待确认总结，可能产生额外费用。</p>

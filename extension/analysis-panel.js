@@ -482,7 +482,15 @@
   }
   function usageHtml(response) {
     const u = response.usage, show = v => Number.isFinite(v) ? escape(v) : '未知';
-    return `<details data-section="usage"><summary>用量与费用</summary><p class="muted">${response.contextMode === 'round' ? '小局上下文' : '当前快照'} · ${show(response.calls)} 次请求 · ${show(response.elapsedMs)} ms</p><p>输入 ${show(u.inputTokens)} · 缓存读取 ${show(u.cacheReadTokens)} · 缓存写入 ${show(u.cacheWriteTokens)} · 输出 ${show(u.outputTokens)} · 思考 ${show(u.reasoningTokens)}</p><p>估算费用：${Number.isFinite(response.cost?.totalCost) ? `${escape(response.cost.currency)} ${escape(response.cost.totalCost.toFixed(6))}` : '未知（需接口返回用量并配置价格）'}</p></details>`;
+    const hitRate = Number.isFinite(u.inputTokens) && u.inputTokens > 0 && Number.isFinite(u.cacheReadTokens)
+      ? Math.min(100, Math.round((u.cacheReadTokens / u.inputTokens) * 1000) / 10)
+      : null;
+    const costText = Number.isFinite(response.cost?.totalCost)
+      ? `${escape(response.cost.currency)} ${escape(response.cost.totalCost.toFixed(6))}`
+      : Number.isFinite(response.cost?.approxTotalCost)
+        ? `≤ ${escape(response.cost.currency)} ${escape(response.cost.approxTotalCost.toFixed(6))}（按输入价估算）`
+        : '未知（需接口返回用量并配置价格）';
+    return `<details data-section="usage"><summary>用量与费用</summary><p class="muted">${response.contextMode === 'round' ? '小局上下文' : '当前快照'} · ${show(response.calls)} 次请求 · ${show(response.elapsedMs)} ms</p><p>输入 ${show(u.inputTokens)} · 缓存读取 ${show(u.cacheReadTokens)}${hitRate !== null ? `（命中 ${escape(hitRate)}%）` : ''} · 缓存写入 ${show(u.cacheWriteTokens)} · 输出 ${show(u.outputTokens)} · 思考 ${show(u.reasoningTokens)}</p><p>估算费用：${costText}</p></details>`;
   }
   function localHtml(local, phase) {
     const e = local?.efficiency;

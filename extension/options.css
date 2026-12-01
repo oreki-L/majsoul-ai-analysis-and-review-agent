@@ -1510,6 +1510,82 @@ pre {
   background: transparent;
 }
 
+.runtime-find-guide {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.runtime-find-guide[hidden] {
+  display: none;
+}
+
+.runtime-find-head {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.runtime-find-pattern {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.runtime-find-pattern code {
+  background: transparent;
+  padding: 0;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.runtime-copy-btn {
+  flex: none;
+  min-height: 26px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.runtime-copy-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.runtime-find-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.runtime-find-note strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.runtime-find-note code {
+  font-size: 11.5px;
+}
+
 #updateSection .section-body {
   padding: 0;
 }
@@ -2019,10 +2095,87 @@ pre {
   .price-grid {
     grid-template-columns: 1fr;
   }
+  .usage-dashboard {
+    grid-template-columns: 1fr;
+  }
   .star-prompt {
     left: 14px;
     right: 14px;
     bottom: 14px;
     width: auto;
   }
+}
+
+.price-actions {
+  align-items: center;
+  margin: 4px 0 8px;
+}
+
+.price-actions .hint {
+  margin: 0;
+}
+
+.usage-dashboard {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+
+.usage-stat-card {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.usage-stat-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.usage-stat-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.usage-stat-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+}
+
+.usage-stat-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.usage-stat-label {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.usage-stat-value {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.usage-stat-empty {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
 }

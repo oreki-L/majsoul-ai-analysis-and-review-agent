@@ -137,12 +137,38 @@
           const thinkingEnabled = root.MJModelEndpoint.isThinkingEnabled
             ? root.MJModelEndpoint.isThinkingEnabled(outputOptions)
             : outputOptions.thinking?.type === 'enabled';
-          if (thinkingEnabled) {
-            clearTimeout(timer); timer = setTimeout(() => controller.abort(), 120000);
+          const customTimeoutMs = Number.isInteger(c.timeoutSec) && c.timeoutSec >= 10 && c.timeoutSec <= 180 ? c.timeoutSec * 1000 : null;
+          const effectiveTimeoutMs = customTimeoutMs ?? (thinkingEnabled ? 120000 : 25000);
+          if (effectiveTimeoutMs !== 25000) {
+            clearTimeout(timer); timer = setTimeout(() => controller.abort(), effectiveTimeoutMs);
           }
           const lane = message.lane === 'live' ? 'live' : 'manual-review';
           const question = message.question === undefined ? '' : message.question;
           if (typeof question !== 'string' || question.length > 4000) throw new Error('追问内容无效或过长。');
+          const isAutoLive = lane === 'live' && !question && !message.discussionId;
+          const budget = c.budget && typeof c.budget === 'object' ? c.budget : null;
+          const dailyCostLimit = typeof budget?.dailyCost === 'number' && Number.isFinite(budget.dailyCost) && budget.dailyCost > 0 ? budget.dailyCost : null;
+          const dailyTokensLimit = typeof budget?.dailyTokens === 'number' && Number.isFinite(budget.dailyTokens) && budget.dailyTokens > 0 ? budget.dailyTokens : null;
+          if (isAutoLive && (dailyCostLimit !== null || dailyTokensLimit !== null) && typeof runStore?.summary === 'function') {
+            const dailySummary = await runStore.summary();
+            checkCancelled();
+            const today = dailySummary?.today || {};
+            if (dailyCostLimit !== null) {
+              const cur = typeof c.pricing?.currency === 'string' && c.pricing.currency.trim() ? c.pricing.currency.trim() : null;
+              if (cur) {
+                const spent = (today.costByCurrency?.[cur] || 0) + (today.approxByCurrency?.[cur] || 0);
+                if (spent >= dailyCostLimit) {
+                  throw new Error(`今日自动调用已达费用上限（${cur} ${spent.toFixed(4)} / ${dailyCostLimit}），已暂停自动分析；手动点击分析仍可使用。`);
+                }
+              }
+            }
+            if (dailyTokensLimit !== null) {
+              const usedTokens = (today.inputTokens || 0) + (today.outputTokens || 0);
+              if (usedTokens >= dailyTokensLimit) {
+                throw new Error(`今日自动调用已达 Token 上限（${usedTokens} / ${dailyTokensLimit}），已暂停自动分析；手动点击分析仍可使用。`);
+              }
+            }
+          }
           const contextMode = 'round';
           let session = null, sessionContext = null;
           if (message.discussionId) {
@@ -174,7 +200,7 @@
               runtime, sessionContext, question, engineDecision: boundEngine ? { engine: boundEngine.engine, provenance: boundEngine.engineIdentity } : null, toolCalling: true,
               contextPolicy: lane === 'live' && !question && !message.discussionId ? (boundEngine ? 'live-selective' : 'live-xf') : 'full',
               maxTurns: lane === 'manual-review' ? 3 : 2,
-              timeoutMs: thinkingEnabled ? 120000 : 25000,
+              timeoutMs: effectiveTimeoutMs,
               transport: async request => {
                 checkCancelled(); attempts++;
                 // A failed or unreadable attempt may still have been billed. Its missing usage is unknown.

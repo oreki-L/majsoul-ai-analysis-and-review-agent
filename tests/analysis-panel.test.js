@@ -1004,3 +1004,18 @@ test('toggling useModel without an enabled model reverts checkbox, guides user t
   assert.ok(p.messages.some(m => m.type === 'model:preferences' && m.preferences?.useModel === true));
   p.destroy();
 });
+
+test('usage disclosure shows cache hit rate and falls back to approxTotalCost when exact cost is unavailable', async () => {
+  const p = panel(); await flush();
+  const run = p.element('model-run').onclick({ isTrusted: true }); await flush();
+  p.resolve({
+    ...modelResult(),
+    contextMode: 'round', calls: 1, elapsedMs: 320,
+    usage: { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 800, cacheWriteTokens: 0, reasoningTokens: null, uncachedInputTokens: 200 },
+    cost: { currency: 'CNY', totalCost: null, approxTotalCost: 0.0026 }
+  });
+  await run;
+  assert.match(p.html(), /缓存读取 800（命中 80%）/);
+  assert.match(p.html(), /≤ CNY 0\.002600（按输入价估算）/);
+  p.destroy();
+});

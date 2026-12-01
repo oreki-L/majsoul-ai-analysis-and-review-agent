@@ -110,7 +110,9 @@ ext.runtime.onMessage.addListener((message, sender, respond) => {
     Promise.all([operation, clearAgentData(false)]).then(([value]) => { respond({ ok: true, ...value }); notifyModelConfigChanged(); }).catch(() => respond({ ok: false, error: '记忆更新失败，请重试。' })); return true;
   }
   if (message?.type === 'agent:usage' && optionsPage) {
-    runStore.list().then(records => respond({ ok: true, records })).catch(() => respond({ ok: false, error: '读取用量记录失败。' })); return true;
+    Promise.all([runStore.list(), typeof runStore.summary === 'function' ? runStore.summary() : null])
+      .then(([records, summary]) => respond({ ok: true, records, ...(summary ? { summary } : {}) }))
+      .catch(() => respond({ ok: false, error: '读取用量记录失败。' })); return true;
   }
   if (message?.type === 'agent:clear-data' && !sender.tab?.url?.startsWith('https://game.maj-soul.com/') && optionsPage) {
     clearAgentData().then(async () => { await notifyModelConfigChanged(); respond({ ok: true }); }).catch(() => respond({ ok: false, error: '清除本地记录失败，请重试。' })); return true;

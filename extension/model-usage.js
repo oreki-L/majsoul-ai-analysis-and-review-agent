@@ -53,7 +53,9 @@
   function estimateCost(usage, pricing = {}) {
     pricing = pricing || {};
     const currency = typeof pricing.currency === 'string' && pricing.currency.trim() ? pricing.currency.trim() : null;
-    const component = (tokens, rate) => number(tokens) === 0 ? 0 : number(tokens) !== null && number(rate) !== null && currency ? tokens * rate / 1e6 : null;
+    const multiplier = typeof pricing.multiplier === 'number' && Number.isFinite(pricing.multiplier) && pricing.multiplier >= 0 && pricing.multiplier <= 1000 ? pricing.multiplier : 1;
+    const scale = value => multiplier === 1 ? value : value * multiplier;
+    const component = (tokens, rate) => number(tokens) === 0 ? 0 : number(tokens) !== null && number(rate) !== null && currency ? scale(tokens * rate / 1e6) : null;
     const cost = {
       currency,
       inputCost: component(usage?.uncachedInputTokens, pricing.input),
@@ -63,7 +65,15 @@
     };
     const parts = [cost.inputCost, cost.outputCost, cost.cacheReadCost, cost.cacheWriteCost];
     cost.totalCost = currency && parts.every(value => value !== null) ? parts.reduce((sum, value) => sum + value, 0) : null;
+    if (cost.totalCost === null && currency && number(usage?.inputTokens) !== null && number(usage?.outputTokens) !== null && number(pricing.input) !== null && number(pricing.output) !== null) {
+      cost.approxTotalCost = scale((usage.inputTokens * pricing.input + usage.outputTokens * pricing.output) / 1e6);
+    }
     return cost;
+  }
+  function cacheHitRate(usage) {
+    const input = number(usage?.inputTokens), cacheRead = number(usage?.cacheReadTokens);
+    if (input === null || input <= 0 || cacheRead === null) return null;
+    return Math.min(100, Math.round((cacheRead / input) * 1000) / 10);
   }
   function summarize(records) {
     const list = Array.isArray(records) ? records : [];
@@ -78,7 +88,7 @@
     }
     return { requests: list.length, usage, cost: { byCurrency: Object.fromEntries(currencies), unknownRequests: unknownCostRequests } };
   }
-  const api = { normalizeUsage, estimateCost, summarize };
+  const api = { normalizeUsage, estimateCost, summarize, cacheHitRate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MJModelUsage = api;
 })(globalThis);

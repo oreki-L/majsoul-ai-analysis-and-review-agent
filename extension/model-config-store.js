@@ -57,6 +57,11 @@
         const c = captured.config, providers = { ...stored.analysisProviders };
         for (const [provider, draft] of Object.entries(captured.drafts)) providers[provider] = { ...providers[provider], ...draft };
         providers[c.provider] = { ...providers[c.provider], ...c };
+        if (c.provider === 'chat' && 'contextMode' in c) {
+          for (const optKey of ['apiProtocol', 'maxTokens', 'timeoutSec', 'thinkingEffort', 'budget']) {
+            if (!(optKey in c) || c[optKey] === undefined) delete providers[c.provider][optKey];
+          }
+        }
         const current = providers[c.provider];
         // modelConfig is the sole runtime truth. Compatibility slots are saved drafts.
         const engineState = captured.engines || engineProfiles(stored);
@@ -86,7 +91,7 @@
       ++generation;
       return enqueue(async () => {
         try { await clearAgentData(); }
-        finally { await storage.remove([...keys, 'agentRoundContextV1', 'agentRunsV1', 'decisionDiscussionsV1']); }
+        finally { await storage.remove([...keys, 'agentRoundContextV1', 'agentRunsV1', 'agentDailyUsageV1', 'decisionDiscussionsV1']); }
       });
     }
     return { load, save, disable, clear, enqueue, invalidate: () => ++generation, get generation() { return generation; } };

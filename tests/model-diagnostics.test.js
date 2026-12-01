@@ -164,6 +164,14 @@ test('multi-provider options handle Qwen empty content, OpenAI max_completion_to
   assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-5.3', thinking: false }), { max_tokens: 8192 });
   assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-5.3', thinking: true }), { max_tokens: 32768, thinking: { type: 'enabled' } });
   assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seed-1.8', thinking: true }), { max_tokens: 32768, thinking: { type: 'enabled' } });
+
+  // Thinking effort (low / medium / high)
+  assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://api.openai.com/v1', model: 'gpt-5.4', thinking: true, thinkingEffort: 'low' }), { max_completion_tokens: 32768, reasoning_effort: 'low' });
+  assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://api.openai.com/v1/responses', model: 'gpt-5.4', apiProtocol: 'openai-responses', thinking: true, thinkingEffort: 'high' }), { max_output_tokens: 32768, reasoning: { effort: 'high' } });
+  assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://api.anthropic.com', model: 'claude-sonnet-4-6', apiProtocol: 'anthropic', thinking: true, thinkingEffort: 'low' }), { max_tokens: 32768, thinking: { type: 'enabled', budget_tokens: 4096 } });
+  assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://api.anthropic.com', model: 'claude-sonnet-4-6', apiProtocol: 'anthropic', thinking: true, thinkingEffort: 'high' }), { max_tokens: 32768, thinking: { type: 'enabled', budget_tokens: 24576 } });
+  assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://generativelanguage.googleapis.com', model: 'gemini-2.5-flash', apiProtocol: 'gemini', thinking: true, thinkingEffort: 'low' }), { maxOutputTokens: 32768, thinkingConfig: { includeThoughts: true, thinkingBudget: 2048 } });
+  assert.deepEqual(Endpoint.outputOptions({ endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3-max', thinking: true, thinkingEffort: 'low' }), { max_tokens: 32768, enable_thinking: true, thinking_budget: 2048 });
 });
 
 test('Anthropic native /v1/messages protocol handles headers, model discovery, tool_use + thinkingBlocks replay and usage', async () => {

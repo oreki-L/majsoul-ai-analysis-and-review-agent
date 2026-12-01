@@ -8,16 +8,18 @@ const STAR_PROMPT_FALLBACK_KEY = 'mj-star-prompt-seen-v1';
 const UPDATE_PERMISSION_ORIGIN = 'https://api.github.com/*';
 const UPDATE_WEB_PERMISSION_ORIGIN = 'https://github.com/*';
 const $ = id => document.getElementById(id);
+const RUNTIME_ASSET_PREFIX = 'majsoul-model-manager-windows-x64-';
+const DEFAULT_RUNTIME_SEARCH_URL = `${DEFAULT_RELEASES_PAGE_URL}?q=majsoul-model-manager`;
 const runtimeReleaseVersion = document.body?.dataset?.modelManagerRelease;
 const bundledRuntimeDownloadUrl = /^\d+\.\d+\.\d+$/.test(runtimeReleaseVersion)
-  ? `${DEFAULT_RELEASES_PAGE_URL}/download/v${runtimeReleaseVersion}/majsoul-model-manager-windows-x64-${runtimeReleaseVersion}.zip`
+  ? `${DEFAULT_RELEASES_PAGE_URL}/download/v${runtimeReleaseVersion}/${RUNTIME_ASSET_PREFIX}${runtimeReleaseVersion}.zip`
   : '';
 function renderRuntimeDownload(latest) {
   const assetUrl = latest?.runtimeAsset?.url;
   const runtimeVersion = latest?.runtimeAsset?.version;
   const tagName = latest?.tagName;
   const expectedUrl = /^v\d+\.\d+\.\d+$/.test(tagName) && /^\d+\.\d+\.\d+$/.test(runtimeVersion)
-    ? `${DEFAULT_RELEASES_PAGE_URL}/download/${tagName}/majsoul-model-manager-windows-x64-${runtimeVersion}.zip`
+    ? `${DEFAULT_RELEASES_PAGE_URL}/download/${tagName}/${RUNTIME_ASSET_PREFIX}${runtimeVersion}.zip`
     : '';
   const downloadUrl = bundledRuntimeDownloadUrl || (expectedUrl === assetUrl ? expectedUrl : '');
   for (const id of ['runtimeDownload', 'guideRuntimeDownload']) {
@@ -26,8 +28,29 @@ function renderRuntimeDownload(latest) {
     link.href = downloadUrl || DEFAULT_RELEASES_PAGE_URL;
     link.textContent = downloadUrl ? '下载 Windows 运行包' : '前往发布页查找 Windows 运行包';
   }
+  for (const id of ['runtimeFindGuide', 'guideRuntimeFindGuide']) {
+    if ($(id)) $(id).hidden = Boolean(downloadUrl);
+  }
+  for (const id of ['runtimeSearchLink', 'guideRuntimeSearchLink']) {
+    if ($(id)) $(id).href = DEFAULT_RUNTIME_SEARCH_URL;
+  }
 }
 renderRuntimeDownload();
+for (const id of ['copyRuntimePrefix', 'copyGuideRuntimePrefix']) {
+  const btn = $(id);
+  if (!btn) continue;
+  btn.onclick = async () => {
+    try {
+      if (!root.navigator?.clipboard?.writeText) throw new Error('UNSUPPORTED');
+      await root.navigator.clipboard.writeText(RUNTIME_ASSET_PREFIX);
+      btn.textContent = '已复制';
+      setTimeout(() => { if (btn) btn.textContent = '复制前缀'; }, 1500);
+    } catch (_) {
+      btn.textContent = '请手动复制';
+      setTimeout(() => { if (btn) btn.textContent = '复制前缀'; }, 1800);
+    }
+  };
+}
 function inferTone(text) {
   if (!text) return '';
   if (/失败|无效|未授予|未找到|未检测到|不能|须为|请先|请填写|错误|拒绝|超时|未响应|不支持/.test(text)) return 'error';
@@ -90,13 +113,62 @@ const LLM_PROVIDER_PRESETS = [
   { id: 'openrouter', group: '热门服务商', name: 'OpenRouter（多模型聚合）', endpoint: 'https://openrouter.ai/api/v1', models: ['deepseek/deepseek-flash', 'openai/gpt-5.4-mini', 'anthropic/claude-sonnet-4.6'] },
   { id: 'qwen-intl', group: '热门服务商', name: '通义千问（国际）', endpoint: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-max', 'qwen3-max'] },
   { id: 'custom', group: '其他与本机服务', name: '自定义中转 / 其他服务', endpoint: '', apiProtocol: 'openai-chat', models: [] },
-  { id: 'custom-anthropic', group: '其他与本机服务', name: '自定义 Claude 中转', endpoint: '', apiProtocol: 'anthropic', models: [] },
   { id: 'ollama', group: '其他与本机服务', name: 'Ollama（本机）', endpoint: 'http://127.0.0.1:11434/v1', aliases: ['http://localhost:11434/v1'], models: [] },
   { id: 'lmstudio', group: '其他与本机服务', name: 'LM Studio（本机）', endpoint: 'http://127.0.0.1:1234/v1', aliases: ['http://localhost:1234/v1'], models: [] },
   { id: 'magpie', group: '其他与本机服务', name: 'Magpie（本机）', endpoint: 'http://127.0.0.1:3425/v1', aliases: ['http://localhost:3425/v1'], defaultKey: 'magpie-majsoul-agent', models: [] },
   { id: 'cc-switch', group: '其他与本机服务', name: 'CC Switch（本机）', endpoint: 'http://127.0.0.1:15721/v1', aliases: ['http://localhost:15721/v1'], models: [] }
 ];
 const ALL_PRESET_MODELS = new Set(LLM_PROVIDER_PRESETS.flatMap(item => item.models));
+const MODEL_REFERENCE_PRICING = {
+  'deepseek-flash': { currency: 'CNY', input: 2, output: 3, cacheRead: 0.2, cacheWrite: null },
+  'deepseek-chat': { currency: 'CNY', input: 2, output: 3, cacheRead: 0.2, cacheWrite: null },
+  'deepseek-reasoner': { currency: 'CNY', input: 2, output: 3, cacheRead: 0.2, cacheWrite: null },
+  'deepseek-v3': { currency: 'CNY', input: 2, output: 8, cacheRead: 0.5, cacheWrite: null },
+  'deepseek-v4-pro': { currency: 'CNY', input: 4, output: 12, cacheRead: 0.4, cacheWrite: null },
+  'qwen-plus': { currency: 'CNY', input: 0.8, output: 2, cacheRead: 0.16, cacheWrite: null },
+  'qwen-max': { currency: 'CNY', input: 2.4, output: 9.6, cacheRead: 0.48, cacheWrite: null },
+  'qwen3-max': { currency: 'CNY', input: 2.4, output: 9.6, cacheRead: 0.48, cacheWrite: null },
+  'qwen-turbo': { currency: 'CNY', input: 0.3, output: 0.6, cacheRead: 0.06, cacheWrite: null },
+  'qwen-flash': { currency: 'CNY', input: 0.3, output: 0.6, cacheRead: 0.06, cacheWrite: null },
+  'doubao-seed-1.8': { currency: 'CNY', input: 0.8, output: 2, cacheRead: 0.16, cacheWrite: null },
+  'doubao-seed-1.6': { currency: 'CNY', input: 0.8, output: 2, cacheRead: 0.16, cacheWrite: null },
+  'kimi-k3': { currency: 'CNY', input: 4, output: 16, cacheRead: 0.8, cacheWrite: null },
+  'kimi-k2.5': { currency: 'CNY', input: 4, output: 16, cacheRead: 0.8, cacheWrite: null },
+  'glm-5.3': { currency: 'CNY', input: 4, output: 16, cacheRead: 0.8, cacheWrite: null },
+  'glm-4.7': { currency: 'CNY', input: 4, output: 16, cacheRead: 0.8, cacheWrite: null },
+  'glm-5.3-flash': { currency: 'CNY', input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  'glm-4.7-flash': { currency: 'CNY', input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  'gpt-5.4': { currency: 'USD', input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: null },
+  'gpt-5.4-mini': { currency: 'USD', input: 0.4, output: 1.6, cacheRead: 0.1, cacheWrite: null },
+  'gpt-4.1-mini': { currency: 'USD', input: 0.4, output: 1.6, cacheRead: 0.1, cacheWrite: null },
+  'o4-mini': { currency: 'USD', input: 1.1, output: 4.4, cacheRead: 0.275, cacheWrite: null },
+  'gemini-2.5-flash': { currency: 'USD', input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: null },
+  'gemini-3-flash': { currency: 'USD', input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: null },
+  'gemini-2.5-pro': { currency: 'USD', input: 1.25, output: 10, cacheRead: 0.31, cacheWrite: null },
+  'claude-sonnet-4-6': { currency: 'USD', input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+  'claude-sonnet-4-5': { currency: 'USD', input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+  'claude-opus-4-6': { currency: 'USD', input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75 },
+  'claude-opus-4-5': { currency: 'USD', input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75 },
+  'claude-haiku-4-5': { currency: 'USD', input: 0.8, output: 4, cacheRead: 0.08, cacheWrite: 1 }
+};
+function lookupReferencePricing(modelName, presetId = '') {
+  if (presetId === 'ollama' || presetId === 'lmstudio') {
+    return { label: '本机模型（免费）', pricing: { currency: 'CNY', input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+  }
+  const raw = String(modelName || '').trim().toLowerCase();
+  if (!raw) return null;
+  const tail = raw.includes('/') ? raw.slice(raw.lastIndexOf('/') + 1) : raw;
+  const candidates = [raw, tail, tail.replace(/\./g, '-')];
+  for (const key of candidates) {
+    if (Object.hasOwn(MODEL_REFERENCE_PRICING, key)) return { label: key, pricing: MODEL_REFERENCE_PRICING[key] };
+  }
+  const keys = Object.keys(MODEL_REFERENCE_PRICING).sort((a, b) => b.length - a.length);
+  for (const cand of candidates) {
+    const prefix = keys.find(k => cand.startsWith(k));
+    if (prefix) return { label: prefix, pricing: MODEL_REFERENCE_PRICING[prefix] };
+  }
+  return null;
+}
 function normalizePresetBase(value) {
   const raw = String(value || '').trim();
   if (!raw) return '';
@@ -108,16 +180,21 @@ function normalizePresetBase(value) {
     return raw.replace(/\/+$/, '').replace(/\/(?:chat\/completions|messages|responses)$/i, '').toLowerCase();
   }
 }
-function matchProviderPreset(address, protocol = currentApiProtocol) {
+function matchProviderPreset(address) {
   const norm = normalizePresetBase(address);
-  if (!norm) return LLM_PROVIDER_PRESETS.find(p => p.id === (protocol === 'anthropic' ? 'custom-anthropic' : 'custom'));
+  if (!norm) return LLM_PROVIDER_PRESETS.find(p => p.id === 'custom');
   const found = LLM_PROVIDER_PRESETS.find(p =>
     (p.endpoint && normalizePresetBase(p.endpoint) === norm) ||
     (Array.isArray(p.aliases) && p.aliases.some(alias => normalizePresetBase(alias) === norm))
   );
-  if (found) return found;
-  const resolved = MJModelEndpoint.apiProtocol ? MJModelEndpoint.apiProtocol(address, protocol) : 'openai-chat';
-  return LLM_PROVIDER_PRESETS.find(p => p.id === (resolved === 'anthropic' ? 'custom-anthropic' : 'custom'));
+  return found || LLM_PROVIDER_PRESETS.find(p => p.id === 'custom');
+}
+function syncProtocolRow(isCustom) {
+  if ($('protocolRow')) $('protocolRow').hidden = currentProvider !== 'chat' || !isCustom;
+  if ($('apiProtocol')) {
+    $('apiProtocol').disabled = currentProvider !== 'chat';
+    $('apiProtocol').value = currentApiProtocol || 'openai-chat';
+  }
 }
 function updateEndpointHint() {
   if (!$('endpointHint')) return;
@@ -206,6 +283,7 @@ function syncProviderPreset() {
     }
     select.value = matched.id;
   }
+  syncProtocolRow(matched.id === 'custom');
   updateEndpointHint();
   renderModelSuggestions(matched);
 }
@@ -237,30 +315,61 @@ function renderProfiles() {
   for (const item of profiles.profiles) { const option = document.createElement('option'); option.value = item.id; option.textContent = item.name; select.appendChild(option); }
   select.value = profiles.activeId; $('profileName').value = MJModelProfiles.active(profiles).name;
 }
+function mergeChatConfig(base, next) {
+  const merged = { ...base, ...next };
+  for (const optKey of ['apiProtocol', 'maxTokens', 'timeoutSec', 'thinkingEffort', 'budget']) {
+    if (!(optKey in next) || next[optKey] === undefined) delete merged[optKey];
+  }
+  return merged;
+}
 function captureProfile() {
-  if (currentProvider === 'chat') profiles = MJModelProfiles.upsert(profiles, { id: profiles.activeId, name: $('profileName').value, config: { ...MJModelProfiles.active(profiles).config, ...fields('chat') } });
+  if (currentProvider === 'chat') profiles = MJModelProfiles.upsert(profiles, { id: profiles.activeId, name: $('profileName').value, config: mergeChatConfig(MJModelProfiles.active(profiles).config, fields('chat')) });
 }
 
 const configStore = MJModelConfigStore.create({ storage: ext.storage.local, clearAgentData: () => ext?.runtime?.sendMessage?.({ type: 'agent:clear-data' }) });
 const defaults = MJModelConfigStore.defaults;
 const priceFields = { input: 'priceInput', output: 'priceOutput', cacheRead: 'priceCacheRead', cacheWrite: 'priceCacheWrite' };
 function pricingFields() {
-  return { currency: $('priceCurrency').value.trim() || null,
+  const pricing = { currency: $('priceCurrency').value.trim() || null,
     ...Object.fromEntries(Object.entries(priceFields).map(([key, id]) => [key, $(id).value.trim() === '' ? null : Number($(id).value)])) };
+  const rawMult = $('priceMultiplier')?.value?.trim() ?? '';
+  if (rawMult !== '') {
+    const mult = Number(rawMult);
+    if (mult !== 1) pricing.multiplier = mult;
+  }
+  return pricing;
+}
+function budgetFields() {
+  const rawCost = $('budgetDailyCost')?.value?.trim() ?? '';
+  const rawTokensW = $('budgetDailyTokensW')?.value?.trim() ?? '';
+  if (rawCost === '' && rawTokensW === '') return null;
+  const dailyCost = rawCost === '' ? null : Number(rawCost);
+  const tokensW = rawTokensW === '' ? null : Number(rawTokensW);
+  const dailyTokens = tokensW === null ? null : (Number.isFinite(tokensW) ? Math.round(tokensW * 10000) : tokensW);
+  return { dailyCost, dailyTokens };
 }
 function fields(provider) {
   const endpointVal = $('endpoint').value.trim();
   const resolvedProto = provider === 'chat' && MJModelEndpoint.apiProtocol ? MJModelEndpoint.apiProtocol(endpointVal, currentApiProtocol) : 'openai-chat';
+  const budget = provider === 'chat' ? budgetFields() : null;
+  const thinkingOn = provider === 'chat' && !$('thinking').disabled && $('thinking').checked;
+  const rawTimeout = $('timeoutSec')?.value?.trim() ?? '';
+  const effort = $('thinkingEffort')?.value || 'medium';
   return { provider, enabled: currentEnabled, endpoint: endpointVal, model: provider === 'mjai' ? 'mjai' : $('model').value, apiKey: $('key').value.trim(),
     ...(provider === 'mjai' ? { workflow: $('engineExplain').checked ? 'mortal-explain' : 'engine', engineProfile: engineProfiles?.activeId || 'custom' } : {}),
-    ...(provider === 'chat' ? { ...(resolvedProto !== 'openai-chat' ? { apiProtocol: resolvedProto } : {}), endpointInput: endpointVal, thinking: !$('thinking').disabled && $('thinking').checked, maxTokens: Number($('maxTokens').value),
-      contextMode: 'round', toolCalling: true, pricing: pricingFields() } : {}) };
+    ...(provider === 'chat' ? { ...(resolvedProto !== 'openai-chat' ? { apiProtocol: resolvedProto } : {}), endpointInput: endpointVal, thinking: thinkingOn,
+      ...(thinkingOn && ['low', 'high'].includes(effort) ? { thinkingEffort: effort } : {}),
+      ...(rawTimeout !== '' ? { timeoutSec: Number(rawTimeout) } : {}),
+      contextMode: 'round', toolCalling: true, pricing: pricingFields(), ...(budget ? { budget } : {}) } : {}) };
 }
 function updateThinking() {
   const endpointVal = $('endpoint').value.trim();
   const proto = MJModelEndpoint.apiProtocol ? MJModelEndpoint.apiProtocol(endpointVal, currentApiProtocol) : 'openai-chat';
   const supported = currentProvider === 'chat' && MJModelEndpoint.supportsThinking(endpointVal, $('model').value.trim(), proto);
   $('thinking').disabled = !supported;
+  const effortActive = supported && $('thinking').checked;
+  if ($('thinkingEffortRow')) $('thinkingEffortRow').hidden = !effortActive;
+  if ($('thinkingEffort')) $('thinkingEffort').disabled = !effortActive;
   $('thinkingHint').textContent = supported
     ? '开启后将按该服务商协议启用深度思考，可能增加耗时与费用。'
     : '支持 DeepSeek / Claude / OpenAI 推理 / Gemini / Qwen / 智谱 / Kimi / 豆包；其他网关请在网关侧配置。';
@@ -333,12 +442,19 @@ function show(provider) {
   $('endpoint').value = engine ? (c.endpoint || '') : (c.endpointInput || c.endpoint || defaultPreset?.endpoint || ''); $('endpoint').placeholder = engine ? 'http://127.0.0.1:17341/analyze' : 'https://api.deepseek.com';
   updateEndpointHint();
   $('model').value = engine ? 'mjai' : (c.model || defaultPreset?.models?.[0] || ''); $('model').readOnly = engine;
-  $('chatOptions').hidden = engine; $('maxTokens').disabled = engine;
-  for (const id of ['priceCurrency', ...Object.values(priceFields)]) $(id).disabled = engine;
+  $('chatOptions').hidden = engine;
+  for (const id of ['timeoutSec', 'priceCurrency', 'priceMultiplier', 'fillRefPricing', 'budgetDailyCost', 'budgetDailyTokensW', ...Object.values(priceFields)]) {
+    if ($(id)) $(id).disabled = engine;
+  }
   $('thinking').checked = c.thinking === true;
-  $('maxTokens').value = Number.isInteger(c.maxTokens) && c.maxTokens >= 1 && c.maxTokens <= 393216 ? c.maxTokens : MJModelEndpoint.defaultMaxTokens(c.thinking === true);
+  if ($('thinkingEffort')) $('thinkingEffort').value = ['low', 'medium', 'high'].includes(c.thinkingEffort) ? c.thinkingEffort : 'medium';
+  if ($('timeoutSec')) $('timeoutSec').value = Number.isInteger(c.timeoutSec) && c.timeoutSec >= 10 && c.timeoutSec <= 180 ? String(c.timeoutSec) : '';
   $('priceCurrency').value = typeof c.pricing?.currency === 'string' ? c.pricing.currency : '';
+  if ($('priceMultiplier')) $('priceMultiplier').value = typeof c.pricing?.multiplier === 'number' && c.pricing.multiplier !== 1 ? String(c.pricing.multiplier) : '';
   for (const [key, id] of Object.entries(priceFields)) $(id).value = typeof c.pricing?.[key] === 'number' ? String(c.pricing[key]) : '';
+  if ($('budgetDailyCost')) $('budgetDailyCost').value = typeof c.budget?.dailyCost === 'number' ? String(c.budget.dailyCost) : '';
+  if ($('budgetDailyTokensW')) $('budgetDailyTokensW').value = typeof c.budget?.dailyTokens === 'number' ? String(Math.round((c.budget.dailyTokens / 10000) * 1000) / 1000) : '';
+  if ($('refPricingHint')) $('refPricingHint').textContent = '按每百万 token 填写，未知项留空。';
   updateThinking();
   $('key').value = c.apiKey || ''; $('key').required = false;
   resetKeyMask();
@@ -386,7 +502,9 @@ $('engineProfile').onchange = () => {
 if ($('providerPreset')) $('providerPreset').onchange = () => {
   const preset = LLM_PROVIDER_PRESETS.find(p => p.id === $('providerPreset').value);
   if (!preset || currentProvider !== 'chat') return;
-  currentApiProtocol = preset.apiProtocol || 'openai-chat';
+  if (preset.id !== 'custom') {
+    currentApiProtocol = preset.apiProtocol || 'openai-chat';
+  }
   if (preset.endpoint) $('endpoint').value = preset.endpoint;
   if (preset.defaultKey && !$('key').value.trim()) $('key').value = preset.defaultKey;
   const currentModel = $('model').value.trim();
@@ -395,27 +513,39 @@ if ($('providerPreset')) $('providerPreset').onchange = () => {
   }
   cancelDiagnostic();
   configStore.invalidate();
+  syncProtocolRow(preset.id === 'custom');
   syncModelDirectory();
   updateEndpointHint();
   updateThinking();
   renderModelSuggestions(preset);
   syncHeaderState(true);
 };
-for (const id of ['endpoint', 'model', 'key', 'maxTokens', 'thinking']) $(id).oninput = () => {
-  if (id === 'endpoint' && currentProvider === 'chat') {
-    const detected = MJModelEndpoint.apiProtocol ? MJModelEndpoint.apiProtocol($('endpoint').value) : 'openai-chat';
-    if (detected !== 'openai-chat') currentApiProtocol = detected;
-    else {
-      const matched = matchProviderPreset($('endpoint').value, currentApiProtocol);
-      if (matched.endpoint) currentApiProtocol = matched.apiProtocol || 'openai-chat';
-    }
-  }
-  cancelDiagnostic(); configStore.invalidate(); syncModelDirectory(); updateThinking();
-  if (id === 'endpoint' || id === 'model') syncProviderPreset();
+if ($('apiProtocol')) $('apiProtocol').onchange = () => {
+  if (currentProvider !== 'chat') return;
+  currentApiProtocol = $('apiProtocol').value || 'openai-chat';
+  cancelDiagnostic();
+  configStore.invalidate();
+  syncModelDirectory();
+  updateEndpointHint();
+  updateThinking();
+  syncHeaderState(true);
 };
+for (const id of ['endpoint', 'model', 'key', 'timeoutSec', 'thinking']) {
+  if ($(id)) $(id).oninput = () => {
+    if (id === 'endpoint' && currentProvider === 'chat') {
+      const detected = MJModelEndpoint.apiProtocol ? MJModelEndpoint.apiProtocol($('endpoint').value) : 'openai-chat';
+      if (detected !== 'openai-chat') currentApiProtocol = detected;
+      else {
+        const matched = matchProviderPreset($('endpoint').value);
+        if (matched.endpoint) currentApiProtocol = matched.apiProtocol || 'openai-chat';
+      }
+    }
+    cancelDiagnostic(); configStore.invalidate(); syncModelDirectory(); updateThinking();
+    if (id === 'endpoint' || id === 'model') syncProviderPreset();
+  };
+}
 $('thinking').onchange = () => {
-  const previousDefault = MJModelEndpoint.defaultMaxTokens(!$('thinking').checked);
-  if (Number($('maxTokens').value) === previousDefault) $('maxTokens').value = MJModelEndpoint.defaultMaxTokens($('thinking').checked);
+  updateThinking();
 };
 $('config').onsubmit = async event => {
   event.preventDefault();
@@ -426,8 +556,15 @@ $('config').onsubmit = async event => {
     const url = c.provider === 'mjai' ? adapter.endpoint(c.endpoint) : adapter.endpoint(c.endpoint, c.apiProtocol);
     if (c.provider === 'chat') {
       MJModelEndpoint.outputOptions(c);
+      if (c.timeoutSec !== undefined && (!Number.isInteger(c.timeoutSec) || c.timeoutSec < 10 || c.timeoutSec > 180)) throw new Error('请求超时须为 10–180 的整数秒；留空表示自动。');
       if (Object.keys(priceFields).some(key => c.pricing[key] !== null && (!Number.isFinite(c.pricing[key]) || c.pricing[key] < 0))) throw new Error('每百万 token 的价格须为非负数字；未知价格请留空。');
       if (c.pricing.currency !== null && c.pricing.currency.length > 16) throw new Error('币种名称不能超过 16 个字符。');
+      if (c.pricing.multiplier !== undefined && (!Number.isFinite(c.pricing.multiplier) || c.pricing.multiplier < 0 || c.pricing.multiplier > 1000)) throw new Error('价格倍率须为 0 至 1000 之间的数字；默认 1 可留空。');
+      if (c.budget) {
+        if (c.budget.dailyCost !== null && (!Number.isFinite(c.budget.dailyCost) || c.budget.dailyCost <= 0)) throw new Error('每日费用上限须为大于 0 的数字；不限制请留空。');
+        if (c.budget.dailyCost !== null && (!c.pricing.currency || c.pricing.input === null || c.pricing.output === null)) throw new Error('设置每日费用上限时请先填写币种、输入与输出价格（可点「填入参考价」）。');
+        if (c.budget.dailyTokens !== null && (!Number.isFinite(c.budget.dailyTokens) || c.budget.dailyTokens <= 0)) throw new Error('每日 Token 上限须为大于 0 的数字；不限制请留空。');
+      }
     }
     if (!c.model.trim()) throw new Error('请填写模型名称。');
     if (c.provider === 'mjai' && !c.apiKey) {
@@ -451,7 +588,7 @@ $('config').onsubmit = async event => {
     c.enabled = true;
     if (c.provider === 'chat') {
       c.endpointInput = rawEndpoint;
-      profiles = MJModelProfiles.upsert(profiles, { id: profiles.activeId, name: $('profileName').value, config: { ...MJModelProfiles.active(profiles).config, ...c } });
+      profiles = MJModelProfiles.upsert(profiles, { id: profiles.activeId, name: $('profileName').value, config: mergeChatConfig(MJModelProfiles.active(profiles).config, c) });
     }
     const providers = await configStore.save({ config: c, profiles, drafts, engineProfiles }, generation);
     if (providers && generation === configStore.generation) drafts = providers;
@@ -481,6 +618,106 @@ $('disable').onclick = async () => {
     if (generation === configStore.generation) { syncHeaderState(false); status('已停用模型，正在进行的请求将取消。'); }
   } catch (_) { if (generation === configStore.generation) status('停用失败，请重试。'); }
 };
+if ($('fillRefPricing')) $('fillRefPricing').onclick = () => {
+  if (currentProvider !== 'chat') return;
+  const matched = lookupReferencePricing($('model')?.value, $('providerPreset')?.value);
+  if (!matched) {
+    if ($('refPricingHint')) $('refPricingHint').textContent = '暂未内置该模型参考价，请按服务商计费页每百万 token 价格手动填写。';
+    return;
+  }
+  const p = matched.pricing;
+  $('priceCurrency').value = p.currency || '';
+  for (const [key, id] of Object.entries(priceFields)) $(id).value = typeof p[key] === 'number' ? String(p[key]) : '';
+  if ($('refPricingHint')) $('refPricingHint').textContent = `已填入 ${matched.label} 参考价（请以服务商计费页为准，可自行修改）。`;
+  cancelDiagnostic(); configStore.invalidate(); syncHeaderState(true);
+};
+function formatUsageTokens(count) {
+  const n = typeof count === 'number' && Number.isFinite(count) && count >= 0 ? count : 0;
+  if (n >= 1000000) return (n / 1000000).toFixed(2) + 'M';
+  if (n >= 10000) return (n / 10000).toFixed(1) + '万';
+  if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+  return String(Math.round(n));
+}
+function formatUsageCost(bucket) {
+  const exact = bucket?.costByCurrency || {};
+  const approx = bucket?.approxByCurrency || {};
+  const currencies = [...new Set([...Object.keys(exact), ...Object.keys(approx)])].sort();
+  if (!currencies.length) return '未计费 / 未配价';
+  return currencies.map(cur => {
+    const exactVal = Number.isFinite(exact[cur]) ? exact[cur] : 0;
+    const approxVal = Number.isFinite(approx[cur]) ? approx[cur] : 0;
+    const total = exactVal + approxVal;
+    const formatted = total >= 1 ? total.toFixed(2) : total.toFixed(4);
+    return approxVal > 0 ? `≤ ${cur} ${formatted}` : `${cur} ${formatted}`;
+  }).join(' · ');
+}
+function emptyUsageBucket() {
+  return { requests: 0, calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheHitRate: null, costByCurrency: {}, approxByCurrency: {} };
+}
+function renderUsageDashboard(summary) {
+  const container = $('usageDashboard');
+  if (!container || typeof container.replaceChildren !== 'function') return;
+  const today = summary?.today || emptyUsageBucket();
+  const total = summary?.total || emptyUsageBucket();
+  const days = Number.isFinite(summary?.days) ? summary.days : 0;
+  const buildCard = (title, sub, bucket) => {
+    const card = document.createElement('div');
+    card.className = 'usage-stat-card';
+    const head = document.createElement('div');
+    head.className = 'usage-stat-head';
+    const titleEl = document.createElement('span');
+    titleEl.className = 'usage-stat-title';
+    titleEl.textContent = title;
+    const subEl = document.createElement('span');
+    subEl.className = 'usage-stat-sub';
+    subEl.textContent = sub;
+    head.appendChild(titleEl);
+    head.appendChild(subEl);
+    card.appendChild(head);
+    const totalTok = (bucket.inputTokens || 0) + (bucket.outputTokens || 0);
+    const rows = [
+      ['请求', `${bucket.requests || 0} 次`],
+      ['Token', formatUsageTokens(totalTok)],
+      ['缓存命中', bucket.cacheHitRate !== null && bucket.cacheHitRate !== undefined ? `${bucket.cacheHitRate}%` : '—'],
+      ['估算费用', formatUsageCost(bucket)]
+    ];
+    for (const [label, value] of rows) {
+      const row = document.createElement('div');
+      row.className = 'usage-stat-row';
+      const l = document.createElement('span');
+      l.className = 'usage-stat-label';
+      l.textContent = label;
+      const v = document.createElement('span');
+      v.className = 'usage-stat-value';
+      v.textContent = value;
+      row.appendChild(l);
+      row.appendChild(v);
+      card.appendChild(row);
+    }
+    return card;
+  };
+  container.replaceChildren(
+    buildCard('今日', summary?.todayKey || '', today),
+    buildCard('近 90 天', days > 0 ? `${days} 天` : '累计', total)
+  );
+}
+async function refreshUsageDashboard() {
+  if (!$('usageDashboard')) return;
+  const btn = $('refreshUsage');
+  if (btn) btn.disabled = true;
+  try {
+    const response = await ext?.runtime?.sendMessage?.({ type: 'agent:usage' });
+    if (response?.ok === true) renderUsageDashboard(response.summary || null);
+  } catch (_) { /* ignore */ }
+  finally { if (btn) btn.disabled = false; }
+}
+if ($('refreshUsage')) $('refreshUsage').onclick = () => refreshUsageDashboard();
+if ($('usageSection')) {
+  $('usageSection').addEventListener?.('toggle', () => {
+    if ($('usageSection').open) refreshUsageDashboard();
+  });
+  if ($('usageSection').open) refreshUsageDashboard();
+}
 $('clear').onclick = async () => {
   let generation;
   cancelDiagnostic();
@@ -488,7 +725,7 @@ $('clear').onclick = async () => {
   drafts = {}; engineProfiles = MJModelConfigStore.engineProfiles({}); show('chat');
   try {
     const pending = configStore.clear(); generation = configStore.generation; await pending;
-    if (generation === configStore.generation) { syncHeaderState(false); status('已清除所有服务配置、密钥、本地会话和运行用量。'); }
+    if (generation === configStore.generation) { renderUsageDashboard(null); syncHeaderState(false); status('已清除所有服务配置、密钥、本地会话和运行用量。'); }
   } catch (_) { if (generation === configStore.generation) status('清除失败，请重试。'); }
 };
 $('clearAgentData').onclick = async () => {
@@ -496,6 +733,7 @@ $('clearAgentData').onclick = async () => {
   try {
     const result = await configStore.enqueue(() => ext.runtime.sendMessage({ type: 'agent:clear-data' }));
     if (result?.ok === false) throw new Error(result.error || '清除失败，请重试。');
+    renderUsageDashboard(null);
     status('已清除本地会话和运行用量。');
   } catch (error) { status(error.message || '清除失败，请重试。'); }
   finally { button.disabled = false; }
@@ -505,6 +743,7 @@ $('exportUsage').onclick = async () => {
   try {
     const response = await configStore.enqueue(() => ext.runtime.sendMessage({ type: 'agent:usage' }));
     if (response?.ok !== true || !Array.isArray(response.records)) throw new Error(response?.error || '读取用量记录失败，请重试。');
+    if (response.summary) renderUsageDashboard(response.summary);
     const now = new Date().toISOString();
     const blob = new Blob([JSON.stringify({ format: 'mj-agent-usage-v1', exportedAt: now, records: response.records }, null, 2)], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob), link = document.createElement('a');
