@@ -1534,25 +1534,27 @@ pre {
   flex: none;
 }
 
-.update-state-badge[data-state="available"] {
+.update-state-badge[data-state="available"],
+.update-state-badge[data-state="checking"] {
   background: var(--accent-soft);
   border-color: var(--accent-pill-border);
   color: var(--accent);
 }
 
-.update-state-badge[data-state="available"]::before {
+.update-state-badge[data-state="available"]::before,
+.update-state-badge[data-state="checking"]::before {
   background: var(--accent);
 }
 
 #updateSection .update-auto-switch {
   min-height: 28px;
-  margin-top: 16px;
+  margin-top: 18px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
 
 .update-actions {
-  margin-top: 12px;
+  margin-top: 16px;
   align-items: center;
 }
 
@@ -1565,7 +1567,7 @@ pre {
 }
 
 .update-result {
-  margin-top: 14px;
+  margin-top: 18px;
   padding: 14px 15px;
   background: var(--surface-soft);
   border: 1px solid var(--line);
@@ -1607,6 +1609,15 @@ pre {
   border-radius: 7px;
   font: 13px/1.65 var(--font-sans);
   color: var(--ink);
+}
+
+.update-notes-wrap[data-expanded="false"][data-clamped="true"] .update-notes {
+  cursor: pointer;
+  transition: border-color 0.14s ease;
+}
+
+.update-notes-wrap[data-expanded="false"][data-clamped="true"] .update-notes:hover {
+  border-color: var(--accent-pill-border);
 }
 
 .update-notes-wrap[data-expanded="false"][data-clamped="true"] .update-notes::after {

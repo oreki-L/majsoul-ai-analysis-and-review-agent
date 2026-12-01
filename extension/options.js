@@ -279,7 +279,7 @@ function show(provider) {
   if ($('pageDescription')) $('pageDescription').textContent = engine ? '本机运行 Mortal / Akagi 四麻引擎。' : '连接自有大模型 API。';
   if ($('privacyNoticeText')) {
     $('privacyNoticeText').textContent = engine
-      ? '本地引擎仅在本机运行，不上传第三方且不产生 API 费用；支持四人半庄。'
+      ? '本地引擎仅在本机运行，不上传第三方且不产生 API 费用。兼容东风、半庄等四麻局面。'
       : '开启后公开牌局与自家手牌会发送至所选服务，可能产生费用。';
   }
   if (!$('modelSettings')?.hidden) {
@@ -1244,10 +1244,38 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
       $('updateSection').scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
     }
   };
+  const syncUpdateStateBadge = (data, { checking = false } = {}) => {
+    const badge = $('updateStateBadge');
+    if (!badge) return;
+    if (checking) {
+      badge.hidden = false;
+      badge.textContent = '正在检查…';
+      if (badge.dataset) {
+        badge.dataset.active = 'false';
+        badge.dataset.state = 'checking';
+      }
+      return;
+    }
+    if (data?.latest && typeof data.latest === 'object') {
+      const hasUpdate = data.latest.hasUpdate === true;
+      badge.hidden = false;
+      badge.textContent = hasUpdate && data.latest.tagName ? '有新版本 ' + data.latest.tagName : '已是最新版本';
+      if (badge.dataset) {
+        badge.dataset.active = String(!hasUpdate);
+        badge.dataset.state = hasUpdate ? 'available' : 'latest';
+      }
+    } else {
+      badge.hidden = true;
+      badge.textContent = '';
+      if (badge.dataset) { delete badge.dataset.active; delete badge.dataset.state; }
+    }
+  };
   const setUpdateButtonsBusy = busy => {
     if ($('checkUpdate')) $('checkUpdate').disabled = busy;
     if ($('headerCheckUpdate')) $('headerCheckUpdate').disabled = busy;
     if ($('headerCheckUpdateLabel') && busy) $('headerCheckUpdateLabel').textContent = '检查中…';
+    if (busy && $('updateStatus')) $('updateStatus').textContent = '';
+    syncUpdateStateBadge(latestUpdateStatus, { checking: busy });
   };
   const syncHeaderUpdateButton = data => {
     const btn = $('headerCheckUpdate');
@@ -1266,6 +1294,7 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
     const toggle = $('updateNotesToggle');
     if (!wrap || !notesEl) return;
     if (wrap.dataset) wrap.dataset.expanded = String(expanded);
+    if (!expanded) notesEl.scrollTop = 0;
     const hasLayout = Number.isFinite(notesEl.scrollHeight) && Number.isFinite(notesEl.clientHeight) && notesEl.scrollHeight > 0 && notesEl.clientHeight > 0;
     const overflow = hasLayout
       ? (expanded ? notesEl.scrollHeight > 122 : notesEl.scrollHeight > notesEl.clientHeight + 4)
@@ -1274,7 +1303,10 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
     if (toggle) {
       toggle.hidden = !overflow;
       toggle.setAttribute?.('aria-expanded', String(expanded));
-      toggle.textContent = expanded ? '收起更新说明' : '展开完整更新说明';
+      toggle.textContent = expanded ? '收起' : '展开';
+    }
+    if (notesEl) {
+      notesEl.title = !expanded && overflow ? '点击展开更新说明' : '';
     }
   };
   refreshUpdateNotesLayout = () => {
@@ -1305,35 +1337,23 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
       const checkedTime = formatUpdateTime(data.lastCheckedAt);
       $('updateMeta').textContent = '当前版本：' + versionLabel + '（' + targetLabel + profileSuffix + '） · ' + (checkedTime ? '上次检查更新：' + checkedTime : '尚未检查更新');
     }
-    if ($('updateStateBadge')) {
-      const badge = $('updateStateBadge');
-      if (data.latest && typeof data.latest === 'object') {
-        const hasUpdate = data.latest.hasUpdate === true;
-        badge.hidden = false;
-        badge.textContent = hasUpdate && data.latest.tagName ? '有新版本 ' + data.latest.tagName : '已是最新版本';
-        if (badge.dataset) {
-          badge.dataset.active = String(!hasUpdate);
-          badge.dataset.state = hasUpdate ? 'available' : 'latest';
-        }
-      } else {
-        badge.hidden = true;
-        badge.textContent = '';
-        if (badge.dataset) { delete badge.dataset.active; delete badge.dataset.state; }
-      }
-    }
+    syncUpdateStateBadge(data, { checking: false });
     if ($('autoCheckUpdate') && typeof data.autoCheck === 'boolean') $('autoCheckUpdate').checked = data.autoCheck;
     if ($('updateResult')) {
       const latest = data.latest;
       if (latest && typeof latest === 'object') {
         $('updateResult').hidden = false;
+        const hasUpdate = latest.hasUpdate === true;
         if ($('updateHeadline')) {
           const published = formatUpdateTime(latest.publishedAt);
-          const prefix = latest.hasUpdate ? '发现新版本 ' : '最新正式版 ';
-          $('updateHeadline').textContent = prefix + (latest.tagName || '') + (published ? ' · ' + published.split(' ')[0] : '');
+          const titleText = hasUpdate
+            ? '发现新版本 ' + (latest.tagName || '')
+            : (latest.tagName ? latest.tagName + ' 更新说明' : '当前版本更新说明');
+          $('updateHeadline').textContent = titleText + (published ? ' · ' + published.split(' ')[0] : '');
         }
-        setUpdateLink($('updateDownload'), latest.asset, '下载更新包');
-        if ($('updateDownload') && latest.asset?.name) {
-          $('updateDownload').title = latest.asset.name;
+        setUpdateLink($('updateDownload'), hasUpdate ? latest.asset : null, '下载更新包');
+        if ($('updateDownload')) {
+          $('updateDownload').title = hasUpdate && latest.asset?.name ? latest.asset.name : '';
         }
         if ($('updateNotes')) {
           if (typeof latest.notes === 'string' && latest.notes) {
@@ -1391,7 +1411,6 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
         if ($('updateStatus')) $('updateStatus').textContent = '未授予 GitHub 更新检查权限，可点「查看发布页」查看。';
         return;
       }
-      if ($('updateStatus')) $('updateStatus').textContent = '正在检查…';
       const response = await ext?.runtime?.sendMessage?.({ type: 'update:check', manual: true });
       if (generation !== updateGeneration) return;
       if (!response || typeof response !== 'object') {
@@ -1413,7 +1432,6 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
     if (statusData?.hasPermission === true) {
       const generation = ++updateGeneration;
       setUpdateButtonsBusy(true);
-      if ($('updateStatus')) $('updateStatus').textContent = '正在检查…';
       try {
         const checked = await ext?.runtime?.sendMessage?.({ type: 'update:check', manual: true });
         if (generation !== updateGeneration || !checked || typeof checked !== 'object') return;
@@ -1484,6 +1502,13 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
   if ($('updateNotesToggle')) $('updateNotesToggle').onclick = () => {
     const next = $('updateNotesWrap')?.dataset?.expanded !== 'true';
     syncUpdateNotesClamp(next, latestUpdateStatus?.latest?.notes || '');
+  };
+  if ($('updateNotes')) $('updateNotes').onclick = event => {
+    const wrap = $('updateNotesWrap');
+    if (wrap?.dataset?.expanded === 'true' || wrap?.dataset?.clamped !== 'true') return;
+    if (event?.target?.closest?.('a')) return;
+    if (typeof root.getSelection === 'function' && String(root.getSelection()?.toString() || '')) return;
+    syncUpdateNotesClamp(true, latestUpdateStatus?.latest?.notes || '');
   };
   if ($('reloadExtension')) $('reloadExtension').onclick = () => {
     if (hasUnsavedChanges) {

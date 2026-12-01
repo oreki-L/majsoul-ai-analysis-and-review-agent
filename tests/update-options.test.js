@@ -593,7 +593,7 @@ test('options UI triggers silent auto check on load only when autoCheck and perm
           publishedAt: '2026-11-28T10:00:00Z',
           releaseUrl: `${releasesPageUrl}/tag/v0.16.18`,
           notes: '',
-          asset: null,
+          asset: { name: 'majsoul-ai-analysis-and-review-agent-0.16.18.zip', url: `${releasesPageUrl}/download/v0.16.18/majsoul-ai-analysis-and-review-agent-0.16.18.zip`, size: 100 },
           checksumAsset: null,
           runtimeAsset: null
         },
@@ -617,6 +617,7 @@ test('options UI triggers silent auto check on load only when autoCheck and perm
   assert.equal(page.el('updateStateBadge').textContent, '已是最新版本');
   assert.equal(page.el('updateStatus').textContent, '');
   assert.equal(page.el('updateResult').hidden, false);
+  assert.match(page.el('updateHeadline').textContent, /v0\.16\.18 更新说明/);
   assert.equal(page.el('updateDownload').hidden, true);
   assert.equal(page.el('updateNotesWrap').hidden, true);
   assert.equal(page.el('updateNotesToggle').hidden, true);
