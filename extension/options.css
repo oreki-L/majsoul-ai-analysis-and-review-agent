@@ -1274,7 +1274,6 @@ pre {
   margin-bottom: 0;
 }
 
-.update-notes .md-h1,
 .update-notes .md-h2 {
   font-size: 14px;
   font-weight: 700;
@@ -1318,33 +1317,6 @@ pre {
 .update-notes code {
   font-size: 12px;
   padding: 1px 5px;
-}
-
-.update-notes pre {
-  margin: 8px 0;
-  padding: 8px 10px;
-  background: var(--surface-soft);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  overflow-x: auto;
-}
-
-.update-notes pre code {
-  background: transparent;
-  padding: 0;
-}
-
-.update-notes blockquote {
-  margin: 6px 0;
-  padding: 2px 10px;
-  border-left: 3px solid var(--line-strong);
-  color: var(--muted);
-}
-
-.update-notes hr {
-  border: 0;
-  border-top: 1px solid var(--line);
-  margin: 10px 0;
 }
 
 .update-upgrade-guide {

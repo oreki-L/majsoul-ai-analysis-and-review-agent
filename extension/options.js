@@ -518,7 +518,7 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
     try { return date.toLocaleString('zh-CN', { hour12: false }); } catch (_) { return date.toISOString(); }
   };
   const appendInlineMarkdown = (parent, text) => {
-    const tokenRe = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*/g;
+    const tokenRe = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*/g;
     let cursor = 0, match;
     while ((match = tokenRe.exec(text)) !== null) {
       if (match.index > cursor) parent.appendChild(document.createTextNode(text.slice(cursor, match.index)));
@@ -534,22 +534,16 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
         } catch (_) {}
         if (safeHref) {
           const link = document.createElement('a');
-          link.href = safeHref;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
+          link.href = safeHref; link.target = '_blank'; link.rel = 'noopener noreferrer';
           appendInlineMarkdown(link, match[2]);
           parent.appendChild(link);
         } else {
           parent.appendChild(document.createTextNode(match[0]));
         }
-      } else if (match[4] !== undefined || match[5] !== undefined) {
+      } else if (match[4] !== undefined) {
         const strong = document.createElement('strong');
-        appendInlineMarkdown(strong, match[4] ?? match[5]);
+        appendInlineMarkdown(strong, match[4]);
         parent.appendChild(strong);
-      } else if (match[6] !== undefined) {
-        const em = document.createElement('em');
-        appendInlineMarkdown(em, match[6]);
-        parent.appendChild(em);
       }
       cursor = tokenRe.lastIndex;
     }
@@ -561,11 +555,8 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
       container.textContent = markdown;
       return;
     }
-    const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
     const nodes = [];
-    let paraLines = [];
-    let listStack = [];
-    const flushLists = () => { listStack = []; };
+    let paraLines = [], listStack = [];
     const flushParagraph = () => {
       if (!paraLines.length) return;
       const p = document.createElement('p');
@@ -576,59 +567,16 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
       nodes.push(p);
       paraLines = [];
     };
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (/^\s*```/.test(line)) {
-        flushParagraph();
-        flushLists();
-        const codeLines = [];
-        for (i += 1; i < lines.length && !/^\s*```/.test(lines[i]); i++) codeLines.push(lines[i]);
-        const pre = document.createElement('pre');
-        const code = document.createElement('code');
-        code.textContent = codeLines.join('\n');
-        pre.appendChild(code);
-        nodes.push(pre);
-        continue;
-      }
-      if (/^\s*$/.test(line)) {
-        flushParagraph();
-        flushLists();
-        continue;
-      }
+    for (const line of String(markdown || '').replace(/\r\n?/g, '\n').split('\n')) {
+      if (/^\s*$/.test(line)) { flushParagraph(); listStack = []; continue; }
       const heading = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*$/);
       if (heading) {
-        flushParagraph();
-        flushLists();
+        flushParagraph(); listStack = [];
         const level = heading[1].length;
         const h = document.createElement(level <= 2 ? 'h4' : 'h5');
-        h.className = level === 1 ? 'md-h1' : level === 2 ? 'md-h2' : 'md-h3';
+        h.className = level <= 2 ? 'md-h2' : 'md-h3';
         appendInlineMarkdown(h, heading[2]);
         nodes.push(h);
-        continue;
-      }
-      if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
-        flushParagraph();
-        flushLists();
-        nodes.push(document.createElement('hr'));
-        continue;
-      }
-      if (/^\s*>\s?/.test(line)) {
-        flushParagraph();
-        flushLists();
-        const quote = document.createElement('blockquote');
-        const quoteLines = [];
-        while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
-          quoteLines.push(lines[i].replace(/^\s*>\s?/, ''));
-          i++;
-        }
-        i--;
-        const p = document.createElement('p');
-        quoteLines.forEach((ql, idx) => {
-          if (idx > 0) p.appendChild(document.createElement('br'));
-          appendInlineMarkdown(p, ql);
-        });
-        quote.appendChild(p);
-        nodes.push(quote);
         continue;
       }
       const listItem = line.match(/^([ \t]*)([-*+]|\d+\.)\s+(.*)$/);
@@ -636,16 +584,13 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
         flushParagraph();
         const indent = listItem[1].replace(/\t/g, '  ').length;
         const type = /^\d+\.$/.test(listItem[2]) ? 'ol' : 'ul';
-        while (listStack.length > 0 && indent < listStack[listStack.length - 1].indent) listStack.pop();
-        if (listStack.length > 0 && indent === listStack[listStack.length - 1].indent && listStack[listStack.length - 1].type !== type) listStack.pop();
-        if (listStack.length === 0) {
-          const listEl = document.createElement(type);
-          nodes.push(listEl);
-          listStack.push({ indent, type, listEl, lastLi: null });
-        } else if (indent > listStack[listStack.length - 1].indent) {
+        while (listStack.length && indent < listStack[listStack.length - 1].indent) listStack.pop();
+        if (listStack.length && indent === listStack[listStack.length - 1].indent && listStack[listStack.length - 1].type !== type) listStack.pop();
+        if (!listStack.length || indent > listStack[listStack.length - 1].indent) {
           const listEl = document.createElement(type);
           const parentEntry = listStack[listStack.length - 1];
-          (parentEntry.lastLi || parentEntry.listEl).appendChild(listEl);
+          if (parentEntry) (parentEntry.lastLi || parentEntry.listEl).appendChild(listEl);
+          else nodes.push(listEl);
           listStack.push({ indent, type, listEl, lastLi: null });
         }
         const li = document.createElement('li');
@@ -655,11 +600,10 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
         current.lastLi = li;
         continue;
       }
-      flushLists();
+      listStack = [];
       paraLines.push(line.trim());
     }
     flushParagraph();
-    flushLists();
     container.replaceChildren(...nodes);
   };
   const setUpdateLink = (element, asset, label) => {
