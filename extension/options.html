@@ -34,10 +34,10 @@
 <a id="engineGuide" class="text-link" target="_blank" rel="noopener noreferrer">完整安装与排障指南</a></details>
 </aside>
 <details id="manualConnection" class="connection-group"><summary id="manualConnectionSummary">手动连接自备服务</summary>
-<div class="field-group"><label for="endpoint">服务地址</label><input id="endpoint" class="mono-input" type="url" placeholder="https://api.openai.com/v1" required>
+<div class="field-group"><label for="endpoint">服务地址</label><input id="endpoint" class="mono-input" type="url" placeholder="https://api.deepseek.com/v1" required>
 <p id="endpointHint" class="hint"></p></div>
 <div class="field-group"><label for="model">模型名称</label><input id="model" class="mono-input" placeholder="例如 deepseek-chat" maxlength="200" required></div>
-<div class="field-group"><label for="key" id="keyLabel">API Key</label><div class="secret-row"><input id="key" class="mono-input" type="password" autocomplete="off" placeholder="本地服务无需密钥时可留空" maxlength="4096"><button type="button" id="toggleKey" class="secret-toggle" aria-pressed="false">显示</button></div>
+<div class="field-group"><label for="key" id="keyLabel">API Key</label><div class="secret-row"><input id="key" class="mono-input" type="password" autocomplete="off" placeholder="本地服务无需密钥时可留空" maxlength="4096"><button type="button" id="toggleKey" class="secret-toggle" aria-pressed="false" aria-label="显示密钥" title="显示"><svg class="icon-eye" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg><svg class="icon-eye-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg></button></div>
 <p class="hint">密钥仅保存在本机扩展存储中，不会上传到任何第三方中转。</p></div>
 <div id="chatOptions">
 <details class="inline-details"><summary>模型发现与连接测试</summary>
@@ -70,15 +70,14 @@
 </div></details>
 <details class="lower-section" id="updateSection"><summary>版本与更新</summary><div class="section-body">
 <p id="updateMeta" class="hint update-meta"></p>
-<label class="switch-line compact-switch"><span>每日自动检查更新提醒</span><input id="autoCheckUpdate" type="checkbox"></label>
-<p class="hint">开启后每 24 小时检查一次 GitHub Release。</p>
-<div class="actions compact update-actions"><button type="button" id="checkUpdate" class="primary-secondary">立即检查更新</button><a id="updateReleasePage" class="action-link" target="_blank" rel="noopener noreferrer">GitHub Releases</a></div>
+<label class="switch-line compact-switch"><span>每日自动检查</span><input id="autoCheckUpdate" type="checkbox"></label>
+<div class="actions compact update-actions"><button type="button" id="checkUpdate" class="primary-secondary">检查更新</button><a id="updateReleasePage" class="action-link" target="_blank" rel="noopener noreferrer">GitHub Releases</a></div>
 <p id="updateStatus" class="feedback-line" role="status" aria-live="polite"></p>
 <div id="updateResult" class="update-result" hidden>
 <p id="updateHeadline" class="update-headline"></p>
-<p class="link-row update-links"><a id="updateDownload" class="action-link" target="_blank" rel="noopener noreferrer" hidden>下载当前平台压缩包</a><a id="updateChecksum" class="text-link" target="_blank" rel="noopener noreferrer" hidden>查看 SHA256SUMS</a></p>
+<p class="link-row update-links"><a id="updateDownload" class="action-link" target="_blank" rel="noopener noreferrer" hidden>下载更新包</a><a id="updateChecksum" class="text-link" target="_blank" rel="noopener noreferrer" hidden>SHA256</a></p>
 <pre id="updateNotes" class="update-notes" hidden></pre>
-<p class="hint update-upgrade-guide">覆盖升级：解压新版 ZIP <strong>覆盖原扩展目录</strong>，在浏览器扩展页（<code>chrome://extensions</code> / <code>edge://extensions</code> / Firefox <code>about:debugging</code>）重载即可保留配置与历史，请勿先删除扩展再重装。</p>
+<p class="hint update-upgrade-guide">解压<strong>覆盖原扩展目录</strong>，在 <code>chrome://extensions</code> / <code>about:debugging</code> 重载保留数据，请勿先删除扩展再重装。</p>
 </div>
 </div></details>
 <details class="lower-section"><summary>用量与本地会话</summary><div class="section-body"><p class="hint">仅存本机统计，不含牌局内容或密钥。</p><div class="actions compact"><button type="button" id="exportUsage">导出用量记录</button><button type="button" id="clearAgentData" class="danger-ghost">清除会话与用量</button></div></div></details>

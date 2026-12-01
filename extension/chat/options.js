@@ -76,7 +76,7 @@
     for (const [toggleName, inputName] of [['ToggleUrl', 'Url'], ['ToggleSecret', 'Secret']]) {
       const toggleBtn = get(toggleName), input = get(inputName);
       if (input) input.type = 'password';
-      if (toggleBtn) { toggleBtn.textContent = '显示'; toggleBtn.setAttribute('aria-pressed', 'false'); }
+      if (toggleBtn) { toggleBtn.setAttribute('aria-pressed', 'false'); toggleBtn.setAttribute('aria-label', '显示'); toggleBtn.title = '显示'; }
     }
     if (!target) return;
     const editing = !!target.id;
@@ -243,8 +243,9 @@
       toggleBtn.onclick = () => {
         const revealed = input.type === 'text';
         input.type = revealed ? 'password' : 'text';
-        toggleBtn.textContent = revealed ? '显示' : '隐藏';
         toggleBtn.setAttribute('aria-pressed', String(!revealed));
+        toggleBtn.setAttribute('aria-label', revealed ? '显示' : '隐藏');
+        toggleBtn.title = revealed ? '显示' : '隐藏';
       };
     }
   }

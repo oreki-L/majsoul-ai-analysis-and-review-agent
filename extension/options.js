@@ -28,7 +28,11 @@ const status = text => { applyFeedback($('status'), text); };
 let hasUnsavedChanges = false;
 function resetKeyMask() {
   if ($('key')) $('key').type = 'password';
-  if ($('toggleKey')) { $('toggleKey').textContent = '显示'; $('toggleKey').setAttribute?.('aria-pressed', 'false'); }
+  if ($('toggleKey')) {
+    $('toggleKey').setAttribute?.('aria-pressed', 'false');
+    $('toggleKey').setAttribute?.('aria-label', '显示密钥');
+    $('toggleKey').title = '显示';
+  }
 }
 function syncHeaderState(dirty = null) {
   if (typeof dirty === 'boolean') hasUnsavedChanges = dirty;
@@ -83,7 +87,7 @@ function pricingFields() {
 }
 function fields(provider) { return { provider, enabled: $('enabled').checked, endpoint: $('endpoint').value.trim(), model: provider === 'mjai' ? 'mjai' : $('model').value, apiKey: $('key').value.trim(),
   ...(provider === 'mjai' ? { workflow: $('engineExplain').checked ? 'mortal-explain' : 'engine', engineProfile: engineProfiles?.activeId || 'custom' } : {}),
-  ...(provider === 'chat' ? { thinking: !$('thinking').disabled && $('thinking').checked, maxTokens: Number($('maxTokens').value),
+  ...(provider === 'chat' ? { endpointInput: $('endpoint').value.trim(), thinking: !$('thinking').disabled && $('thinking').checked, maxTokens: Number($('maxTokens').value),
     contextMode: 'round', toolCalling: true, pricing: pricingFields() } : {}) }; }
 function updateThinking() {
   const supported = currentProvider === 'chat' && MJModelEndpoint.supportsThinking($('endpoint').value.trim(), $('model').value.trim());
@@ -112,7 +116,7 @@ function show(provider) {
   if ($('guideModelManager')) $('guideModelManager').href = 'http://127.0.0.1:17343/';
   if ($('guideRuntimeDownload')) $('guideRuntimeDownload').href = runtimeDownloadUrl;
   $('provider').value = provider; $('enabled').checked = !!c.enabled;
-  $('endpoint').value = c.endpoint || ''; $('endpoint').placeholder = engine ? 'http://127.0.0.1:17341/analyze' : 'https://api.openai.com/v1';
+  $('endpoint').value = engine ? (c.endpoint || '') : (c.endpointInput || c.endpoint || ''); $('endpoint').placeholder = engine ? 'http://127.0.0.1:17341/analyze' : 'https://api.deepseek.com/v1';
   $('endpointHint').textContent = engine ? '仅支持 localhost / 127.0.0.1 的 HTTP /analyze 接口。' : '自动补全 /chat/completions，也可填写完整接口地址。';
   $('model').value = engine ? 'mjai' : c.model || ''; $('model').readOnly = engine;
   $('chatOptions').hidden = engine; $('maxTokens').disabled = engine;
@@ -192,12 +196,16 @@ $('config').onsubmit = async event => {
     const allowed = await ext.permissions.request({ origins });
     if (generation !== configStore.generation) return;
     if (!allowed) throw new Error('未授予接口访问权限，设置尚未保存。');
+    const rawEndpoint = c.endpoint;
     c.endpoint = url.href;
-    if (c.provider === 'chat') profiles = MJModelProfiles.upsert(profiles, { id: profiles.activeId, name: $('profileName').value, config: { ...MJModelProfiles.active(profiles).config, ...c } });
+    if (c.provider === 'chat') {
+      c.endpointInput = rawEndpoint;
+      profiles = MJModelProfiles.upsert(profiles, { id: profiles.activeId, name: $('profileName').value, config: { ...MJModelProfiles.active(profiles).config, ...c } });
+    }
     const providers = await configStore.save({ config: c, profiles, drafts, engineProfiles }, generation);
     if (providers && generation === configStore.generation) drafts = providers;
     if (generation === configStore.generation) {
-      if (currentProvider === c.provider) $('endpoint').value = c.endpoint;
+      if (currentProvider === c.provider) $('endpoint').value = c.provider === 'chat' ? (c.endpointInput || c.endpoint) : c.endpoint;
       if (c.provider === 'chat') renderProfiles();
       syncHeaderState(false);
       status(c.enabled ? '已保存。在牌局面板开启“调用模型”即可使用。' : '已保存，模型分析仍关闭；需要时开启并保存。');
@@ -319,8 +327,9 @@ if ($('toggleKey')) $('toggleKey').onclick = () => {
   if (!input) return;
   const visible = input.type === 'text';
   input.type = visible ? 'password' : 'text';
-  $('toggleKey').textContent = visible ? '显示' : '隐藏';
   $('toggleKey').setAttribute?.('aria-pressed', visible ? 'false' : 'true');
+  $('toggleKey').setAttribute?.('aria-label', visible ? '显示密钥' : '隐藏密钥');
+  $('toggleKey').title = visible ? '显示' : '隐藏';
 };
 if ($('themeToggle') && typeof document !== 'undefined' && document.documentElement) {
   const THEME_KEY = 'mj-options-theme-v1';
@@ -462,9 +471,9 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
     if ($('updateMeta')) {
       const targetLabel = data.target === 'firefox' ? 'Firefox' : 'Chromium';
       const profileSuffix = data.profile === 'chat' ? ' · Chat' : '';
-      const versionLabel = data.currentVersion ? 'v' + data.currentVersion : '未知版本';
-      const checkedLabel = formatUpdateTime(data.lastCheckedAt) || '尚未检查';
-      $('updateMeta').textContent = '当前版本 ' + versionLabel + ' · ' + targetLabel + profileSuffix + ' · 上次检查：' + checkedLabel;
+      const versionLabel = data.currentVersion ? 'v' + data.currentVersion : '未知';
+      const checkedTime = formatUpdateTime(data.lastCheckedAt);
+      $('updateMeta').textContent = '当前版本：' + versionLabel + '（' + targetLabel + profileSuffix + '） · ' + (checkedTime ? '上次检查更新：' + checkedTime : '尚未检查更新');
     }
     if ($('autoCheckUpdate') && typeof data.autoCheck === 'boolean') $('autoCheckUpdate').checked = data.autoCheck;
     if ($('updateResult')) {
@@ -473,12 +482,13 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
         $('updateResult').hidden = false;
         if ($('updateHeadline')) {
           const published = formatUpdateTime(latest.publishedAt);
-          const titlePart = latest.title && latest.title !== latest.tagName ? ' — ' + latest.title : '';
-          const prefix = latest.hasUpdate ? '发现新版本 ' : '最新正式版：';
-          $('updateHeadline').textContent = prefix + (latest.tagName || '') + titlePart + (published ? '（发布于 ' + published + '）' : '');
+          const prefix = latest.hasUpdate ? '发现新版本 ' : '最新正式版 ';
+          $('updateHeadline').textContent = prefix + (latest.tagName || '') + (published ? ' · ' + published.split(' ')[0] : '');
         }
-        setUpdateLink($('updateDownload'), latest.asset, latest.asset?.name ? '下载当前平台压缩包（' + latest.asset.name + '）' : '下载当前平台压缩包');
-        setUpdateLink($('updateChecksum'), latest.checksumAsset, latest.checksumAsset?.name ? '查看 ' + latest.checksumAsset.name : '查看 SHA256SUMS');
+        setUpdateLink($('updateDownload'), latest.asset, '下载更新包');
+        if ($('updateDownload') && latest.asset?.name) $('updateDownload').title = latest.asset.name;
+        setUpdateLink($('updateChecksum'), latest.checksumAsset, 'SHA256');
+        if ($('updateChecksum') && latest.checksumAsset?.name) $('updateChecksum').title = latest.checksumAsset.name;
         if ($('updateNotes')) {
           if (typeof latest.notes === 'string' && latest.notes) {
             $('updateNotes').textContent = latest.notes;
@@ -496,23 +506,21 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
       let text = '';
       if (data.ok === false) {
         text = data.code === 'permission_required'
-          ? '未授予 GitHub 更新检查权限，可直接打开下方 Releases 页面查看。'
-          : (data.error || '检查更新失败，请稍后重试或直接打开 GitHub Releases 页面查看。');
+          ? '未授予 GitHub 更新检查权限，可点 Releases 查看。'
+          : (data.error || '检查失败，可重试或点 Releases 查看。');
       } else if (source === 'configure') {
-        text = data.autoCheck ? '已开启每日自动检查更新提醒。' : '已关闭每日自动检查更新提醒。';
+        text = data.autoCheck ? '已开启每日自动检查。' : '已关闭每日自动检查。';
       } else if (source === 'check') {
         if (data.latest?.hasUpdate) {
-          const suffix = data.cached ? '（显示最近缓存结果）' : data.notModified ? '（304 未变更，复用缓存结果）' : '';
-          text = '发现新版本 ' + data.latest.tagName + suffix + '，可下载对应平台压缩包并按下方指引覆盖升级。';
-        } else if (data.cached) {
-          text = '当前已是最新版本（刚检查过，显示缓存结果）。';
-        } else if (data.notModified) {
-          text = '当前已是最新版本（304 未变更，已复用缓存结果）。';
+          const suffix = data.cached || data.notModified ? '（缓存）' : '';
+          text = '发现新版本 ' + data.latest.tagName + suffix;
+        } else if (data.cached || data.notModified) {
+          text = '已是最新版本（缓存）。';
         } else {
-          text = '当前已是最新版本。';
+          text = '已是最新版本。';
         }
       } else if (data.latest?.hasUpdate) {
-        text = '发现新版本 ' + data.latest.tagName + '，可下载对应平台压缩包并按下方指引覆盖升级。';
+        text = '发现新版本 ' + data.latest.tagName;
       } else if (data.lastError) {
         text = data.lastError;
       }
@@ -529,19 +537,19 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
       const allowed = await ext?.permissions?.request?.({ origins: [updatePermissionOrigin] });
       if (generation !== updateGeneration) return;
       if (!allowed) {
-        if ($('updateStatus')) $('updateStatus').textContent = '未授予 GitHub 更新检查权限，可直接打开下方 Releases 页面查看。';
+        if ($('updateStatus')) $('updateStatus').textContent = '未授予 GitHub 更新检查权限，可点 Releases 查看。';
         return;
       }
-      if ($('updateStatus')) $('updateStatus').textContent = '正在检查更新…';
+      if ($('updateStatus')) $('updateStatus').textContent = '正在检查…';
       const response = await ext?.runtime?.sendMessage?.({ type: 'update:check', manual: true });
       if (generation !== updateGeneration) return;
       if (!response || typeof response !== 'object') {
-        if ($('updateStatus')) $('updateStatus').textContent = '检查更新失败，请稍后重试或直接打开 GitHub Releases 页面查看。';
+        if ($('updateStatus')) $('updateStatus').textContent = '检查失败，可重试或点 Releases 查看。';
         return;
       }
       renderUpdateState(response, { source: 'check' });
     } catch (_) {
-      if (generation === updateGeneration && $('updateStatus')) $('updateStatus').textContent = '检查更新失败，请稍后重试或直接打开 GitHub Releases 页面查看。';
+      if (generation === updateGeneration && $('updateStatus')) $('updateStatus').textContent = '检查失败，可重试或点 Releases 查看。';
     } finally {
       if (generation === updateGeneration) {
         setUpdateButtonsBusy(false);
@@ -554,13 +562,13 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
     if (statusData?.hasPermission === true) {
       const generation = ++updateGeneration;
       setUpdateButtonsBusy(true);
-      if ($('updateStatus')) $('updateStatus').textContent = '正在检查更新…';
+      if ($('updateStatus')) $('updateStatus').textContent = '正在检查…';
       try {
         const checked = await ext?.runtime?.sendMessage?.({ type: 'update:check', manual: true });
         if (generation !== updateGeneration || !checked || typeof checked !== 'object') return;
         renderUpdateState(checked, { source: 'check' });
       } catch (_) {
-        if (generation === updateGeneration && $('updateStatus')) $('updateStatus').textContent = '检查更新失败，请稍后重试或直接打开 GitHub Releases 页面查看。';
+        if (generation === updateGeneration && $('updateStatus')) $('updateStatus').textContent = '检查失败，可重试或点 Releases 查看。';
       } finally {
         if (generation === updateGeneration) {
           setUpdateButtonsBusy(false);
@@ -568,7 +576,7 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
         }
       }
     } else {
-      if ($('updateStatus')) $('updateStatus').textContent = '请点击下方「立即检查更新」授予 GitHub 访问权限并核对最新版本。';
+      if ($('updateStatus')) $('updateStatus').textContent = '点击上方「检查更新」授权并核对版本。';
       $('checkUpdate')?.focus?.({ preventScroll: true });
     }
   };
@@ -650,7 +658,7 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
         if (generation !== updateGeneration) return;
         if (!allowed) {
           checkbox.checked = false;
-          if ($('updateStatus')) $('updateStatus').textContent = '未授予 GitHub 更新检查权限，已保持关闭；可直接打开下方 Releases 页面查看。';
+          if ($('updateStatus')) $('updateStatus').textContent = '未授予 GitHub 更新检查权限，已保持关闭。';
           return;
         }
       }
