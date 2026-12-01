@@ -12,9 +12,9 @@ let runtimeDownloadUrl = DEFAULT_RUNTIME_DOWNLOAD_URL;
 const $ = id => document.getElementById(id);
 function inferTone(text) {
   if (!text) return '';
-  if (/失败|无效|未授予|未找到|不能|须为|请先|请填写|错误|拒绝|超时/.test(text)) return 'error';
+  if (/失败|无效|未授予|未找到|未检测到|不能|须为|请先|请填写|错误|拒绝|超时/.test(text)) return 'error';
   if (/尚未保存|草稿|取消|保持关闭|仍关闭/.test(text)) return 'warn';
-  if (/已保存|已关闭|已清除|已导出|已连接|通过|已加载|已识别/.test(text)) return 'ok';
+  if (/已保存|已关闭|已清除|已导出|已连接|已完成|通过|已加载|已识别/.test(text)) return 'ok';
   return '';
 }
 function applyFeedback(el, text) {
@@ -49,7 +49,12 @@ const providerOf = c => c?.provider === 'mjai' ? 'mjai' : 'chat';
 let currentProvider = 'chat', drafts = {}, profiles, engineProfiles;
 let diagnosticGeneration = 0, diagnosticRequestId = null;
 let pairingController = null;
-function cancelPairing() { pairingController?.abort(); pairingController = null; if ($('connectRuntime')) $('connectRuntime').disabled = false; }
+function cancelPairing() {
+  pairingController?.abort();
+  pairingController = null;
+  if ($('connectRuntime')) $('connectRuntime').disabled = false;
+  if ($('quickSelectBestMortal')) $('quickSelectBestMortal').disabled = false;
+}
 // This identity stays in page memory only: never persist or display credentials.
 let modelDirectoryIdentity = null;
 function directoryIdentity() {
@@ -391,27 +396,115 @@ if (typeof root.addEventListener === 'function') {
   });
 }
 
-if ($('connectRuntime')) $('connectRuntime').onclick = async () => {
-  cancelDiagnostic(); const generation = configStore.invalidate();
-  const profile = engineProfiles.activeId;
-  if (currentProvider !== 'mjai' || !MJLocalRuntimePairing.supports(profile)) { status('请先选择需要的模型；自备服务可继续手动填写。'); return; }
-  const controller = new AbortController(); pairingController = controller;
-  $('connectRuntime').disabled = true;
+const PAIRING_STAGE_TEXT = {
+  install: '管理页正在下载并安装模型与运行环境（首次可能需要几分钟），完成后将自动继续…',
+  'verify-model': '管理页正在校验模型文件，完成后将自动继续…',
+  'verify-runtime': '管理页正在校验运行环境，完成后将自动继续…',
+  'load-model': '管理页正在加载模型，完成后将自动继续…',
+  warmup: '管理页正在检查模型推理，完成后将自动继续…',
+  listen: '管理页正在开启分析接口，完成后将自动继续…'
+};
+function selectEngineDraft(profile) {
+  if ($('modelSettings')) $('modelSettings').hidden = false;
+  if ($('channelSettings')) $('channelSettings').hidden = true;
+  if (currentProvider !== 'mjai') {
+    captureProfile();
+    drafts[currentProvider] = fields(currentProvider);
+  }
+  const previous = engineProfiles?.profiles?.find(p => p.id === engineProfiles.activeId);
+  if (previous && currentProvider === 'mjai') previous.config = fields('mjai');
+  if (engineProfiles?.profiles?.some(p => p.id === profile)) {
+    engineProfiles.activeId = profile;
+    const chosen = engineProfiles.profiles.find(p => p.id === profile);
+    drafts.mjai = { ...chosen.config, enabled: false, engineProfile: profile };
+  }
+  show('mjai');
+  if ($('engineProfile')) $('engineProfile').value = engineProfiles?.activeId || profile;
+}
+async function startRuntimePairing({ profile, autoEnableAndSave = false, openManager = false, feedbackEl = null } = {}) {
+  const report = text => { status(text); if (feedbackEl) applyFeedback(feedbackEl, text); };
+  cancelDiagnostic();
+  const generation = configStore.invalidate();
+  if (currentProvider !== 'mjai' || !MJLocalRuntimePairing.supports(profile)) {
+    report('请先选择需要的模型；自备服务可继续手动填写。');
+    return;
+  }
+  const controller = new AbortController();
+  pairingController = controller;
+  if ($('connectRuntime')) $('connectRuntime').disabled = true;
+  if ($('quickSelectBestMortal')) $('quickSelectBestMortal').disabled = true;
   const valid = () => !controller.signal.aborted && generation === configStore.generation && currentProvider === 'mjai' && engineProfiles.activeId === profile;
+  let managerOpened = false;
   try {
     // Permission request remains directly inside the user's click gesture.
     const allowed = await ext.permissions.request({ origins: ['http://127.0.0.1/*'] });
     if (!valid()) return;
     if (!allowed) throw new Error('未授予本机访问权限，配置未改变。');
-    const result = await MJLocalRuntimePairing.connect(profile, { signal: controller.signal, notify: () => status('请在本机模型管理页允许连接所选模型。尚未安装或启动时，先在管理页完成。') });
+    const result = await MJLocalRuntimePairing.connect(profile, {
+      signal: controller.signal,
+      notify: state => {
+        if (!valid()) return;
+        if (state?.preparing === true) {
+          report(PAIRING_STAGE_TEXT[state.stage] || '管理页正在自动准备并启动模型，完成后将自动继续…');
+          return;
+        }
+        if (openManager && !managerOpened) {
+          managerOpened = true;
+          try { Promise.resolve(ext?.tabs?.create?.({ url: 'http://127.0.0.1:17343/' })).catch(() => {}); } catch (_) {}
+        }
+        report(autoEnableAndSave
+          ? '已发送连接请求，请在管理页点一下「一键安装、启动并允许连接」（已安装模型点「启动并允许连接」），完成后将自动启用。'
+          : '请在本机模型管理页点击允许连接（未安装或未启动时可直接点一键准备并连接）。');
+      }
+    });
     if (!valid()) return;
-    const chosen = engineProfiles.profiles.find(p => p.id === profile); chosen.config = fields('mjai');
+    const chosen = engineProfiles.profiles.find(p => p.id === profile);
+    if (chosen) chosen.config = fields('mjai');
     ({ drafts, engineProfiles } = MJLocalRuntimePairing.apply({ drafts, engineProfiles }, result, profile));
-    show('mjai'); syncHeaderState(true); status('已连接，配置尚未保存，分析保持关闭。请检查后保存设置。');
-  } catch (error) { if (valid()) status(error.message === 'Failed to fetch' ? '未找到运行包。请下载并解压运行包，双击启动后重试；下载入口见下方。' : error.message); }
-  finally { if (pairingController === controller) { pairingController = null; $('connectRuntime').disabled = false; } }
+    if (autoEnableAndSave) {
+      const enabledConfig = { ...drafts.mjai, enabled: true };
+      drafts = { ...drafts, mjai: enabledConfig };
+      engineProfiles = {
+        ...engineProfiles,
+        activeId: profile,
+        profiles: engineProfiles.profiles.map(p => (p.id === profile ? { ...p, config: enabledConfig } : p))
+      };
+      const providers = await configStore.save({ config: enabledConfig, profiles, drafts, engineProfiles }, generation);
+      if (!valid()) return;
+      if (providers) drafts = providers;
+      show('mjai');
+      syncHeaderState(false);
+      report('已完成连接并开启推荐模型！回到牌局面板勾选「调用模型」即可使用。');
+      return;
+    }
+    show('mjai');
+    syncHeaderState(true);
+    report('已连接，配置尚未保存，分析保持关闭。请检查后保存设置。');
+  } catch (error) {
+    if (!valid()) return;
+    if (error.message === 'Failed to fetch') {
+      report(autoEnableAndSave
+        ? '未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1 步：下载解压并双击 start.cmd，再回来点此按钮。'
+        : '未找到运行包。请下载并解压运行包，双击启动后重试；下载入口见下方。');
+      if (autoEnableAndSave) $('guideRuntimeDownload')?.focus?.({ preventScroll: true });
+    } else {
+      report(error.message);
+    }
+  } finally {
+    if (pairingController === controller) {
+      pairingController = null;
+      if ($('connectRuntime')) $('connectRuntime').disabled = false;
+      if ($('quickSelectBestMortal')) $('quickSelectBestMortal').disabled = false;
+    }
+  }
+}
+if ($('connectRuntime')) $('connectRuntime').onclick = () => startRuntimePairing({ profile: engineProfiles.activeId, autoEnableAndSave: false });
+if ($('quickSelectBestMortal')) $('quickSelectBestMortal').onclick = () => {
+  if (!engineProfiles?.profiles?.some(p => p.id === 'yuchen-582500')) return;
+  selectEngineDraft('yuchen-582500');
+  return startRuntimePairing({ profile: 'yuchen-582500', autoEnableAndSave: true, openManager: true, feedbackEl: $('guideStatus') });
 };
-if ($('cancelRuntime')) $('cancelRuntime').onclick = () => { cancelPairing(); configStore.invalidate(); status('连接已取消，配置未改变。'); };
+if ($('cancelRuntime')) $('cancelRuntime').onclick = () => { cancelPairing(); configStore.invalidate(); status('连接已取消，配置未改变。'); if ($('guideStatus')) applyFeedback($('guideStatus'), '连接已取消，配置未改变。'); };
 
 if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
   let updateGeneration = 0;
@@ -597,23 +690,6 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
       }
     } catch (_) {}
     return false;
-  };
-  if ($('quickSelectBestMortal')) $('quickSelectBestMortal').onclick = () => {
-    if ($('modelSettings')) $('modelSettings').hidden = false;
-    if ($('channelSettings')) $('channelSettings').hidden = true;
-    if (currentProvider !== 'mjai') {
-      captureProfile();
-      drafts[currentProvider] = fields(currentProvider);
-      show('mjai');
-    }
-    const select = $('engineProfile');
-    if (select && engineProfiles?.profiles?.some(p => p.id === 'yuchen-582500')) {
-      select.value = 'yuchen-582500';
-      select.onchange?.();
-    }
-    status('已切换到本地麻将模型并预选 Yuchen1457/mortal-582500；请先在本机管理页安装并启动该模型，再点击「连接所选模型」。');
-    $('engineSetup')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-    $('connectRuntime')?.focus?.({ preventScroll: true });
   };
   if ($('updateReleasePage')) $('updateReleasePage').href = DEFAULT_RELEASES_PAGE_URL;
   if (typeof ext?.runtime?.sendMessage === 'function') {

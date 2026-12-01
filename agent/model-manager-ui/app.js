@@ -2,7 +2,7 @@
   'use strict';
   const states = { 'not-installed': '未安装', installed: '已安装', invalid: '安装校验未通过', installing: '正在安装', removing: '正在删除', starting: '正在启动', running: '运行中', error: '操作失败', stopped: '未运行', stopping: '正在停止' };
   const verificationLabels = { 'verified-experimental': '限定人工局面已验证，实验接入', verified: '已通过目录指定验证', unverified: '待验证，不可运行', pending: '待验证，不可运行' };
-  const stageLabels = { 'verify-model': '正在校验模型文件', 'verify-runtime': '正在校验完整运行环境（首次可能较慢）', 'load-model': '正在加载模型', warmup: '正在检查模型推理', listen: '正在开启分析接口' };
+  const stageLabels = { install: '正在下载并安装模型与运行环境（首次可能需要几分钟）', 'verify-model': '正在校验模型文件', 'verify-runtime': '正在校验完整运行环境（首次可能较慢）', 'load-model': '正在加载模型', warmup: '正在检查模型推理', listen: '正在开启分析接口' };
   function size(bytes) { return Number.isFinite(bytes) ? (bytes / 1048576).toFixed(1) + ' MiB' : '大小待确认'; }
   function actions(model, snapshot, sending = false) {
     const busy = sending || snapshot.operation?.state === 'running' || ['starting', 'stopping'].includes(snapshot.bridge?.state);
@@ -66,6 +66,7 @@
     $('access').hidden = true;
     $('workspace').hidden = false; $('connection').textContent = '已连接'; $('connection').classList?.toggle?.('connected', true); $('disconnect').hidden = false;
     const pairing = $('pairing'); pairing.replaceChildren();
+    const busy = sending || snapshot.operation?.state === 'running' || ['starting', 'stopping'].includes(snapshot.bridge?.state);
     for (const pair of snapshot.pairing || []) {
       const card = el('div', null, 'pairing-card');
       const copy = el('div', null, 'pairing-copy');
@@ -73,10 +74,30 @@
       copy.append(el('strong', '扩展请求连接'));
       copy.append(el('p', '来源 ' + pair.origin + ' 请求连接：' + (targetModel?.name || pair.profile)));
       const ready = snapshot.bridge?.state === 'running' && snapshot.bridge.profile === pair.profile;
-      if (!ready) copy.append(el('p', '请先启动该模型后再允许连接。', 'hint'));
-      const approve = el('button', '允许连接当前模型'); approve.type = 'button';
-      approve.disabled = !ready;
-      approve.onclick = () => mutate('/api/pair/approve', { id: pair.id });
+      const canInstall = targetModel?.installable === true && targetModel.state !== 'invalid';
+      const canStart = targetModel?.installed === true && targetModel.installable === true && targetModel.state !== 'invalid';
+      let buttonText = '允许连接当前模型', endpoint = '/api/pair/approve', disabled = busy;
+      if (pair.preparing) {
+        copy.append(el('p', stageLabels[snapshot.operation?.stage] || '正在自动准备并启动模型，完成后将自动允许连接…', 'hint'));
+        buttonText = '正在准备并连接…';
+        disabled = true;
+      } else if (ready) {
+        copy.append(el('p', '模型已就绪，点击允许后扩展将自动完成连接。', 'hint'));
+      } else if (canStart) {
+        copy.append(el('p', '模型已安装但未启动，点右侧按钮即可自动启动并允许连接。', 'hint'));
+        buttonText = '启动并允许连接';
+        endpoint = '/api/pair/prepare';
+      } else if (canInstall) {
+        copy.append(el('p', '模型尚未安装，点右侧按钮即可自动下载安装、启动并允许连接（首次可能需数分钟）。', 'hint'));
+        buttonText = '一键安装、启动并允许连接';
+        endpoint = '/api/pair/prepare';
+      } else {
+        copy.append(el('p', '该模型当前不可自动准备，请先在下方检查安装状态。', 'hint'));
+        disabled = true;
+      }
+      const approve = el('button', buttonText); approve.type = 'button';
+      approve.disabled = disabled;
+      approve.onclick = () => mutate(endpoint, { id: pair.id });
       card.append(copy, approve);
       pairing.append(card);
     }

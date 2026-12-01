@@ -61,12 +61,22 @@
 <details class="lower-section onboarding-card" id="mortalGuideSection" open><summary>首次使用：配置推荐 Mortal 模型</summary><div class="section-body">
 <div class="guide-recommend"><span class="guide-tag">推荐</span><strong>Yuchen1457/mortal-582500</strong><p class="hint">社区 Mortal v4 权重（124.7 MiB）；轻量免 Python 可选 Akagi v3。</p></div>
 <ol class="guide-steps">
-<li><strong>启动运行包</strong><span>解压 Windows 运行包，双击 <code>start.cmd</code> 保持运行。</span></li>
-<li><strong>安装并启动</strong><span>在管理页安装推荐模型并点击「启动分析」。</span></li>
-<li><strong>配对连接</strong><span>点下方「一键预选」→「连接所选模型」，在管理页允许。</span></li>
-<li><strong>保存使用</strong><span>打开「开启模型分析」并保存，在牌局面板勾选「调用模型」。</span></li>
+<li>
+<strong>启动 Windows 运行包</strong>
+<span>下载解压运行包并双击 <code>start.cmd</code> 保持运行（扩展无法直接启动本地程序）。</span>
+<div class="actions compact guide-step-actions"><a id="guideRuntimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">下载 Windows 运行包</a><a id="guideModelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开本机管理页</a></div>
+</li>
+<li>
+<strong>连接并启用推荐模型</strong>
+<span>确认 <code>start.cmd</code> 已运行后点下方按钮，在打开的管理页点一下确认即可自动安装、启动并开启分析。</span>
+<div class="actions compact guide-step-actions"><button type="button" id="quickSelectBestMortal" class="primary-secondary">连接并启用 Yuchen 582500</button></div>
+<p id="guideStatus" class="feedback-line" role="status" aria-live="polite"></p>
+</li>
+<li>
+<strong>回牌局面板开启</strong>
+<span>启用完成后返回雀魂牌局面板，勾选「调用模型」即可查看分析。</span>
+</li>
 </ol>
-<div class="actions compact guide-actions"><button type="button" id="quickSelectBestMortal" class="primary-secondary">一键预选 Yuchen 582500</button><a id="guideRuntimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">下载运行包</a><a id="guideModelManager" class="text-link" target="_blank" rel="noopener noreferrer">打开本机管理页</a></div>
 </div></details>
 <details class="lower-section" id="updateSection"><summary>版本与更新</summary><div class="section-body">
 <p id="updateMeta" class="hint update-meta"></p>

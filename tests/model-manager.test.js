@@ -34,6 +34,9 @@ test('manager is explicitly idle; authentication, host and origin bind every API
   assert.equal((await request(manager, 'GET', '/api/status', { headers: { Origin: 'https://evil.invalid' } })).code, 403);
   assert.equal((await request(manager, 'GET', '/api/status', { headers: { Host: 'evil.invalid' } })).code, 403);
   assert.equal((await request(manager, 'GET', '/api/status', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).code, 403);
+  assert.equal((await request(manager, 'GET', '/api/status', { headers: { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' } })).code, 403);
+  assert.equal((await request(manager, 'GET', '/', { headers: { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty' } })).code, 403);
+  assert.equal((await request(manager, 'GET', '/', { headers: { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' } })).code, 200);
   const response = await request(manager, 'GET', '/api/status'); assert.equal(response.code, 200); assert.equal(response.value.format, 'local-model-manager-v1');
   assert.equal(response.headers['cache-control'], 'no-store');
 });

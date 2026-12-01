@@ -19,11 +19,18 @@
     }
     const request = await post('/pair/request', { nonce, profile });
     if (!/^[a-f0-9]{64}$/.test(request.id || '')) throw new Error('运行包协议不匹配。');
-    notify();
-    for (let n = 0; n < 120; n++) {
+    notify({ preparing: false, stage: null });
+    let idleWaits = 0, prepareWaits = 0;
+    while (idleWaits < 120 && prepareWaits < 1800) {
       if (signal?.aborted) throw new Error('连接已取消。');
       const result = await post('/pair/claim', { id: request.id, nonce });
       if (result.pending !== true) return result;
+      if (result.preparing === true) {
+        prepareWaits++;
+        notify({ preparing: true, stage: typeof result.stage === 'string' ? result.stage : null });
+      } else {
+        idleWaits++;
+      }
       await wait(1000);
     }
     throw new Error('连接已过期，请重新连接。');

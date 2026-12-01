@@ -756,7 +756,8 @@ input[readonly] {
 #status:empty,
 #memoryStatus:empty,
 #diagnosticStatus:empty,
-#updateStatus:empty {
+#updateStatus:empty,
+#guideStatus:empty {
   display: none;
 }
 
@@ -1134,7 +1135,7 @@ pre {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 11px;
+  gap: 14px;
 }
 
 .guide-steps li {
@@ -1179,13 +1180,28 @@ pre {
   font-weight: 600;
 }
 
-.guide-actions {
-  margin-top: 14px;
-  align-items: center;
+.guide-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 10.5px;
+  top: 28px;
+  bottom: -10px;
+  width: 1px;
+  background: var(--line);
 }
 
-.guide-actions #quickSelectBestMortal {
-  flex: 1 1 100%;
+.guide-step-actions {
+  margin-top: 9px;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.guide-step-actions #quickSelectBestMortal {
+  width: 100%;
+}
+
+.guide-steps #guideStatus {
+  margin-top: 8px;
 }
 
 .update-meta {

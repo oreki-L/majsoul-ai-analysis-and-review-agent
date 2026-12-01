@@ -8,7 +8,7 @@ const ChatEndpoint = require('../extension/adapters/model-endpoint.js');
 
 async function settings(initial = {}, { permission = true, beforeSet, clearResult = { ok: true }, usageResult, modelResult, pairing } = {}) {
   const data = structuredClone(initial), calls = [], elements = new Map(), downloads = [];
-  for (const id of ['connectRuntime', 'cancelRuntime', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'enabled', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'maxTokens', 'priceCurrency', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage']) elements.set(id, { value: '', checked: false, textContent: '', children: [], replaceChildren() { this.children = []; }, appendChild(item) { this.children.push(item); } });
+  for (const id of ['connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'enabled', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'maxTokens', 'priceCurrency', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage']) elements.set(id, { value: '', checked: false, textContent: '', dataset: {}, children: [], replaceChildren() { this.children = []; }, appendChild(item) { this.children.push(item); } });
   for (const id of ['navChat', 'navEngine']) elements.set(id, { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
   for (const id of ['pageTitle', 'pageDescription']) elements.set(id, { textContent: '' });
   const local = {
@@ -29,7 +29,7 @@ async function settings(initial = {}, { permission = true, beforeSet, clearResul
     if (message.type === 'agent:usage') return usageResult || { ok: true, records: structuredClone(data.agentRunsV1 || []) };
     if (clearResult.ok) { delete data.agentRoundContextV1; delete data.agentRunsV1; }
     return clearResult;
-  } }, permissions: { request: async value => { calls.push(['permission', value]); return permission; } } }, MJModelConfigStore: require('../extension/model-config-store.js'), MJModelProfiles: require('../extension/model-profiles.js'), MJModelEndpoint: ChatEndpoint, MJEngineEndpoint: Endpoint });
+  } }, permissions: { request: async value => { calls.push(['permission', value]); return permission; } }, tabs: { create: async value => { calls.push(['tab', value]); } } }, MJModelConfigStore: require('../extension/model-config-store.js'), MJModelProfiles: require('../extension/model-profiles.js'), MJModelEndpoint: ChatEndpoint, MJEngineEndpoint: Endpoint });
   vm.runInContext(fs.readFileSync(require.resolve('../extension/options.js'), 'utf8'), context);
   await new Promise(resolve => setImmediate(resolve));
   const el = id => elements.get(id);
@@ -544,4 +544,44 @@ for (const change of ['cancel', 'profile', 'provider', 'clear']) test('late runt
   const before = p.el('key').value;
   pending.resolve({ format: 'local-analysis-pair-v1', profile: 'akagi-v3-native', endpoint: 'http://127.0.0.1:17345/analyze', apiKey: 'STALE_ANALYSIS_TOKEN' }); await connecting;
   assert.equal(p.el('key').value, before); assert.notEqual(p.el('key').value, 'STALE_ANALYSIS_TOKEN');
+});
+
+test('one-click guide button connects Yuchen 582500, opens manager tab, and saves enabled config automatically', async () => {
+  const initial = savedChat();
+  const helper = require('../extension/local-runtime-pairing.js');
+  const p = await settings(initial, {
+    pairing: {
+      ...helper,
+      connect: async (profile, { notify }) => {
+        notify({ preparing: false, stage: null });
+        notify({ preparing: true, stage: 'install' });
+        return { format: 'local-analysis-pair-v1', profile, endpoint: 'http://127.0.0.1:17344/analyze', apiKey: 'YUCHEN_AUTO_TOKEN' };
+      }
+    }
+  });
+  await p.el('quickSelectBestMortal').onclick();
+  assert.equal(p.calls.some(c => c[0] === 'tab' && c[1].url === 'http://127.0.0.1:17343/'), true);
+  assert.equal(p.data.modelConfig.provider, 'mjai');
+  assert.equal(p.data.modelConfig.engineProfile, 'yuchen-582500');
+  assert.equal(p.data.modelConfig.enabled, true);
+  assert.equal(p.data.modelConfig.apiKey, 'YUCHEN_AUTO_TOKEN');
+  assert.equal(p.data.analysisProviders.chat.apiKey, initial.modelConfig.apiKey);
+  assert.equal(p.el('enabled').checked, true);
+  assert.match(p.el('guideStatus').textContent, /已完成连接并开启/);
+});
+
+test('one-click guide button reports missing runtime cleanly without opening manager tab or saving', async () => {
+  const initial = savedChat();
+  const helper = require('../extension/local-runtime-pairing.js');
+  const p = await settings(initial, {
+    pairing: {
+      ...helper,
+      connect: async () => { throw new Error('Failed to fetch'); }
+    }
+  });
+  await p.el('quickSelectBestMortal').onclick();
+  assert.equal(p.calls.some(c => c[0] === 'tab'), false);
+  assert.deepEqual(p.data, initial);
+  assert.match(p.el('guideStatus').textContent, /未检测到本机运行包/);
+  assert.equal(p.el('guideStatus').dataset.tone, 'error');
 });

@@ -113,3 +113,54 @@ test('first launch browser failure closes the newly listening manager before ret
   }), /BROWSER_OPEN_FAILED/);
   assert.equal(manager.server.listening, false);
 });
+
+test('pair prepare installs, starts, keeps pairing alive during long setup and approves automatically', async t => {
+  let clock = 1000, installed = false, releaseInstall;
+  const installBarrier = new Promise(resolve => { releaseInstall = resolve; });
+  const manager = await createManager({
+    port: 0,
+    accessOptions: { now: () => clock },
+    installation: {
+      root: 'fake',
+      sourceFor: () => ({}),
+      inspect: async id => ({ installed: id === 'yuchen-582500' ? installed : false, state: id === 'yuchen-582500' && installed ? 'installed' : 'not-installed' }),
+      install: async id => { assert.equal(id, 'yuchen-582500'); await installBarrier; installed = true; }
+    },
+    bridgeFactory: async (_, id) => ({ url: 'http://127.0.0.1:17344/analyze', token: 'prepared-analysis-token-' + id, close: async () => {} })
+  });
+  t.after(() => manager.close());
+  const base = 'http://127.0.0.1:' + manager.server.address().port;
+  const req = (url, body, headers = {}) => new Promise((resolve, reject) => {
+    const request = http.request(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers } }, res => {
+      let text = ''; res.on('data', chunk => { text += chunk; }); res.on('end', () => resolve({ code: res.statusCode, value: JSON.parse(text) }));
+    });
+    request.on('error', reject); request.end(JSON.stringify(body));
+  });
+  const pairHeaders = { Origin: origin, 'X-Local-Pair': '1' };
+  const management = { Authorization: 'Bearer ' + manager.token };
+  const Pairing = require('../extension/local-runtime-pairing.js');
+  const notifications = [];
+  let prepareResponse;
+  const connecting = Pairing.connect('yuchen-582500', {
+    crypto: require('node:crypto').webcrypto,
+    fetcher: async (url, options) => fetch(url.replace('http://127.0.0.1:17343', base), { ...options, headers: { ...options.headers, Origin: origin } }),
+    notify: state => {
+      notifications.push(state);
+      if (notifications.length === 1) {
+        const pairId = manager.status().pairing[0].id;
+        prepareResponse = req('/api/pair/prepare', { id: pairId }, management);
+      } else if (state?.preparing && !installed) {
+        clock += 150000;
+        releaseInstall();
+      }
+    },
+    wait: () => new Promise(resolve => setImmediate(resolve))
+  });
+  const result = await connecting;
+  assert.equal((await prepareResponse).code, 202);
+  assert.equal(notifications.some(item => item?.preparing === true && item.stage === 'install'), true);
+  assert.equal(result.profile, 'yuchen-582500');
+  assert.equal(result.endpoint, 'http://127.0.0.1:17344/analyze');
+  assert.equal(result.apiKey, 'prepared-analysis-token-yuchen-582500');
+  assert.notEqual(result.apiKey, manager.token);
+});

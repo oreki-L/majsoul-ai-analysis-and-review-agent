@@ -92,35 +92,58 @@ async function createManager({ root = path.join(__dirname, '../research/evidence
       }), runtimes: [...runtimeStates].map(([id, state]) => ({ id, kind: driverFor(catalog.models.find(p => p.runtimeFamily === id).id).runtimeKind, ...state, models: catalog.models.filter(p => p.runtimeFamily === id).map(p => p.id), retainedOnModelDelete: true })), operation, pairing: access.pending(), bridge: { ...currentBridge } };
   }
   async function stop() { bridge = { ...bridge, state: active ? 'stopping' : 'stopped' }; if (active) await active.close(); active = null; bridge = { state: 'stopped', profile: null, url: null, token: null, error: null }; }
-  function begin(action, id) {
+  function begin(action, id, { pairId = null } = {}) {
     if (closing) throw fail('MANAGER_CLOSING');
     if (pending) throw fail('MANAGER_BUSY');
     const p = id && catalog.models.find(p => p.id === id);
     if (id && !p) throw fail('UNKNOWN_PROFILE');
-    if (['install', 'start'].includes(action) && (p.installable === false || !['verified-experimental', 'verified'].includes(p.status))) throw fail('PROFILE_NOT_VERIFIED');
+    if (['install', 'start', 'pair-prepare'].includes(action) && (p.installable === false || !['verified-experimental', 'verified'].includes(p.status))) throw fail('PROFILE_NOT_VERIFIED');
     if (action === 'start' && !states.get(id)?.installed) throw fail('MODEL_NOT_INSTALLED');
+    if (action === 'pair-prepare') {
+      if (!pairId || !access.setPreparing(pairId, true)) throw fail('PAIR_EXPIRED_OR_REJECTED');
+    }
     const controller = new AbortController();
-    operation = { id: crypto.randomUUID(), profile: id || null, action, state: 'running', error: null };
-    if (id) states.set(id, { ...states.get(id), state: { install: 'installing', remove: 'removing', start: 'starting' }[action], error: null });
+    const initialModelState = action === 'pair-prepare'
+      ? (states.get(id)?.installed ? 'starting' : 'installing')
+      : { install: 'installing', remove: 'removing', start: 'starting' }[action];
+    operation = { id: crypto.randomUUID(), profile: id || null, action, state: 'running', error: null, ...(action === 'pair-prepare' ? { stage: states.get(id)?.installed ? 'verify-model' : 'install', stageStartedAt: Date.now() } : {}) };
+    if (id) states.set(id, { ...states.get(id), state: initialModelState, error: null });
     pending = { controller, promise: null };
     pending.promise = (async () => {
       // Yield so the accepted response always exposes the running operation.
       await new Promise(resolve => setImmediate(resolve));
-      let outcome = 'succeeded', failure = null;
+      let outcome = 'succeeded', failure = null, startedBridge = false;
       try {
         if (action === 'stop') await stop();
         else if (action === 'install') await installation.install(id, { signal: controller.signal });
         else if (action === 'remove') { if (bridge.profile === id) await stop(); await installation.remove(id); }
         else if (action === 'start') {
+          startedBridge = true;
           await stop(); bridge = { state: 'starting', profile: id, url: null, token: null, error: null };
           active = await bridgeFactory(installation, id, controller.signal, { onStage(stage) { operation = { ...operation, stage, stageStartedAt: Date.now() }; } });
           bridge = { state: 'running', profile: id, url: active.url, token: active.token, error: null };
+        } else if (action === 'pair-prepare') {
+          if (!states.get(id)?.installed) {
+            operation = { ...operation, stage: 'install', stageStartedAt: Date.now() };
+            await installation.install(id, { signal: controller.signal });
+            await refreshRuntimes();
+            states.set(id, await installation.inspect(id));
+          }
+          if (!(bridge.state === 'running' && bridge.profile === id && active?.ready !== false)) {
+            startedBridge = true;
+            states.set(id, { ...states.get(id), state: 'starting', error: null });
+            await stop(); bridge = { state: 'starting', profile: id, url: null, token: null, error: null };
+            active = await bridgeFactory(installation, id, controller.signal, { onStage(stage) { operation = { ...operation, stage, stageStartedAt: Date.now() }; } });
+            bridge = { state: 'running', profile: id, url: active.url, token: active.token, error: null };
+          }
+          access.approve(pairId, status().bridge);
         }
       } catch (e) {
         const error = publicError(e); outcome = 'failed'; failure = error;
         if (id) states.set(id, { ...states.get(id), state: 'error', error });
-        if (action === 'start') bridge = { state: 'error', profile: id, url: null, token: null, error };
+        if (startedBridge) bridge = { state: 'error', profile: id, url: null, token: null, error };
       } finally {
+        if (pairId) access.setPreparing(pairId, false);
         await refreshRuntimes();
         if (id && outcome !== 'failed') states.set(id, await installation.inspect(id));
         if (bridge.state === 'running') states.set(bridge.profile, { ...states.get(bridge.profile), state: 'running' });
@@ -154,12 +177,17 @@ async function createManager({ root = path.join(__dirname, '../research/evidence
       try {
         const body = await json();
         if (req.url === '/pair/request') { if (!catalog.models.some(p => p.id === body.profile && p.installable !== false && ['verified-experimental', 'verified'].includes(p.status))) throw fail('UNKNOWN_PROFILE'); reply(200, { id: access.request(origin, body.nonce, body.profile), expiresIn: 120 }); }
-        else if (req.url === '/pair/claim') reply(200, access.claim(body.id, origin, body.nonce, status().bridge));
+        else if (req.url === '/pair/claim') {
+          const claimed = access.claim(body.id, origin, body.nonce, status().bridge);
+          if (claimed.preparing === true && typeof operation?.stage === 'string' && ['install', 'verify-model', 'verify-runtime', 'load-model', 'warmup', 'listen'].includes(operation.stage)) claimed.stage = operation.stage;
+          reply(200, claimed);
+        }
         else reply(404, { error: 'NOT_FOUND' });
       } catch (e) { reply(400, { error: publicError(e) }); }
       return;
     }
-    if (req.headers.host !== host || (req.headers.origin !== undefined && req.headers.origin !== 'http://' + host) || (req.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(req.headers['sec-fetch-site']))) { reply(403, { error: 'ORIGIN_REJECTED' }); return; }
+    const isDocumentNavigation = req.method === 'GET' && (req.url === '/' || req.url === '/index.html') && req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document';
+    if (req.headers.host !== host || (req.headers.origin !== undefined && req.headers.origin !== 'http://' + host) || (req.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(req.headers['sec-fetch-site']) && !(isDocumentNavigation && req.headers.origin === undefined))) { reply(403, { error: 'ORIGIN_REJECTED' }); return; }
     if (req.url === '/session' && req.method === 'POST') {
       if (!sameOrigin || req.headers['x-manager-request'] !== '1') { reply(403, { error: 'ORIGIN_REJECTED' }); return; }
       try { const body = await json(); const cookie = access.exchange(body.ticket); if (!cookie) throw fail('TICKET_EXPIRED'); res.setHeader('Set-Cookie', cookie); reply(200, { ok: true }); }
@@ -177,6 +205,19 @@ async function createManager({ root = path.join(__dirname, '../research/evidence
         for await (const chunk of req) { bytes += chunk.length; if (bytes > 1024) { reply(413, { error: 'BODY_LIMIT' }); return; } text += chunk; }
         const body = JSON.parse(text);
         if (req.url === '/api/pair/approve') { access.approve(body.id, status().bridge); reply(200, status()); return; }
+        if (req.url === '/api/pair/prepare') {
+          const pair = access.get(body.id);
+          if (!pair || pair.approved) throw fail('PAIR_EXPIRED_OR_REJECTED');
+          const current = status();
+          if (current.bridge.state === 'running' && current.bridge.profile === pair.profile) {
+            access.approve(pair.id, current.bridge);
+            reply(200, status());
+            return;
+          }
+          begin('pair-prepare', pair.profile, { pairId: pair.id });
+          reply(202, status());
+          return;
+        }
         if (!body || Array.isArray(body) || typeof body !== 'object' || Object.keys(body).length) { reply(400, { error: 'EMPTY_OBJECT_REQUIRED' }); return; }
         const match = /^\/api\/models\/([a-z0-9-]+)\/(install|remove|delete|start)$/.exec(req.url);
         if (req.url === '/api/stop') begin('stop');

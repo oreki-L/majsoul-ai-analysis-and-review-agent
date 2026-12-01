@@ -96,3 +96,35 @@ test('native fourth card displays explicit source and asset role but never promo
   assert.equal(all.find(n => n.tag === 'a').href, 'https://github.com/shinkuan/Akagi');
   assert.ok(card.children.at(-1).children.every(button => button.disabled));
 });
+
+test('pairing card offers one-click install/start/approve according to target model state', async () => {
+  const pair = { id: 'p'.repeat(64), origin: 'chrome-extension://' + 'a'.repeat(32), profile: 'yuchen-582500', expires: Date.now() + 60000, preparing: false };
+  let state = { ...blank(), models: [{ id: 'yuchen-582500', name: 'Yuchen 582500', installable: true, installed: false, state: 'not-installed' }], pairing: [pair] };
+  const p = page((url, options) => {
+    if (options?.method === 'POST' && url === '/api/pair/prepare') state = { ...state, operation: { profile: 'yuchen-582500', action: 'pair-prepare', state: 'running', stage: 'install' }, pairing: [{ ...pair, preparing: true }] };
+    return { ok: true, json: async () => state };
+  });
+  await p.connect('M');
+  let button = p.el('pairing').children[0].children[1];
+  assert.equal(button.textContent, '一键安装、启动并允许连接');
+  assert.equal(button.disabled, false);
+  await button.onclick();
+  assert.equal(p.requests.at(-1).url, '/api/pair/prepare');
+  assert.equal(p.requests.at(-1).options.body, JSON.stringify({ id: pair.id }));
+  button = p.el('pairing').children[0].children[1];
+  assert.equal(button.textContent, '正在准备并连接…');
+  assert.equal(button.disabled, true);
+  state = { ...blank(), models: [{ id: 'yuchen-582500', name: 'Yuchen 582500', installable: true, installed: true, state: 'installed' }], pairing: [pair] };
+  p.el('refresh').onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  button = p.el('pairing').children[0].children[1];
+  assert.equal(button.textContent, '启动并允许连接');
+  assert.equal(button.disabled, false);
+  state = { ...blank(), models: [{ id: 'yuchen-582500', name: 'Yuchen 582500', installable: true, installed: true, state: 'running' }], bridge: { state: 'running', profile: 'yuchen-582500', url: 'http://127.0.0.1:17344/analyze', token: 'ENGINE_SECRET' }, pairing: [pair] };
+  p.el('refresh').onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  button = p.el('pairing').children[0].children[1];
+  assert.equal(button.textContent, '允许连接当前模型');
+  await button.onclick();
+  assert.equal(p.requests.at(-1).url, '/api/pair/approve');
+});
