@@ -9,9 +9,12 @@
     const config = { ...chosen.config, provider: 'mjai', model: 'mjai', engineProfile: profile, endpoint: result.endpoint, apiKey: result.apiKey, enabled: false };
     return { ...state, engineProfiles: { ...state.engineProfiles, activeId: profile, profiles: state.engineProfiles.profiles.map(p => p.id === profile ? { ...p, config } : p) }, drafts: { ...state.drafts, mjai: config } };
   }
+  function randomHex(crypto) {
+    return Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
+  }
   async function connect(profile, { signal, fetcher = root.fetch.bind(root), crypto = root.crypto, wait = ms => new Promise(r => setTimeout(r, ms)), notify = () => {} } = {}) {
     if (!ports[profile]) throw new Error('请先选择运行包支持的模型；自备服务请使用手动配置。');
-    const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
+    const nonce = randomHex(crypto);
     async function post(path, body) {
       const response = await fetcher(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Local-Pair': '1' }, body: JSON.stringify(body), credentials: 'omit', cache: 'no-store', redirect: 'error', signal });
       if (!response.ok) throw new Error('连接已过期或被拒绝，请重新连接。');
@@ -35,7 +38,47 @@
     }
     throw new Error('连接已过期，请重新连接。');
   }
-  const api = { connect, apply, supports: profile => Object.hasOwn(ports, profile) };
+  async function requestManage({ signal, fetcher = root.fetch.bind(root), crypto = root.crypto, wait = ms => new Promise(r => setTimeout(r, ms)), notify = () => {} } = {}) {
+    const nonce = randomHex(crypto);
+    async function post(path, body) {
+      const response = await fetcher(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Local-Pair': '1' }, body: JSON.stringify(body), credentials: 'omit', cache: 'no-store', redirect: 'error', signal });
+      let data = null; try { data = await response.json(); } catch (_) {}
+      if (response.status === 404) throw Object.assign(new Error('当前本机运行包版本较旧，暂不支持在设置页内接管管理；请更新运行包，或点击「打开独立管理页」使用。'), { code: 'MANAGE_UNSUPPORTED', status: 404 });
+      if (!response.ok) throw Object.assign(new Error('管理授权已过期或被拒绝，请重试。'), { code: data?.error || ('HTTP_' + response.status), status: response.status });
+      return data;
+    }
+    const request = await post('/pair/manage/request', { nonce });
+    if (!/^[a-f0-9]{64}$/.test(request?.id || '')) throw new Error('运行包协议不匹配。');
+    notify({ pending: true, id: request.id });
+    for (let waits = 0; waits < 120; waits++) {
+      if (signal?.aborted) throw new Error('授权已取消。');
+      const result = await post('/pair/manage/claim', { id: request.id, nonce });
+      if (result?.pending !== true) {
+        if (result?.format !== 'local-manager-session-v1' || !/^[a-f0-9]{64}$/.test(result.token || '')) throw new Error('运行包返回的管理会话无效。');
+        return result;
+      }
+      await wait(1000);
+    }
+    throw new Error('管理授权超时，请重新发起。');
+  }
+  async function managerRequest(token, path, { method = 'GET', body, signal, fetcher = root.fetch.bind(root) } = {}) {
+    if (typeof token !== 'string' || !token) throw Object.assign(new Error('尚未接管本机管理。'), { code: 'UNAUTHORIZED', status: 401 });
+    const response = await fetcher(base + path, {
+      method,
+      headers: { Authorization: 'Bearer ' + token, 'X-Manager-Request': '1', ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
+      ...(method === 'POST' ? { body: JSON.stringify(body ?? {}) } : {}),
+      credentials: 'omit', cache: 'no-store', redirect: 'error', signal
+    });
+    let data = null; try { data = await response.json(); } catch (_) {}
+    if (!response.ok) throw Object.assign(new Error('操作未完成：' + (data?.error || 'HTTP ' + response.status)), { code: data?.error || ('HTTP_' + response.status), status: response.status });
+    if (path === '/api/ext/disconnect') return data || { ok: true };
+    if (data?.format !== 'local-model-manager-v1' || !Array.isArray(data.models)) throw new Error('管理服务协议不匹配，请核对运行包版本。');
+    return data;
+  }
+  async function disconnectManage(token, options = {}) {
+    return managerRequest(token, '/api/ext/disconnect', { ...options, method: 'POST', body: {} });
+  }
+  const api = { connect, apply, requestManage, managerRequest, disconnectManage, supports: profile => Object.hasOwn(ports, profile) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MJLocalRuntimePairing = api;
 })(globalThis);

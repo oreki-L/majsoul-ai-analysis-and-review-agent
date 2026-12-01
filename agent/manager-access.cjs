@@ -3,7 +3,7 @@ const crypto = require('node:crypto');
 const random = () => crypto.randomBytes(32).toString('hex');
 // All credentials are bounded, process-local and discarded when this server exits.
 function createAccess({ now = Date.now, ticketTtl = 60000, sessionTtl = 8 * 3600000, pairTtl = 120000 } = {}) {
-  const tickets = new Map(), sessions = new Map(), pairs = new Map();
+  const tickets = new Map(), sessions = new Map(), pairs = new Map(), managePairs = new Map(), extSessions = new Map();
   const clean = map => { for (const [key, value] of map) if (!value.preparing && value.expires <= now()) map.delete(key); };
   const cookieName = 'mj_manager_session';
   function ticket() { clean(tickets); if (tickets.size >= 16) tickets.delete(tickets.keys().next().value); const key = random(); tickets.set(key, { expires: now() + ticketTtl }); return key; }
@@ -15,6 +15,7 @@ function createAccess({ now = Date.now, ticketTtl = 60000, sessionTtl = 8 * 3600
   }
   function session(req) { clean(sessions); const key = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(cookieName + '='))?.slice(cookieName.length + 1); return sessions.has(key); }
   function pending() { clean(pairs); return [...pairs].filter(([, p]) => !p.approved).map(([id, p]) => ({ id, origin: p.origin, profile: p.profile, expires: p.expires, preparing: Boolean(p.preparing) })); }
+  function pendingManage() { clean(managePairs); return [...managePairs].filter(([, p]) => !p.approved).map(([id, p]) => ({ id, origin: p.origin, expires: p.expires })); }
   function get(id) { clean(pairs); const p = pairs.get(id); return p ? { id, origin: p.origin, profile: p.profile, expires: p.expires, approved: Boolean(p.approved), preparing: Boolean(p.preparing) } : null; }
   function setPreparing(id, active) {
     clean(pairs); const p = pairs.get(id);
@@ -48,6 +49,44 @@ function createAccess({ now = Date.now, ticketTtl = 60000, sessionTtl = 8 * 3600
     if (bridge.state !== 'running' || bridge.profile !== p.approved.profile || bridge.token !== p.approved.apiKey || bridge.url !== p.approved.endpoint) throw new Error('PAIR_MODEL_CHANGED');
     return { format: 'local-analysis-pair-v1', ...p.approved };
   }
-  return { ticket, exchange, session, pending, get, setPreparing, request, approve, claim };
+  function requestManage(origin, nonce) {
+    clean(managePairs);
+    if (!/^[a-f0-9]{64}$/.test(nonce || '')) throw new Error('INVALID_PAIR_REQUEST');
+    if (managePairs.size >= 16) throw new Error('PAIR_LIMIT');
+    if ([...managePairs.values()].some(p => p.nonce === nonce)) throw new Error('PAIR_REPLAY');
+    const id = random(); managePairs.set(id, { origin, nonce, expires: now() + pairTtl }); return id;
+  }
+  function approveManage(id) {
+    clean(managePairs); clean(extSessions);
+    const p = managePairs.get(id);
+    if (!p || p.approved) throw new Error('PAIR_EXPIRED_OR_REJECTED');
+    if (extSessions.size >= 16) extSessions.delete(extSessions.keys().next().value);
+    const token = random();
+    extSessions.set(token, { origin: p.origin, expires: now() + sessionTtl });
+    p.expires = now() + pairTtl;
+    p.approved = { token, origin: p.origin };
+    return { origin: p.origin };
+  }
+  function claimManage(id, origin, nonce) {
+    clean(managePairs);
+    const p = managePairs.get(id);
+    if (!p || p.origin !== origin || p.nonce !== nonce) throw new Error('PAIR_EXPIRED_OR_REJECTED');
+    if (!p.approved) return { pending: true };
+    managePairs.delete(id);
+    return { format: 'local-manager-session-v1', token: p.approved.token, origin: p.approved.origin };
+  }
+  function extSession(token, origin) {
+    clean(extSessions);
+    if (typeof token !== 'string' || !token) return false;
+    const entry = extSessions.get(token);
+    return Boolean(entry && entry.origin === origin);
+  }
+  function revokeExtSession(token, origin) {
+    clean(extSessions);
+    const entry = extSessions.get(token);
+    if (!entry || entry.origin !== origin) return false;
+    return extSessions.delete(token);
+  }
+  return { ticket, exchange, session, pending, pendingManage, get, setPreparing, request, approve, claim, requestManage, approveManage, claimManage, extSession, revokeExtSession };
 }
 module.exports = { createAccess };

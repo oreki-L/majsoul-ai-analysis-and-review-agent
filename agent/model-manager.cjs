@@ -89,7 +89,7 @@ async function createManager({ root = path.join(__dirname, '../research/evidence
         const driver = driverFor(p.id);
         const weight = source.files?.find(f => f.name === driver.weightAsset);
         return { ...p, installable: p.installable !== false && ['verified-experimental', 'verified'].includes(p.status), ...states.get(p.id), assets: (source.files || []).map(file => ({ name: file.name, role: file.name === driver.weightAsset ? 'weight' : 'support', size: file.size || null })), weightBytes: weight?.size || p.weightBytes || null, runtimeKind: driver.runtimeKind, sourceUrl: driver.sourceUrl, license: source.license || null, scope: p.scope || (p.id === 'akagi-v2' ? '四麻弱示例' : ['verified-experimental', 'verified'].includes(p.status) ? '四人半庄' : '适用范围待验证'), runtimeId: p.runtimeFamily || null, verification: p.status };
-      }), runtimes: [...runtimeStates].map(([id, state]) => ({ id, kind: driverFor(catalog.models.find(p => p.runtimeFamily === id).id).runtimeKind, ...state, models: catalog.models.filter(p => p.runtimeFamily === id).map(p => p.id), retainedOnModelDelete: true })), operation, pairing: access.pending(), bridge: { ...currentBridge } };
+      }), runtimes: [...runtimeStates].map(([id, state]) => ({ id, kind: driverFor(catalog.models.find(p => p.runtimeFamily === id).id).runtimeKind, ...state, models: catalog.models.filter(p => p.runtimeFamily === id).map(p => p.id), retainedOnModelDelete: true })), operation, pairing: access.pending(), managePairing: access.pendingManage(), bridge: { ...currentBridge } };
   }
   async function stop() { bridge = { ...bridge, state: active ? 'stopping' : 'stopped' }; if (active) await active.close(); active = null; bridge = { state: 'stopped', profile: null, url: null, token: null, error: null }; }
   function begin(action, id, { pairId = null } = {}) {
@@ -160,6 +160,7 @@ async function createManager({ root = path.join(__dirname, '../research/evidence
     };
     const host = '127.0.0.1:' + server.address().port;
     const sameOrigin = req.headers.origin === 'http://' + host;
+    const isExtensionOrigin = value => /^chrome-extension:\/\/[a-p]{32}$/.test(value || '') || /^moz-extension:\/\/[0-9a-f-]{36}$/.test(value || '');
     async function json() {
       if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') throw fail('JSON_REQUIRED');
       let text = ''; for await (const chunk of req) { text += chunk; if (Buffer.byteLength(text) > 1024) throw fail('BODY_LIMIT'); }
@@ -167,7 +168,7 @@ async function createManager({ root = path.join(__dirname, '../research/evidence
     }
     if (req.url.startsWith('/pair/')) {
       const origin = req.headers.origin;
-      if (req.headers.host !== host || !/^chrome-extension:\/\/[a-p]{32}$/.test(origin || '')) { reply(403, { error: 'ORIGIN_REJECTED' }); return; }
+      if (req.headers.host !== host || !isExtensionOrigin(origin)) { reply(403, { error: 'ORIGIN_REJECTED' }); return; }
       res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin');
       if (req.method === 'OPTIONS') {
         if (req.headers['access-control-request-method'] !== 'POST' || (req.headers['access-control-request-headers'] || '').split(',').some(h => !['content-type', 'x-local-pair'].includes(h.trim().toLowerCase()))) { reply(403, { error: 'PREFLIGHT_REJECTED' }); return; }
@@ -182,12 +183,33 @@ async function createManager({ root = path.join(__dirname, '../research/evidence
           if (claimed.preparing === true && typeof operation?.stage === 'string' && ['install', 'verify-model', 'verify-runtime', 'load-model', 'warmup', 'listen'].includes(operation.stage)) claimed.stage = operation.stage;
           reply(200, claimed);
         }
+        else if (req.url === '/pair/manage/request') {
+          reply(200, { id: access.requestManage(origin, body.nonce), expiresIn: 120 });
+        }
+        else if (req.url === '/pair/manage/claim') {
+          reply(200, access.claimManage(body.id, origin, body.nonce));
+        }
         else reply(404, { error: 'NOT_FOUND' });
       } catch (e) { reply(400, { error: publicError(e) }); }
       return;
     }
+    const isExtApi = req.url.startsWith('/api/') && req.headers.host === host && isExtensionOrigin(req.headers.origin);
+    let extAuthorized = false, extToken = '';
+    if (isExtApi) {
+      res.setHeader('Access-Control-Allow-Origin', req.headers.origin); res.setHeader('Vary', 'Origin');
+      if (req.method === 'OPTIONS') {
+        const requestedMethod = req.headers['access-control-request-method'];
+        const requestedHeaders = (req.headers['access-control-request-headers'] || '').split(',').map(h => h.trim().toLowerCase()).filter(Boolean);
+        if (!['GET', 'POST'].includes(requestedMethod) || requestedHeaders.some(h => !['authorization', 'content-type', 'x-manager-request'].includes(h))) { reply(403, { error: 'PREFLIGHT_REJECTED' }); return; }
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST'); res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Manager-Request'); reply(204, '', 'text/plain'); return;
+      }
+      const authHeader = req.headers.authorization || '';
+      extToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+      extAuthorized = req.headers['x-manager-request'] === '1' && access.extSession(extToken, req.headers.origin);
+      if (!extAuthorized) { reply(401, { error: 'UNAUTHORIZED' }); return; }
+    }
     const isDocumentNavigation = req.method === 'GET' && (req.url === '/' || req.url === '/index.html') && req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document';
-    if (req.headers.host !== host || (req.headers.origin !== undefined && req.headers.origin !== 'http://' + host) || (req.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(req.headers['sec-fetch-site']) && !(isDocumentNavigation && req.headers.origin === undefined))) { reply(403, { error: 'ORIGIN_REJECTED' }); return; }
+    if (!extAuthorized && (req.headers.host !== host || (req.headers.origin !== undefined && req.headers.origin !== 'http://' + host) || (req.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(req.headers['sec-fetch-site']) && !(isDocumentNavigation && req.headers.origin === undefined)))) { reply(403, { error: 'ORIGIN_REJECTED' }); return; }
     if (req.url === '/session' && req.method === 'POST') {
       if (!sameOrigin || req.headers['x-manager-request'] !== '1') { reply(403, { error: 'ORIGIN_REJECTED' }); return; }
       try { const body = await json(); const cookie = access.exchange(body.ticket); if (!cookie) throw fail('TICKET_EXPIRED'); res.setHeader('Set-Cookie', cookie); reply(200, { ok: true }); }
@@ -195,8 +217,8 @@ async function createManager({ root = path.join(__dirname, '../research/evidence
     }
     if (req.url.startsWith('/api/')) {
       const given = Buffer.from(req.headers.authorization || '');
-      const bearer = given.length === secret.length && crypto.timingSafeEqual(secret, given);
-      if (!bearer && (!access.session(req) || (req.method !== 'GET' && (!sameOrigin || req.headers['x-manager-request'] !== '1')))) { reply(401, { error: 'UNAUTHORIZED' }); return; }
+      const bearer = !extAuthorized && given.length === secret.length && crypto.timingSafeEqual(secret, given);
+      if (!extAuthorized && !bearer && (!access.session(req) || (req.method !== 'GET' && (!sameOrigin || req.headers['x-manager-request'] !== '1')))) { reply(401, { error: 'UNAUTHORIZED' }); return; }
       if (req.method === 'GET' && req.url === '/api/status') { reply(200, status()); return; }
       if (req.method !== 'POST') { reply(405, { error: 'METHOD_NOT_ALLOWED' }); return; }
       if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') { reply(415, { error: 'JSON_REQUIRED' }); return; }
@@ -204,6 +226,14 @@ async function createManager({ root = path.join(__dirname, '../research/evidence
         let bytes = 0, text = '';
         for await (const chunk of req) { bytes += chunk.length; if (bytes > 1024) { reply(413, { error: 'BODY_LIMIT' }); return; } text += chunk; }
         const body = JSON.parse(text);
+        if (req.url === '/api/pair/manage/approve') {
+          if (extAuthorized) { reply(403, { error: 'EXT_CANNOT_SELF_APPROVE' }); return; }
+          access.approveManage(body.id); reply(200, status()); return;
+        }
+        if (req.url === '/api/ext/disconnect') {
+          if (!extAuthorized) { reply(403, { error: 'EXT_SESSION_REQUIRED' }); return; }
+          access.revokeExtSession(extToken, req.headers.origin); reply(200, { ok: true }); return;
+        }
         if (req.url === '/api/pair/approve') { access.approve(body.id, status().bridge); reply(200, status()); return; }
         if (req.url === '/api/pair/prepare') {
           const pair = access.get(body.id);

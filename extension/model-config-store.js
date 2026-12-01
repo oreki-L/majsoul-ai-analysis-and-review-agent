@@ -4,22 +4,31 @@
   const providerOf = c => c?.provider === 'mjai' ? 'mjai' : 'chat';
   const defaults = provider => ({ provider, enabled: false, endpoint: provider === 'mjai' ? 'http://127.0.0.1:17341/analyze' : '', model: provider === 'mjai' ? 'mjai' : '', apiKey: '' });
   const keys = ['modelConfig', 'analysisProviders', 'llmProfilesV1', 'mjaiEngineProfilesV1'];
+  const engineProfileOrder = ['yuchen-582500', 'voidshine-298k', 'akagi-v3-native', 'akagi-v2', 'custom', 'legacy'];
+  const engineProfileLabels = {
+    'yuchen-582500': 'Yuchen1457 Mortal v4 · 582.5k 步 · 192ch·40层（推荐）',
+    'voidshine-298k': 'VoidShine Mortal v4 · 298k 步 · 192ch·40层',
+    'akagi-v3-native': 'Akagi v3 Native · 64ch·3层 · 2.5 MiB（免 Python）',
+    'akagi-v2': 'Akagi v2 Mortal · 4.9 MiB（旧版弱示例）',
+    custom: '自定义 mjai 服务',
+    legacy: '原本地引擎（身份未确认）'
+  };
   function engineProfiles(stored = {}) {
     const saved = stored.mjaiEngineProfilesV1;
     const old = stored.modelConfig?.provider === 'mjai' ? stored.modelConfig : stored.analysisProviders?.mjai;
     const profiles = [
-      { id: 'voidshine-298k', name: 'VoidShine Mortal v4 · 298k · 四麻半庄', config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17342/analyze', engineProfile: 'voidshine-298k' } },
-      { id: 'akagi-v2', name: 'Akagi v2 Mortal · 弱示例', config: { ...defaults('mjai'), engineProfile: 'akagi-v2' } },
-      { id: 'yuchen-582500', name: 'Yuchen1457 Mortal v4 · 582500 · 社区模型', config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17344/analyze', engineProfile: 'yuchen-582500' } },
-      { id: 'akagi-v3-native', name: 'Akagi v3 Native · 四人半庄 · 实验接入', config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17345/analyze', engineProfile: 'akagi-v3-native' } },
-      { id: 'custom', name: '自定义 mjai 服务', config: { ...defaults('mjai'), engineProfile: 'custom' } }
+      { id: 'yuchen-582500', name: engineProfileLabels['yuchen-582500'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17344/analyze', engineProfile: 'yuchen-582500' } },
+      { id: 'voidshine-298k', name: engineProfileLabels['voidshine-298k'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17342/analyze', engineProfile: 'voidshine-298k' } },
+      { id: 'akagi-v3-native', name: engineProfileLabels['akagi-v3-native'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17345/analyze', engineProfile: 'akagi-v3-native' } },
+      { id: 'akagi-v2', name: engineProfileLabels['akagi-v2'], config: { ...defaults('mjai'), engineProfile: 'akagi-v2' } },
+      { id: 'custom', name: engineProfileLabels.custom, config: { ...defaults('mjai'), engineProfile: 'custom' } }
     ];
     if (saved?.version === 1 && Array.isArray(saved.profiles) && saved.profiles.length && saved.profiles.some(p => p.id === saved.activeId)) {
       const migrated = structuredClone(saved);
       for (const profile of profiles) if (!migrated.profiles.some(p => p.id === profile.id)) migrated.profiles.push(profile);
       return migrated;
     }
-    if (old) profiles.push({ id: 'legacy', name: '原本地引擎（身份未确认）', config: { ...old, engineProfile: 'legacy' } });
+    if (old) profiles.push({ id: 'legacy', name: engineProfileLabels.legacy, config: { ...old, engineProfile: 'legacy' } });
     return { version: 1, activeId: old ? 'legacy' : 'custom', profiles };
   }
   function create({ storage, clearAgentData = async () => {} }) {
@@ -82,7 +91,7 @@
     }
     return { load, save, disable, clear, enqueue, invalidate: () => ++generation, get generation() { return generation; } };
   }
-  const api = { create, defaults, engineProfiles };
+  const api = { create, defaults, engineProfiles, engineProfileOrder, engineProfileLabels };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MJModelConfigStore = api;
 })(globalThis);

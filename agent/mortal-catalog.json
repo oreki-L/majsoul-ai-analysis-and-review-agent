@@ -3,15 +3,16 @@
   "defaultEnabled": false,
   "models": [
     {
-      "id": "akagi-v2",
-      "name": "Akagi v2 Mortal · 弱示例",
+      "id": "yuchen-582500",
+      "name": "Yuchen1457/mortal-582500",
       "status": "verified-experimental",
       "installable": true,
-      "weightBytes": 5123618,
-      "scope": "四麻弱示例；仅限既有人工局面验证",
-      "command": "engine:akagi",
-      "runtimeFamily": "akagi-v2-py311",
-      "sharedRuntimeVerified": false,
+      "weightBytes": 130786031,
+      "paramsSummary": "192ch·40层 · 582.5k步",
+      "scope": "四人半庄；社区模型，实验接入",
+      "command": "engine:mortal",
+      "runtimeFamily": "mortal-v4-win64-py3119-torch270cpu",
+      "sharedRuntimeVerified": true,
       "runtimeKind": "python"
     },
     {
@@ -20,18 +21,7 @@
       "status": "verified-experimental",
       "installable": true,
       "weightBytes": 130774416,
-      "scope": "四人半庄；社区模型，实验接入",
-      "command": "engine:mortal",
-      "runtimeFamily": "mortal-v4-win64-py3119-torch270cpu",
-      "sharedRuntimeVerified": true,
-      "runtimeKind": "python"
-    },
-    {
-      "id": "yuchen-582500",
-      "name": "Yuchen1457/mortal-582500",
-      "status": "verified-experimental",
-      "installable": true,
-      "weightBytes": 130786031,
+      "paramsSummary": "192ch·40层 · 298k步",
       "scope": "四人半庄；社区模型，实验接入",
       "command": "engine:mortal",
       "runtimeFamily": "mortal-v4-win64-py3119-torch270cpu",
@@ -44,6 +34,7 @@
       "status": "verified-experimental",
       "installable": true,
       "weightBytes": 2641816,
+      "paramsSummary": "64ch·3层 · FC256",
       "scope": "四人半庄；Windows x64 CPU，实验接入",
       "command": "engine:akagi-native",
       "runtimeKind": "native",
@@ -51,6 +42,19 @@
       "defaultPort": 17345,
       "weightAsset": "akagi4p.safetensors",
       "sharedRuntimeVerified": false
+    },
+    {
+      "id": "akagi-v2",
+      "name": "Akagi v2 Mortal · 弱示例",
+      "status": "verified-experimental",
+      "installable": true,
+      "weightBytes": 5123618,
+      "paramsSummary": "旧版小型弱示例",
+      "scope": "四麻弱示例；仅限既有人工局面验证",
+      "command": "engine:akagi",
+      "runtimeFamily": "akagi-v2-py311",
+      "sharedRuntimeVerified": false,
+      "runtimeKind": "python"
     }
   ]
 }

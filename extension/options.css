@@ -69,6 +69,7 @@
 
 body {
   margin: 0;
+  font-size: 14px;
   background: var(--bg);
   color: var(--ink);
 }
@@ -697,7 +698,10 @@ input[readonly] {
   justify-content: space-between;
   gap: 16px;
   min-height: 40px;
+  font-size: 14.5px;
+  line-height: 1.45;
   font-weight: 600;
+  color: var(--ink);
   cursor: pointer;
 }
 
@@ -762,7 +766,9 @@ input[readonly] {
 #memoryStatus:empty,
 #diagnosticStatus:empty,
 #updateStatus:empty,
-#guideStatus:empty {
+#guideStatus:empty,
+#enginePairStatus:empty,
+#localManagerStatus:empty {
   display: none;
 }
 
@@ -772,6 +778,168 @@ input[readonly] {
   background: var(--surface-soft);
   border: 1px solid var(--line);
   border-radius: 10px;
+}
+
+.lm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lm-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lm-workspace {
+  margin-top: 14px;
+}
+
+.lm-running {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.lm-running[data-running="true"] {
+  border-color: var(--accent-pill-border);
+  background: var(--accent-soft);
+}
+
+.lm-running-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lm-running-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.lm-running-copy strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.lm-running-actions {
+  margin-top: 0;
+}
+
+.lm-models {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.lm-card {
+  padding: 13px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.lm-card.is-running {
+  border-color: var(--accent-pill-border);
+  box-shadow: 0 0 0 1px var(--accent-pill-border);
+}
+
+.lm-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lm-card-head strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.lm-state-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.lm-state-tag.running {
+  background: var(--ok-bg);
+  border-color: transparent;
+  color: var(--ok);
+}
+
+.lm-state-tag.error {
+  background: var(--danger-bg);
+  border-color: transparent;
+  color: var(--danger);
+}
+
+.lm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+
+.lm-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.lm-chip.accent {
+  background: var(--accent-soft);
+  border-color: var(--accent-pill-border);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.lm-card-error {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--danger);
+}
+
+.lm-card-actions {
+  margin-top: 10px;
+}
+
+.lm-card-actions button {
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+
+.lm-runtimes p {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+#legacyPairDetails > select {
+  margin-top: 10px;
 }
 
 .step-block {
@@ -815,8 +983,25 @@ input[readonly] {
   padding-top: 16px;
 }
 
+.step-desc {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
 .connect-heading > select {
-  margin-top: 12px;
+  margin-top: 10px;
+}
+
+.engine-profile-summary {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--accent);
+}
+
+.step-finish .step-desc {
+  margin-top: 6px;
 }
 
 .engine-explain {
@@ -1207,6 +1392,28 @@ pre {
 
 .guide-steps #guideStatus {
   margin-top: 8px;
+}
+
+.guide-more {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.inline-link-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.inline-link-btn:hover {
+  text-decoration: underline;
+  background: transparent;
 }
 
 #updateSection .section-body {

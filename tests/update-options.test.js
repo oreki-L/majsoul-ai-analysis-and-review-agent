@@ -251,10 +251,12 @@ test('options.html preserves chat build slots, loads browser-api.js first, and e
   assert.equal(scripts.includes('update-checker.js'), false);
   assert.equal(scripts.includes('update-worker.js'), false);
 
-  for (const id of ['updateSection', 'updateMeta', 'autoCheckUpdate', 'checkUpdate', 'updateReleasePage', 'updateStatus', 'updateResult', 'updateHeadline', 'updateDownload', 'updateNotes']) {
+  for (const id of ['updateSection', 'updateMeta', 'autoCheckUpdate', 'checkUpdate', 'updateReleasePage', 'updateStatus', 'updateResult', 'updateHeadline', 'updateDownload', 'reloadExtension', 'updateNotes']) {
     assert.ok(html.includes(`id="${id}"`), `missing element #${id}`);
   }
   assert.equal(html.includes('id="updateChecksum"'), false);
+  assert.match(html, /update\.cmd/);
+  assert.match(html, /update\.sh/);
   assert.match(html, /覆盖原来的扩展文件夹/);
   assert.match(html, /浏览器扩展管理页/);
   assert.match(html, /请勿先删除旧扩展/);
@@ -304,7 +306,7 @@ function makeMockNode(tagName, extra = {}) {
   return node;
 }
 
-function createOptionsFixture({ useBrowser = false, permission = true, handlers = {}, initialStorage = {} } = {}) {
+function createOptionsFixture({ useBrowser = false, permission = true, handlers = {}, initialStorage = {}, onReload = null } = {}) {
   const html = readExt('options.html');
   const elements = new Map();
   for (const match of html.matchAll(/<([a-z0-9-]+)[^>]*\bid="([^"]+)"[^>]*>/gi)) {
@@ -339,7 +341,8 @@ function createOptionsFixture({ useBrowser = false, permission = true, handlers 
         calls.push(['message', structuredClone(message)]);
         if (handlers[message.type]) return handlers[message.type](message);
         return { ok: true };
-      }
+      },
+      ...(typeof onReload === 'function' ? { reload: () => { calls.push(['reload']); onReload(); } } : {})
     }
   };
 
@@ -701,4 +704,54 @@ test('headerCheckUpdate opens update section, runs manual update check and updat
   assert.equal(fromPanel.el('updateSection').open, true);
   assert.equal(fromPanel.calls.some(c => c[0] === 'message' && c[1].type === 'update:check' && c[1].manual === true), true);
   assert.equal(fromPanel.el('headerCheckUpdateLabel').textContent, '发现新版本 v0.19.0');
+});
+
+test('reloadExtension stays hidden when up-to-date, blocks reload on unsaved changes, and calls runtime.reload when clean', async () => {
+  const releasesPageUrl = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases';
+  let reloads = 0;
+  const page = createOptionsFixture({
+    onReload: () => { reloads++; },
+    handlers: {
+      'update:status': () => ({
+        ok: true,
+        currentVersion: '0.18.3',
+        profile: 'agent',
+        target: 'chromium',
+        autoCheck: false,
+        hasPermission: true,
+        lastCheckedAt: 1796100000000,
+        latest: {
+          hasUpdate: true,
+          currentVersion: '0.18.3',
+          latestVersion: '0.19.0',
+          tagName: 'v0.19.0',
+          title: 'v0.19.0',
+          publishedAt: '2026-12-01T12:00:00Z',
+          releaseUrl: `${releasesPageUrl}/tag/v0.19.0`,
+          notes: '',
+          asset: { name: 'majsoul-ai-analysis-and-review-agent-0.19.0.zip', url: `${releasesPageUrl}/download/v0.19.0/majsoul-ai-analysis-and-review-agent-0.19.0.zip`, size: 12345 },
+          checksumAsset: null,
+          runtimeAsset: null
+        },
+        lastError: null,
+        rateLimitedUntil: null,
+        releasesPageUrl,
+        permissionOrigin: 'https://api.github.com/*'
+      })
+    }
+  });
+  await flush();
+  assert.equal(page.el('reloadExtension').hidden, false);
+
+  // Mark form dirty via config form edit -> must refuse reload to avoid losing unsaved settings.
+  page.el('config').oninput?.();
+  page.el('reloadExtension').onclick();
+  assert.equal(reloads, 0);
+  assert.match(page.el('updateStatus').textContent, /未保存/);
+
+  // Clear dirty state -> reload succeeds.
+  page.context.syncHeaderState(false);
+  page.el('reloadExtension').onclick();
+  assert.equal(reloads, 1);
+  assert.equal(page.el('reloadExtension').disabled, true);
 });

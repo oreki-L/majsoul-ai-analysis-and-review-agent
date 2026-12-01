@@ -6,9 +6,16 @@ const vm = require('node:vm');
 const Endpoint = require('../extension/adapters/engine-endpoint.js');
 const ChatEndpoint = require('../extension/adapters/model-endpoint.js');
 
-async function settings(initial = {}, { permission = true, beforeSet, clearResult = { ok: true }, usageResult, modelResult, pairing } = {}) {
-  const data = structuredClone(initial), calls = [], elements = new Map(), downloads = [];
-  for (const id of ['stateBadge', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'maxTokens', 'priceCurrency', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage']) elements.set(id, { value: '', checked: false, textContent: '', dataset: {}, children: [], replaceChildren() { this.children = []; }, appendChild(item) { this.children.push(item); } });
+async function settings(initial = {}, { permission = true, permissionContains = false, beforeSet, clearResult = { ok: true }, usageResult, modelResult, pairing, sessionInitial = {} } = {}) {
+  const data = structuredClone(initial), sessionData = structuredClone(sessionInitial), calls = [], elements = new Map(), downloads = [];
+  const makeNode = (tag = 'div') => ({
+    tagName: tag.toUpperCase(), className: '', value: '', checked: false, hidden: false, open: false, disabled: false, textContent: '', dataset: {}, children: [],
+    replaceChildren(...items) { this.children = items; }, appendChild(item) { this.children.push(item); return item; },
+    click() { if (tag === 'a') { Object.assign(downloads.at(-1), { href: this.href, filename: this.download }); calls.push(['download']); } }, remove() {}
+  });
+  for (const id of ['stateBadge', 'privacyNoticeText', 'mortalGuideSection', 'guideOpenEngineTab', 'runtimeDownload', 'engineProfileSummary', 'enginePairStatus', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'maxTokens', 'priceCurrency', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage', 'localManagerPanel', 'localManagerBadge', 'localManagerConnectBox', 'takeoverManager', 'cancelTakeover', 'localManagerWorkspace', 'localRunningBar', 'localRunningState', 'localRefreshManager', 'localStopEngine', 'localDisconnectManager', 'localModelsList', 'localDataDir', 'localRuntimesList', 'localManagerStatus', 'legacyPairDetails']) elements.set(id, makeNode());
+  elements.get('localManagerWorkspace').hidden = true;
+  elements.get('cancelTakeover').hidden = true;
   for (const id of ['navChat', 'navEngine']) elements.set(id, { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
   for (const id of ['pageTitle', 'pageDescription']) elements.set(id, { textContent: '' });
   const local = {
@@ -16,40 +23,51 @@ async function settings(initial = {}, { permission = true, beforeSet, clearResul
     set: async value => { const copied = structuredClone(value); calls.push(['set']); if (beforeSet) await beforeSet(copied); Object.assign(data, copied); },
     remove: async keys => { calls.push(['remove']); for (const key of Array.isArray(keys) ? keys : [keys]) delete data[key]; }
   };
+  const session = {
+    get: async keys => Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter(key => key in sessionData).map(key => [key, structuredClone(sessionData[key])])),
+    set: async value => { Object.assign(sessionData, structuredClone(value)); },
+    remove: async keys => { for (const key of Array.isArray(keys) ? keys : [keys]) delete sessionData[key]; }
+  };
   elements.set('modelManager', { href: '' });
-  const context = vm.createContext({ AbortController, MJLocalRuntimePairing: pairing || require('../extension/local-runtime-pairing.js'), Blob, setTimeout, structuredClone, URL: {
+  const context = vm.createContext({ AbortController, MJLocalRuntimePairing: pairing || require('../extension/local-runtime-pairing.js'), Blob, setTimeout, clearTimeout, structuredClone, URL: {
     createObjectURL(blob) { downloads.push({ blob }); return 'blob:usage-' + downloads.length; },
     revokeObjectURL(url) { calls.push(['revoke', url]); }
-  }, document: { getElementById: id => elements.get(id), body: { appendChild() {} }, createElement(tag) {
-    if (tag === 'option') return { value: '', textContent: '' };
-    assert.equal(tag, 'a'); return { click() { Object.assign(downloads.at(-1), { href: this.href, filename: this.download }); calls.push(['download']); }, remove() {} };
-  } }, chrome: { storage: { local }, runtime: { sendMessage: async message => {
+  }, document: { getElementById: id => elements.get(id), body: { appendChild() {} }, createElement: tag => makeNode(tag) }, chrome: { storage: { local, session }, runtime: { sendMessage: async message => {
     calls.push(['message', structuredClone(message)]);
     if (message.type.startsWith('model:')) return typeof modelResult === 'function' ? modelResult(message) : modelResult || clearResult;
     if (message.type === 'agent:usage') return usageResult || { ok: true, records: structuredClone(data.agentRunsV1 || []) };
     if (clearResult.ok) { delete data.agentRoundContextV1; delete data.agentRunsV1; }
     return clearResult;
-  } }, permissions: { request: async value => { calls.push(['permission', value]); return permission; } }, tabs: { create: async value => { calls.push(['tab', value]); } } }, MJModelConfigStore: require('../extension/model-config-store.js'), MJModelProfiles: require('../extension/model-profiles.js'), MJModelEndpoint: ChatEndpoint, MJEngineEndpoint: Endpoint });
+  } }, permissions: { request: async value => { calls.push(['permission', value]); return permission; }, contains: async () => permissionContains }, tabs: { create: async value => { calls.push(['tab', value]); } } }, MJModelConfigStore: require('../extension/model-config-store.js'), MJModelProfiles: require('../extension/model-profiles.js'), MJModelEndpoint: ChatEndpoint, MJEngineEndpoint: Endpoint });
   vm.runInContext(fs.readFileSync(require.resolve('../extension/options.js'), 'utf8'), context);
   await new Promise(resolve => setImmediate(resolve));
   const el = id => elements.get(id);
-  return { data, calls, downloads, el, select(provider) { el('provider').value = provider; el('provider').onchange(); }, submit() { return el('config').onsubmit({ preventDefault() {} }); } };
+  return { data, sessionData, calls, downloads, el, select(provider) { el('provider').value = provider; el('provider').onchange(); }, submit() { return el('config').onsubmit({ preventDefault() {} }); } };
 }
 
 test('settings navigation keeps model management first and switches the local model workflow without enabling analysis', async () => {
   const page = await settings();
   assert.equal(page.el('pageTitle').textContent, '模型管理');
   assert.equal(page.el('navChat').attributes['aria-current'], 'page');
-  page.el('navEngine').onclick();
+  assert.equal(page.el('mortalGuideSection').hidden, false);
+  page.el('guideOpenEngineTab').onclick();
   assert.equal(page.el('pageTitle').textContent, '本地麻将模型');
   assert.equal(page.el('navEngine').attributes['aria-current'], 'page');
   assert.equal(page.el('navChat').attributes['aria-current'], undefined);
   assert.equal(page.el('engineSetup').hidden, false);
+  assert.equal(page.el('mortalGuideSection').hidden, true);
+  assert.equal(page.el('cancelRuntime').hidden, true);
+  assert.match(page.el('engineProfileSummary').textContent, /自备 mjai 服务/);
+  page.el('engineProfile').value = 'yuchen-582500';
+  page.el('engineProfile').onchange();
+  assert.match(page.el('engineProfileSummary').textContent, /124\.7 MiB/);
+  assert.match(page.el('privacyNoticeText').textContent, /本地引擎/);
   assert.equal(page.el('stateBadge').dataset.active, 'false');
   assert.equal(page.el('modelManager').href, 'http://127.0.0.1:17343/');
   page.el('navChat').onclick();
   assert.equal(page.el('pageTitle').textContent, '模型管理');
   assert.equal(page.el('engineSetup').hidden, true);
+  assert.equal(page.el('mortalGuideSection').hidden, false);
 });
 
 test('v4, v2 and custom engine profiles keep separate tokens, disable on switch and clear all drafts', async () => {
@@ -588,4 +606,108 @@ test('one-click guide button reports missing runtime cleanly without opening man
   assert.deepEqual(p.data, initial);
   assert.match(p.el('guideStatus').textContent, /未检测到本机运行包/);
   assert.equal(p.el('guideStatus').dataset.tone, 'error');
+});
+
+test('local engine dropdown and manager catalog always order models by capability even for legacy saved order', async () => {
+  const expected = ['yuchen-582500', 'voidshine-298k', 'akagi-v3-native', 'akagi-v2', 'custom'];
+  const fresh = await settings();
+  fresh.select('mjai');
+  assert.deepEqual(fresh.el('engineProfile').children.map(o => o.value), expected);
+  const legacySaved = {
+    analysisProviders: { mjai: { provider: 'mjai', apiKey: 'V4_KEEP', endpoint: 'http://127.0.0.1:17342/analyze', enabled: false, engineProfile: 'voidshine-298k' } },
+    mjaiEngineProfilesV1: {
+      version: 1,
+      activeId: 'voidshine-298k',
+      profiles: [
+        { id: 'akagi-v2', name: 'Old v2', config: { provider: 'mjai', apiKey: 'V2_KEEP', endpoint: 'http://127.0.0.1:17341/analyze', enabled: false } },
+        { id: 'voidshine-298k', name: 'Old 298k', config: { provider: 'mjai', apiKey: 'V4_KEEP', endpoint: 'http://127.0.0.1:17342/analyze', enabled: false } }
+      ]
+    }
+  };
+  const migrated = await settings(legacySaved);
+  migrated.select('mjai');
+  assert.deepEqual(migrated.el('engineProfile').children.map(o => o.value), expected);
+  assert.equal(migrated.el('key').value, 'V4_KEEP');
+  const catalog = require('../agent/mortal-catalog.json');
+  assert.deepEqual(catalog.models.map(m => m.id), expected.slice(0, 4));
+});
+
+test('native local manager takeover opens confirmation once, renders catalog, auto-enables started model and disconnects cleanly', async () => {
+  const helper = require('../extension/local-runtime-pairing.js');
+  const managerCalls = [];
+  let running = false;
+  const snapshot = () => ({
+    format: 'local-model-manager-v1',
+    dataDir: 'C:\\managed-models',
+    models: [
+      { id: 'yuchen-582500', name: 'Yuchen 582500', installable: true, installed: true, state: running ? 'running' : 'installed', weightBytes: 130757427, runtimeKind: 'python', scope: '四人半庄' },
+      { id: 'akagi-v3-native', name: 'Akagi v3', installable: true, installed: false, state: 'not-installed', weightBytes: 40000000, runtimeKind: 'native', scope: '四人半庄' }
+    ],
+    runtimes: [{ id: 'py311', name: 'Python 3.11', installed: true, state: 'installed', models: ['yuchen-582500'] }],
+    operation: { state: 'succeeded', profile: running ? 'yuchen-582500' : null },
+    bridge: running
+      ? { state: 'running', profile: 'yuchen-582500', url: 'http://127.0.0.1:17344/analyze', token: 'NATIVE_STARTED_TOKEN_123456' }
+      : { state: 'stopped', profile: null, url: null, token: null }
+  });
+  const p = await settings({}, {
+    pairing: {
+      ...helper,
+      requestManage: async ({ notify }) => {
+        notify({ pending: true, id: '1'.repeat(64) });
+        return { format: 'local-manager-session-v1', token: 'a'.repeat(64), origin: 'chrome-extension://' + 'a'.repeat(32) };
+      },
+      managerRequest: async (token, path, opts = {}) => {
+        managerCalls.push({ token, path, method: opts.method || 'GET' });
+        if (path === '/api/models/yuchen-582500/start') running = true;
+        if (path === '/api/stop') running = false;
+        return snapshot();
+      },
+      disconnectManage: async token => { managerCalls.push({ token, path: '/api/ext/disconnect', method: 'POST' }); return { ok: true }; }
+    }
+  });
+  p.select('mjai');
+  await p.el('takeoverManager').onclick();
+  assert.equal(p.calls.filter(c => c[0] === 'tab' && c[1].url === 'http://127.0.0.1:17343/').length, 1);
+  assert.equal(p.sessionData.localManagerSessionV1, 'a'.repeat(64));
+  assert.equal(p.el('localManagerBadge').dataset.active, 'true');
+  assert.equal(p.el('localManagerConnectBox').hidden, true);
+  assert.equal(p.el('localManagerWorkspace').hidden, false);
+  assert.equal(p.el('localModelsList').children.length, 2);
+
+  // Click '启动并启用' on Yuchen 582500 card
+  const firstCard = p.el('localModelsList').children[0];
+  const startBtn = firstCard.children.at(-1).children[0];
+  assert.equal(startBtn.textContent, '启动并启用');
+  await startBtn.onclick();
+  // Trigger refresh to settle auto-apply immediately without waiting for poll timer
+  await p.el('localRefreshManager').onclick();
+  assert.equal(p.data.modelConfig.provider, 'mjai');
+  assert.equal(p.data.modelConfig.engineProfile, 'yuchen-582500');
+  assert.equal(p.data.modelConfig.enabled, true);
+  assert.equal(p.data.modelConfig.apiKey, 'NATIVE_STARTED_TOKEN_123456');
+  assert.equal(p.el('stateBadge').dataset.active, 'true');
+
+  // Disconnect revokes server token and clears browser session storage
+  await p.el('localDisconnectManager').onclick();
+  assert.equal('localManagerSessionV1' in p.sessionData, false);
+  assert.equal(p.el('localManagerBadge').dataset.active, 'false');
+  assert.equal(p.el('localManagerWorkspace').hidden, true);
+  assert.equal(managerCalls.some(c => c.path === '/api/ext/disconnect'), true);
+});
+
+test('older runtime returning MANAGE_UNSUPPORTED opens legacy pair fallback cleanly', async () => {
+  const helper = require('../extension/local-runtime-pairing.js');
+  const p = await settings({}, {
+    pairing: {
+      ...helper,
+      requestManage: async () => {
+        throw Object.assign(new Error('当前本机运行包版本较旧，暂不支持在设置页内接管管理。'), { code: 'MANAGE_UNSUPPORTED', status: 404 });
+      }
+    }
+  });
+  p.select('mjai');
+  await p.el('takeoverManager').onclick();
+  assert.equal(p.el('legacyPairDetails').open, true);
+  assert.equal(p.el('localManagerBadge').dataset.active, 'false');
+  assert.match(p.el('localManagerStatus').textContent, /版本较旧/);
 });

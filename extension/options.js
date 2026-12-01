@@ -12,9 +12,9 @@ let runtimeDownloadUrl = DEFAULT_RUNTIME_DOWNLOAD_URL;
 const $ = id => document.getElementById(id);
 function inferTone(text) {
   if (!text) return '';
-  if (/失败|无效|未授予|未找到|未检测到|不能|须为|请先|请填写|错误|拒绝|超时/.test(text)) return 'error';
-  if (/尚未保存|草稿|取消|保持关闭|仍关闭/.test(text)) return 'warn';
-  if (/已保存|已关闭|已停用|已清除|已导出|已连接|已完成|通过|已加载|已识别/.test(text)) return 'ok';
+  if (/失败|无效|未授予|未找到|未检测到|不能|须为|请先|请填写|错误|拒绝|超时|未响应|不支持/.test(text)) return 'error';
+  if (/尚未保存|草稿|取消|保持关闭|仍关闭|已失效|已断开/.test(text)) return 'warn';
+  if (/已保存|已关闭|已停用|已清除|已导出|已连接|已完成|已接管|已启动|已同步|通过|已加载|已识别/.test(text)) return 'ok';
   return '';
 }
 function applyFeedback(el, text) {
@@ -53,6 +53,7 @@ function cancelPairing() {
   pairingController = null;
   if ($('connectRuntime')) $('connectRuntime').disabled = false;
   if ($('quickSelectBestMortal')) $('quickSelectBestMortal').disabled = false;
+  if ($('cancelRuntime')) $('cancelRuntime').hidden = true;
 }
 // This identity stays in page memory only: never persist or display credentials.
 let modelDirectoryIdentity = null;
@@ -99,11 +100,32 @@ function updateThinking() {
   $('thinking').disabled = !supported;
   $('thinkingHint').textContent = supported ? '开启后可能增加耗时与费用。' : '仅支持 DeepSeek 官方接口；经网关请直接在网关侧配置。';
 }
+const ENGINE_PROFILE_SUMMARIES = {
+  'yuchen-582500': '推荐 · Mortal v4（192 通道 / 40 残差块 · 582.5k 步续训 · 124.7 MiB），首次需自动准备 Python 运行环境。',
+  'voidshine-298k': 'Mortal v4（192 通道 / 40 残差块 · 298k 步 · 124.7 MiB），同架构步数较少；原作者不推荐用于排位。',
+  'akagi-v3-native': '轻量免 Python · 行为克隆 CNN（64 通道 / 3 残差块 / FC 256 · 2.5 MiB），Rust 原生 CPU 推理，启动和响应最快。',
+  'akagi-v2': '旧版 Mortal 弱示例（4.9 MiB），仅适合起步体验与基础回归，不建议实战使用。',
+  custom: '自备 mjai 服务：展开下方「手动连接自备服务」填写接口地址与 Token。',
+  legacy: '已迁移的本机服务配置：可在下方「手动连接自备服务」核对地址与 Token。'
+};
+function orderedEngineProfiles(list = []) {
+  const order = MJModelConfigStore.engineProfileOrder || ['yuchen-582500', 'voidshine-298k', 'akagi-v3-native', 'akagi-v2', 'custom', 'legacy'];
+  const rank = id => { const i = order.indexOf(id); return i === -1 ? order.length : i; };
+  return [...list].sort((a, b) => rank(a.id) - rank(b.id));
+}
+function engineProfileLabel(item) {
+  return MJModelConfigStore.engineProfileLabels?.[item.id] || item.name;
+}
 function show(provider) {
   const c = drafts[provider] || defaults(provider), engine = provider === 'mjai';
   currentProvider = provider;
   if ($('pageTitle')) $('pageTitle').textContent = engine ? '本地麻将模型' : '模型管理';
   if ($('pageDescription')) $('pageDescription').textContent = engine ? '本机运行 Mortal / Akagi 四麻引擎。' : '连接自有大模型 API。';
+  if ($('privacyNoticeText')) {
+    $('privacyNoticeText').textContent = engine
+      ? '本地引擎仅在本机运行，不上传第三方且不产生 API 费用；支持四人半庄。'
+      : '开启后公开牌局与自家手牌会发送至所选服务，可能产生费用。';
+  }
   for (const [id, active] of [['navChat', !engine], ['navEngine', engine]]) {
     const tab = $(id);
     if (tab) { if (active && !$('modelSettings')?.hidden) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current'); }
@@ -111,10 +133,14 @@ function show(provider) {
   $('engineExplain').disabled = !engine; $('engineExplain').checked = c.workflow === 'mortal-explain';
   $('profilesPanel').hidden = engine;
   $('engineSetup').hidden = !engine;
+  if ($('mortalGuideSection')) $('mortalGuideSection').hidden = engine;
   if ($('manualConnection')) { $('manualConnection').open = !engine; $('manualConnectionSummary').hidden = !engine; }
   const engineSelect = $('engineProfile'); engineSelect.replaceChildren();
-  for (const item of engineProfiles?.profiles || []) { const option = document.createElement('option'); option.value = item.id; option.textContent = item.name; engineSelect.appendChild(option); }
-  engineSelect.value = engineProfiles?.activeId || 'custom';
+  for (const item of orderedEngineProfiles(engineProfiles?.profiles || [])) { const option = document.createElement('option'); option.value = item.id; option.textContent = engineProfileLabel(item); engineSelect.appendChild(option); }
+  const activeEngineId = engineProfiles?.activeId || 'custom';
+  engineSelect.value = activeEngineId;
+  if ($('engineProfileSummary')) $('engineProfileSummary').textContent = ENGINE_PROFILE_SUMMARIES[activeEngineId] || '';
+  if ($('cancelRuntime')) $('cancelRuntime').hidden = !pairingController;
   $('engineGuide').href = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/blob/main/docs/guides/MJAI.md';
   $('modelManager').href = 'http://127.0.0.1:17343/';
   if ($('runtimeDownload')) $('runtimeDownload').href = runtimeDownloadUrl;
@@ -421,18 +447,23 @@ function selectEngineDraft(profile) {
   show('mjai');
   if ($('engineProfile')) $('engineProfile').value = engineProfiles?.activeId || profile;
 }
-async function startRuntimePairing({ profile, autoEnableAndSave = false, openManager = false, feedbackEl = null } = {}) {
-  const report = text => { status(text); if (feedbackEl) applyFeedback(feedbackEl, text); };
+async function startRuntimePairing({ profile, autoEnableAndSave = false, openManager = false, feedbackEls = [] } = {}) {
+  const targets = feedbackEls.filter(Boolean);
+  const report = text => {
+    status(text);
+    for (const el of targets) applyFeedback(el, text);
+  };
   cancelDiagnostic();
   const generation = configStore.invalidate();
   if (currentProvider !== 'mjai' || !MJLocalRuntimePairing.supports(profile)) {
-    report('请先选择需要的模型；自备服务可继续手动填写。');
+    report('请先选择运行包支持的模型；自备服务请展开下方「手动连接自备服务」填写。');
     return;
   }
   const controller = new AbortController();
   pairingController = controller;
   if ($('connectRuntime')) $('connectRuntime').disabled = true;
   if ($('quickSelectBestMortal')) $('quickSelectBestMortal').disabled = true;
+  if ($('cancelRuntime')) $('cancelRuntime').hidden = false;
   const valid = () => !controller.signal.aborted && generation === configStore.generation && currentProvider === 'mjai' && engineProfiles.activeId === profile;
   let managerOpened = false;
   try {
@@ -454,7 +485,7 @@ async function startRuntimePairing({ profile, autoEnableAndSave = false, openMan
         }
         report(autoEnableAndSave
           ? '已发送连接请求，请在管理页点一下「一键安装、启动并允许连接」（已安装模型点「启动并允许连接」），完成后将自动启用。'
-          : '请在本机模型管理页点击允许连接（未安装或未启动时可直接点一键准备并连接）。');
+          : '已发送连接请求，请在管理页点一下确认（未安装或未启动时可直接一键准备并连接）。');
       }
     });
     if (!valid()) return;
@@ -479,14 +510,12 @@ async function startRuntimePairing({ profile, autoEnableAndSave = false, openMan
     }
     show('mjai');
     syncHeaderState(true);
-    report('已连接，配置尚未保存，分析保持关闭。请检查后保存设置。');
+    report('已连接，配置尚未保存，分析保持关闭。请点底部「保存设置」启用。');
   } catch (error) {
     if (!valid()) return;
     if (error.message === 'Failed to fetch') {
-      report(autoEnableAndSave
-        ? '未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1 步：下载解压并双击 start.cmd，再回来点此按钮。'
-        : '未找到运行包。请下载并解压运行包，双击启动后重试；下载入口见下方。');
-      if (autoEnableAndSave) $('guideRuntimeDownload')?.focus?.({ preventScroll: true });
+      report('未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1 步：下载解压并双击 start.cmd，再回来点此按钮。');
+      ($('runtimeDownload') || $('guideRuntimeDownload'))?.focus?.({ preventScroll: true });
     } else {
       report(error.message);
     }
@@ -495,16 +524,398 @@ async function startRuntimePairing({ profile, autoEnableAndSave = false, openMan
       pairingController = null;
       if ($('connectRuntime')) $('connectRuntime').disabled = false;
       if ($('quickSelectBestMortal')) $('quickSelectBestMortal').disabled = false;
+      if ($('cancelRuntime')) $('cancelRuntime').hidden = true;
     }
   }
 }
-if ($('connectRuntime')) $('connectRuntime').onclick = () => startRuntimePairing({ profile: engineProfiles.activeId, autoEnableAndSave: false });
+if ($('connectRuntime')) $('connectRuntime').onclick = () => startRuntimePairing({
+  profile: engineProfiles.activeId,
+  autoEnableAndSave: false,
+  openManager: true,
+  feedbackEls: [$('enginePairStatus')]
+});
 if ($('quickSelectBestMortal')) $('quickSelectBestMortal').onclick = () => {
   if (!engineProfiles?.profiles?.some(p => p.id === 'yuchen-582500')) return;
   selectEngineDraft('yuchen-582500');
-  return startRuntimePairing({ profile: 'yuchen-582500', autoEnableAndSave: true, openManager: true, feedbackEl: $('guideStatus') });
+  return startRuntimePairing({
+    profile: 'yuchen-582500',
+    autoEnableAndSave: true,
+    openManager: true,
+    feedbackEls: [$('guideStatus'), $('enginePairStatus')]
+  });
 };
-if ($('cancelRuntime')) $('cancelRuntime').onclick = () => { cancelPairing(); configStore.invalidate(); status('连接已取消，配置未改变。'); if ($('guideStatus')) applyFeedback($('guideStatus'), '连接已取消，配置未改变。'); };
+if ($('guideOpenEngineTab')) $('guideOpenEngineTab').onclick = () => {
+  if (currentProvider !== 'mjai') {
+    $('provider').value = 'mjai';
+    $('provider').onchange();
+  }
+};
+if ($('cancelRuntime')) $('cancelRuntime').onclick = () => {
+  cancelPairing();
+  configStore.invalidate();
+  status('连接已取消，配置未改变。');
+  if ($('guideStatus')) applyFeedback($('guideStatus'), '连接已取消，配置未改变。');
+  if ($('enginePairStatus')) applyFeedback($('enginePairStatus'), '连接已取消，配置未改变。');
+};
+
+if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'function') {
+  const LOCAL_MANAGER_SESSION_KEY = 'localManagerSessionV1';
+  const LM_STATES = { 'not-installed': '未安装', installed: '已安装', invalid: '校验未通过', installing: '正在安装', removing: '正在删除', starting: '正在启动', running: '运行中', error: '操作失败', stopped: '未运行', stopping: '正在停止' };
+  const LM_STAGES = { install: '正在下载并安装模型与运行环境（首次可能需要几分钟）…', 'verify-model': '正在校验模型文件…', 'verify-runtime': '正在校验运行环境…', 'load-model': '正在加载模型…', warmup: '正在检查模型推理…', listen: '正在开启分析接口…' };
+  let managerToken = '';
+  let managerSnapshot = null;
+  let managerSending = false;
+  let managerPollTimer = null;
+  let managerGeneration = 0;
+  let takeoverController = null;
+  let pendingAutoApplyProfile = null;
+  let lastManagerModelsKey = null;
+
+  const setManagerFeedback = text => applyFeedback($('localManagerStatus'), text);
+  const formatMiB = bytes => (Number.isFinite(bytes) ? (bytes / 1048576).toFixed(1) + ' MiB' : '大小待确认');
+  const readSessionToken = async () => {
+    try {
+      const stored = await ext?.storage?.session?.get?.(LOCAL_MANAGER_SESSION_KEY);
+      return typeof stored?.[LOCAL_MANAGER_SESSION_KEY] === 'string' ? stored[LOCAL_MANAGER_SESSION_KEY] : '';
+    } catch (_) { return ''; }
+  };
+  const writeSessionToken = async token => {
+    try { await ext?.storage?.session?.set?.({ [LOCAL_MANAGER_SESSION_KEY]: token }); } catch (_) {}
+  };
+  const clearSessionToken = async () => {
+    try { await ext?.storage?.session?.remove?.(LOCAL_MANAGER_SESSION_KEY); } catch (_) {}
+  };
+  const clearManagerPoll = () => {
+    if (managerPollTimer) { clearTimeout(managerPollTimer); managerPollTimer = null; }
+  };
+  const scheduleManagerPoll = () => {
+    clearManagerPoll();
+    if (!managerToken) return;
+    const activeOp = managerSnapshot?.operation?.state === 'running' || ['starting', 'stopping'].includes(managerSnapshot?.bridge?.state);
+    if (currentProvider !== 'mjai' && !activeOp) return;
+    managerPollTimer = setTimeout(() => { refreshLocalManager({ silent: true }); }, activeOp ? 1200 : 2500);
+  };
+  const syncManagerHeader = (state = managerToken ? 'connected' : (takeoverController ? 'waiting' : 'idle')) => {
+    const badge = $('localManagerBadge');
+    if (badge) {
+      badge.textContent = state === 'connected' ? '已接管' : state === 'waiting' ? '等待确认' : '未接管';
+      if (badge.dataset) badge.dataset.active = state === 'connected' ? 'true' : 'false';
+    }
+    if ($('localManagerConnectBox')) $('localManagerConnectBox').hidden = state === 'connected';
+    if ($('localManagerWorkspace')) $('localManagerWorkspace').hidden = state !== 'connected';
+    if ($('takeoverManager')) $('takeoverManager').disabled = state === 'waiting';
+    if ($('cancelTakeover')) $('cancelTakeover').hidden = state !== 'waiting';
+  };
+  const isBridgeApplied = (profile, bridge) => Boolean(
+    bridge?.state === 'running' && bridge.profile === profile && bridge.url && bridge.token &&
+    drafts.mjai?.enabled === true && drafts.mjai?.engineProfile === profile &&
+    drafts.mjai?.endpoint === bridge.url && drafts.mjai?.apiKey === bridge.token
+  );
+  const applyRunningBridge = async (profile, bridge, modelName) => {
+    const generation = configStore.invalidate();
+    try {
+      if (!MJLocalRuntimePairing.supports(profile)) throw new Error('暂不支持自动接入该模型。');
+      const pairResult = { format: 'local-analysis-pair-v1', profile, endpoint: bridge.url, apiKey: bridge.token };
+      const chosen = engineProfiles?.profiles?.find(p => p.id === profile);
+      if (chosen && currentProvider === 'mjai') chosen.config = fields('mjai');
+      ({ drafts, engineProfiles } = MJLocalRuntimePairing.apply({ drafts, engineProfiles }, pairResult, profile));
+      const enabledConfig = { ...drafts.mjai, enabled: true };
+      drafts = { ...drafts, mjai: enabledConfig };
+      engineProfiles = {
+        ...engineProfiles,
+        activeId: profile,
+        profiles: engineProfiles.profiles.map(p => (p.id === profile ? { ...p, config: enabledConfig } : p))
+      };
+      const providers = await configStore.save({ config: enabledConfig, profiles, drafts, engineProfiles }, generation);
+      if (generation !== configStore.generation) return;
+      if (providers) drafts = providers;
+      if (currentProvider === 'mjai') show('mjai');
+      syncHeaderState(false);
+      const msg = '已启动并启用 ' + (modelName || profile) + '！回到牌局面板勾选「调用模型」即可使用。';
+      status(msg);
+      setManagerFeedback(msg);
+      lastManagerModelsKey = null;
+      renderLocalManager();
+    } catch (error) {
+      if (generation === configStore.generation) setManagerFeedback(error.message || '应用模型配置失败，请重试。');
+    }
+  };
+  const renderLocalManager = () => {
+    syncManagerHeader();
+    if (!managerToken || !managerSnapshot) return;
+    const bridge = managerSnapshot.bridge || { state: 'stopped' };
+    const busy = managerSending || managerSnapshot.operation?.state === 'running' || ['starting', 'stopping'].includes(bridge.state);
+    const activeModel = managerSnapshot.models.find(m => m.id === bridge.profile);
+    if ($('localRunningState')) {
+      $('localRunningState').textContent = (LM_STATES[bridge.state] || bridge.state) + (bridge.profile ? '：' + (activeModel?.name || bridge.profile) : '');
+    }
+    if ($('localRunningBar')?.dataset) $('localRunningBar').dataset.running = bridge.state === 'running' ? 'true' : 'false';
+    if ($('localStopEngine')) $('localStopEngine').disabled = managerSending || !['running', 'error'].includes(bridge.state) || managerSnapshot.operation?.state === 'running';
+    if ($('localRefreshManager')) $('localRefreshManager').disabled = managerSending;
+    if ($('localDataDir')) $('localDataDir').textContent = managerSnapshot.dataDir || managerSnapshot.root || '服务未提供';
+    if ($('localRuntimesList') && typeof document.createElement === 'function') {
+      const rtNodes = [];
+      for (const rt of managerSnapshot.runtimes || []) {
+        const p = document.createElement('p');
+        p.textContent = (rt.name || rt.id) + '：' + (LM_STATES[rt.state] || rt.state || (rt.installed ? '已安装' : '未安装')) + (rt.models?.length ? '（' + rt.models.join('、') + '）' : '');
+        rtNodes.push(p);
+      }
+      $('localRuntimesList').replaceChildren?.(...rtNodes);
+    }
+    const modelsHost = $('localModelsList');
+    if (!modelsHost || typeof document.createElement !== 'function' || typeof modelsHost.replaceChildren !== 'function') return;
+    const viewKey = JSON.stringify([managerSnapshot.models, managerSnapshot.operation, bridge, managerSending, drafts.mjai?.enabled, drafts.mjai?.engineProfile, drafts.mjai?.apiKey]);
+    if (viewKey === lastManagerModelsKey) return;
+    lastManagerModelsKey = viewKey;
+    const cards = [];
+    for (const model of managerSnapshot.models) {
+      const running = bridge.state === 'running' && bridge.profile === model.id;
+      const applied = running && isBridgeApplied(model.id, bridge);
+      const card = document.createElement('article');
+      card.className = 'lm-card' + (running ? ' is-running' : '');
+      const head = document.createElement('div');
+      head.className = 'lm-card-head';
+      const title = document.createElement('strong');
+      title.textContent = model.name || model.id;
+      const stateTag = document.createElement('span');
+      stateTag.className = 'lm-state-tag' + (running ? ' running' : model.error ? ' error' : '');
+      stateTag.textContent = model.installable === false && !model.installed ? '待验证' : (LM_STATES[model.state] || model.state || '未知');
+      head.appendChild(title); head.appendChild(stateTag);
+      card.appendChild(head);
+
+      const chips = document.createElement('div');
+      chips.className = 'lm-chips';
+      const addChip = (text, accent = false) => {
+        const chip = document.createElement('span');
+        chip.className = 'lm-chip' + (accent ? ' accent' : '');
+        chip.textContent = text;
+        chips.appendChild(chip);
+      };
+      if (model.id === 'yuchen-582500') addChip('推荐 · 社区 Mortal v4', true);
+      addChip(formatMiB(model.weightBytes ?? model.bytes));
+      if (model.runtimeKind === 'native') addChip('免 Python · 原生推理', true);
+      else if (model.runtimeKind === 'python') addChip('Python');
+      if (model.scope) addChip(model.scope);
+      card.appendChild(chips);
+
+      if (managerSnapshot.operation?.state === 'running' && managerSnapshot.operation.profile === model.id) {
+        const stageP = document.createElement('p');
+        stageP.className = 'hint';
+        stageP.textContent = LM_STAGES[managerSnapshot.operation.stage] || '操作进行中，请稍候…';
+        card.appendChild(stageP);
+      }
+      if (model.error) {
+        const errP = document.createElement('p');
+        errP.className = 'lm-card-error';
+        errP.textContent = '失败：' + model.error;
+        card.appendChild(errP);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'actions compact lm-card-actions';
+      const canInstall = !busy && model.installable === true && !model.installed;
+      const canStart = !busy && model.installed === true && model.installable === true && !running && model.state !== 'invalid';
+      const canRemove = !busy && model.installed === true && !running;
+      if (!model.installed) {
+        const installBtn = document.createElement('button');
+        installBtn.type = 'button';
+        installBtn.className = model.installable ? 'primary-secondary' : '';
+        installBtn.textContent = '安装';
+        installBtn.disabled = !canInstall;
+        installBtn.onclick = () => mutateLocalManager('/api/models/' + encodeURIComponent(model.id) + '/install', {}, '正在安装 ' + (model.name || model.id) + '…');
+        actions.appendChild(installBtn);
+      } else {
+        if (running) {
+          const applyBtn = document.createElement('button');
+          applyBtn.type = 'button';
+          applyBtn.className = applied ? '' : 'primary-secondary';
+          applyBtn.textContent = applied ? '已启用' : '应用并启用';
+          applyBtn.disabled = applied || managerSending;
+          applyBtn.onclick = () => applyRunningBridge(model.id, bridge, model.name);
+          actions.appendChild(applyBtn);
+        } else {
+          const startBtn = document.createElement('button');
+          startBtn.type = 'button';
+          startBtn.className = 'primary-secondary';
+          startBtn.textContent = bridge.state === 'running' ? '切换并启用' : '启动并启用';
+          startBtn.disabled = !canStart;
+          startBtn.onclick = () => {
+            pendingAutoApplyProfile = model.id;
+            mutateLocalManager('/api/models/' + encodeURIComponent(model.id) + '/start', {}, '正在启动 ' + (model.name || model.id) + '，启动完成后将自动启用…');
+          };
+          actions.appendChild(startBtn);
+        }
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'danger-ghost';
+        removeBtn.textContent = '删除';
+        removeBtn.disabled = !canRemove;
+        removeBtn.onclick = () => mutateLocalManager('/api/models/' + encodeURIComponent(model.id) + '/remove', {}, '正在删除 ' + (model.name || model.id) + '…');
+        actions.appendChild(removeBtn);
+      }
+      card.appendChild(actions);
+      cards.push(card);
+    }
+    modelsHost.replaceChildren(...cards);
+  };
+  const disconnectLocalManager = async ({ notifyServer = false, messageText = '' } = {}) => {
+    const oldToken = managerToken;
+    ++managerGeneration;
+    clearManagerPoll();
+    takeoverController?.abort();
+    takeoverController = null;
+    pendingAutoApplyProfile = null;
+    managerToken = '';
+    managerSnapshot = null;
+    managerSending = false;
+    lastManagerModelsKey = null;
+    await clearSessionToken();
+    if (notifyServer && oldToken && typeof MJLocalRuntimePairing.disconnectManage === 'function') {
+      MJLocalRuntimePairing.disconnectManage(oldToken).catch(() => {});
+    }
+    if ($('localModelsList')?.replaceChildren) $('localModelsList').replaceChildren();
+    syncManagerHeader('idle');
+    if (messageText !== null) setManagerFeedback(messageText);
+  };
+  const refreshLocalManager = async ({ silent = false } = {}) => {
+    if (!managerToken) return;
+    const gen = managerGeneration;
+    try {
+      const next = await MJLocalRuntimePairing.managerRequest(managerToken, '/api/status');
+      if (gen !== managerGeneration) return;
+      managerSnapshot = next;
+      renderLocalManager();
+      if (pendingAutoApplyProfile && next.operation?.state !== 'running') {
+        const target = pendingAutoApplyProfile;
+        pendingAutoApplyProfile = null;
+        if (next.bridge?.state === 'running' && next.bridge.profile === target && next.bridge.url && next.bridge.token) {
+          const model = next.models.find(m => m.id === target);
+          await applyRunningBridge(target, next.bridge, model?.name);
+        } else if (next.operation?.state === 'failed') {
+          setManagerFeedback('启动失败：' + (next.operation.error || '请查看运行包终端。'));
+        }
+      } else if (next.operation?.state === 'failed') {
+        setManagerFeedback('操作失败：' + (next.operation.error || '请查看运行包终端。'));
+      } else if (next.operation?.state === 'running') {
+        setManagerFeedback(LM_STAGES[next.operation.stage] || '操作进行中，请稍候…');
+      } else if (!silent) {
+        setManagerFeedback('已同步本机模型状态。');
+      }
+      scheduleManagerPoll();
+    } catch (error) {
+      if (gen !== managerGeneration) return;
+      const expired = error.status === 401 || error.code === 'UNAUTHORIZED';
+      await disconnectLocalManager({
+        notifyServer: false,
+        messageText: silent ? '' : (expired ? '本机管理会话已失效（可能重启了 start.cmd），请重新点「接管本机管理」。' : '本机运行包未响应（127.0.0.1:17343），请确认 start.cmd 正在运行。')
+      });
+    }
+  };
+  const mutateLocalManager = async (path, body = {}, pendingText = '已发送操作，等待本机服务响应…') => {
+    if (!managerToken || managerSending) return;
+    managerSending = true;
+    clearManagerPoll();
+    lastManagerModelsKey = null;
+    renderLocalManager();
+    setManagerFeedback(pendingText);
+    const gen = managerGeneration;
+    try {
+      const next = await MJLocalRuntimePairing.managerRequest(managerToken, path, { method: 'POST', body });
+      if (gen !== managerGeneration) return;
+      managerSnapshot = next;
+      if (next.operation?.state === 'failed') setManagerFeedback('操作失败：' + (next.operation.error || '请重试。'));
+    } catch (error) {
+      if (gen !== managerGeneration) return;
+      if (error.status === 401 || error.code === 'UNAUTHORIZED') {
+        await disconnectLocalManager({ notifyServer: false, messageText: '本机管理会话已失效，请重新点「接管本机管理」。' });
+        return;
+      }
+      setManagerFeedback(error.message || '操作失败，请重试。');
+    } finally {
+      if (gen === managerGeneration) {
+        managerSending = false;
+        lastManagerModelsKey = null;
+        renderLocalManager();
+        scheduleManagerPoll();
+      }
+    }
+  };
+  const startManagerTakeover = async () => {
+    if (takeoverController) return;
+    const controller = new AbortController();
+    takeoverController = controller;
+    const gen = ++managerGeneration;
+    syncManagerHeader('waiting');
+    setManagerFeedback('正在请求本机访问权限…');
+    let opened = false;
+    try {
+      const allowed = await ext.permissions.request({ origins: ['http://127.0.0.1/*'] });
+      if (gen !== managerGeneration || controller.signal.aborted) return;
+      if (!allowed) throw new Error('未授予本机访问权限，无法接管管理。');
+      const result = await MJLocalRuntimePairing.requestManage({
+        signal: controller.signal,
+        notify: () => {
+          if (gen !== managerGeneration || controller.signal.aborted) return;
+          if (!opened) {
+            opened = true;
+            try { Promise.resolve(ext?.tabs?.create?.({ url: 'http://127.0.0.1:17343/' })).catch(() => {}); } catch (_) {}
+          }
+          setManagerFeedback('已自动打开本机确认页，请在页面顶部点「允许扩展接管管理」；确认后可关闭该页，之后全程在此页内管理。');
+        }
+      });
+      if (gen !== managerGeneration || controller.signal.aborted) return;
+      takeoverController = null;
+      managerToken = result.token;
+      await writeSessionToken(managerToken);
+      setManagerFeedback('已接管本机模型管理！正在读取模型目录…');
+      await refreshLocalManager({ silent: true });
+      if (gen === managerGeneration && managerToken) setManagerFeedback('已接管本机模型管理，可直接在下方安装、启停和切换模型。');
+    } catch (error) {
+      if (gen !== managerGeneration) return;
+      takeoverController = null;
+      syncManagerHeader('idle');
+      if (controller.signal.aborted) {
+        setManagerFeedback('已取消等待接管授权。');
+      } else if (error.message === 'Failed to fetch') {
+        setManagerFeedback('未检测到本机运行包（127.0.0.1:17343 未运行）。请先下载解压运行包并双击 start.cmd，再回来点「接管本机管理」。');
+      } else if (error.code === 'MANAGE_UNSUPPORTED') {
+        if ($('legacyPairDetails')) $('legacyPairDetails').open = true;
+        setManagerFeedback(error.message);
+      } else {
+        setManagerFeedback(error.message || '接管授权未完成，请重试。');
+      }
+    }
+  };
+
+  if ($('takeoverManager')) $('takeoverManager').onclick = () => startManagerTakeover();
+  if ($('cancelTakeover')) $('cancelTakeover').onclick = () => { takeoverController?.abort(); };
+  if ($('localRefreshManager')) $('localRefreshManager').onclick = () => refreshLocalManager({ silent: false });
+  if ($('localStopEngine')) $('localStopEngine').onclick = () => { pendingAutoApplyProfile = null; mutateLocalManager('/api/stop', {}, '正在停止分析服务…'); };
+  if ($('localDisconnectManager')) $('localDisconnectManager').onclick = () => disconnectLocalManager({ notifyServer: true, messageText: '已断开本机管理接管。' });
+
+  // Silently restore an existing browser-session takeover if permission is already granted.
+  Promise.resolve().then(async () => {
+    const savedToken = await readSessionToken();
+    if (!savedToken || managerToken || takeoverController) return;
+    const hasPerm = typeof ext?.permissions?.contains === 'function'
+      ? await ext.permissions.contains({ origins: ['http://127.0.0.1/*'] }).catch(() => false)
+      : false;
+    if (!hasPerm || managerToken || takeoverController) return;
+    managerToken = savedToken;
+    await refreshLocalManager({ silent: true });
+  }).catch(() => {});
+
+  const prevProviderChange = $('provider')?.onchange;
+  if (typeof prevProviderChange === 'function') {
+    $('provider').onchange = (...args) => {
+      const result = prevProviderChange(...args);
+      if (currentProvider === 'mjai' && managerToken) refreshLocalManager({ silent: true });
+      else clearManagerPoll();
+      return result;
+    };
+  }
+  root.addEventListener?.('pagehide', () => { clearManagerPoll(); takeoverController?.abort(); });
+}
 
 if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
   let updateGeneration = 0;
@@ -673,10 +1084,12 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
           const prefix = latest.hasUpdate ? '发现新版本 ' : '最新正式版 ';
           $('updateHeadline').textContent = prefix + (latest.tagName || '') + (published ? ' · ' + published.split(' ')[0] : '');
         }
+        const showReload = latest.hasUpdate === true && typeof ext?.runtime?.reload === 'function';
+        if ($('reloadExtension')) $('reloadExtension').hidden = !showReload;
         setUpdateLink($('updateDownload'), latest.asset, '下载更新包');
         if ($('updateDownload')) {
           if (latest.asset?.name) $('updateDownload').title = latest.asset.name;
-          if ($('updateDownload').parentElement) $('updateDownload').parentElement.hidden = !latest.asset?.url;
+          if ($('updateDownload').parentElement) $('updateDownload').parentElement.hidden = !latest.asset?.url && !showReload;
         }
         if ($('updateNotes')) {
           if (typeof latest.notes === 'string' && latest.notes) {
@@ -812,6 +1225,25 @@ if ($('updateSection') || $('checkUpdate') || $('headerCheckUpdate')) {
   });
   if ($('checkUpdate')) $('checkUpdate').onclick = () => runManualUpdateCheck({ openSection: false });
   if ($('headerCheckUpdate')) $('headerCheckUpdate').onclick = () => runManualUpdateCheck({ openSection: true });
+  if ($('reloadExtension')) $('reloadExtension').onclick = () => {
+    if (hasUnsavedChanges) {
+      applyFeedback($('updateStatus'), '当前有未保存的设置，请先保存后再重载扩展，以免配置丢失。');
+      return;
+    }
+    if (typeof ext?.runtime?.reload !== 'function') {
+      applyFeedback($('updateStatus'), '当前环境不支持直接重载，请前往浏览器扩展管理页点刷新。');
+      return;
+    }
+    const btn = $('reloadExtension');
+    btn.disabled = true;
+    applyFeedback($('updateStatus'), '正在重载扩展…');
+    try {
+      ext.runtime.reload();
+    } catch (_) {
+      btn.disabled = false;
+      applyFeedback($('updateStatus'), '直接重载失败，请前往浏览器扩展管理页点刷新。');
+    }
+  };
   if ($('autoCheckUpdate')) $('autoCheckUpdate').onchange = async () => {
     const checkbox = $('autoCheckUpdate');
     const wantEnabled = checkbox.checked === true;

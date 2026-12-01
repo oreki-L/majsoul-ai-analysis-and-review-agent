@@ -164,3 +164,59 @@ test('pair prepare installs, starts, keeps pairing alive during long setup and a
   assert.equal(result.apiKey, 'prepared-analysis-token-yuchen-582500');
   assert.notEqual(result.apiKey, manager.token);
 });
+
+test('management takeover handshake issues origin-bound revocable session, blocks cross-extension/self-approval, and drives full API', async t => {
+  const f = await fixture(t), Pairing = require('../extension/local-runtime-pairing.js');
+  const mozOrigin = 'moz-extension://12345678-1234-1234-1234-123456789abc';
+  const fetcherFor = useOrigin => async (url, options) => fetch(url.replace('http://127.0.0.1:17343', f.base), { ...options, headers: { ...options.headers, Origin: useOrigin } });
+
+  // Strict CORS preflight on /api/*
+  const apiPreflight = await f.req('/api/status', undefined, { Origin: origin, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization,x-manager-request' }, 'OPTIONS');
+  assert.equal(apiPreflight.code, 204);
+  assert.equal(apiPreflight.headers['access-control-allow-origin'], origin);
+  assert.equal((await f.req('/api/status', undefined, { Origin: 'https://evil.invalid', 'Access-Control-Request-Method': 'GET' }, 'OPTIONS')).code, 403);
+  assert.equal((await f.req('/api/status', undefined, { Origin: origin, 'Access-Control-Request-Method': 'DELETE' }, 'OPTIONS')).code, 403);
+
+  // Full management takeover handshake via Pairing.requestManage
+  let approvedResp;
+  const session = await Pairing.requestManage({
+    crypto: require('node:crypto').webcrypto,
+    fetcher: fetcherFor(origin),
+    notify: ({ id }) => {
+      assert.equal(f.manager.status().managePairing.length, 1);
+      assert.equal(f.manager.status().managePairing[0].id, id);
+      approvedResp = f.req('/api/pair/manage/approve', { id }, f.management);
+    },
+    wait: () => new Promise(r => setImmediate(r))
+  });
+  assert.equal((await approvedResp).code, 200);
+  assert.equal(session.format, 'local-manager-session-v1');
+  assert.match(session.token, /^[a-f0-9]{64}$/);
+  assert.notEqual(session.token, f.manager.token);
+
+  // Authorized extension can read status and start/stop models
+  const statusData = await Pairing.managerRequest(session.token, '/api/status', { fetcher: fetcherFor(origin) });
+  assert.equal(statusData.format, 'local-model-manager-v1');
+  assert.ok(Array.isArray(statusData.models));
+
+  const started = await Pairing.managerRequest(session.token, '/api/models/voidshine-298k/start', { method: 'POST', body: {}, fetcher: fetcherFor(origin) });
+  assert.equal(started.operation.profile, 'voidshine-298k');
+  while (f.manager.status().operation.state === 'running') await new Promise(r => setImmediate(r));
+  const afterStart = await Pairing.managerRequest(session.token, '/api/status', { fetcher: fetcherFor(origin) });
+  assert.equal(afterStart.bridge.state, 'running');
+  assert.equal(afterStart.bridge.profile, 'voidshine-298k');
+
+  // Security boundaries: other extension origin & web origin & missing header & self-approval all blocked
+  await assert.rejects(Pairing.managerRequest(session.token, '/api/status', { fetcher: fetcherFor(other) }), err => err.status === 401);
+  assert.equal((await f.req('/api/status', undefined, { Origin: 'https://evil.invalid', Authorization: 'Bearer ' + session.token, 'X-Manager-Request': '1' })).code, 403);
+  assert.equal((await f.req('/api/status', undefined, { Origin: origin, Authorization: 'Bearer ' + session.token })).code, 401);
+  const secondReq = await f.req('/pair/manage/request', { nonce: 'd'.repeat(64) }, { Origin: mozOrigin, 'X-Local-Pair': '1' });
+  assert.equal(secondReq.code, 200);
+  const selfApprove = await f.req('/api/pair/manage/approve', { id: secondReq.value.id }, { Origin: origin, Authorization: 'Bearer ' + session.token, 'X-Manager-Request': '1' });
+  assert.equal(selfApprove.code, 403);
+  assert.equal(selfApprove.value.error, 'EXT_CANNOT_SELF_APPROVE');
+
+  // Disconnect revokes token immediately
+  await Pairing.disconnectManage(session.token, { fetcher: fetcherFor(origin) });
+  await assert.rejects(Pairing.managerRequest(session.token, '/api/status', { fetcher: fetcherFor(origin) }), err => err.status === 401);
+});

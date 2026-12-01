@@ -128,3 +128,23 @@ test('pairing card offers one-click install/start/approve according to target mo
   await button.onclick();
   assert.equal(p.requests.at(-1).url, '/api/pair/approve');
 });
+
+test('management takeover card approves extension session via /api/pair/manage/approve and prompts to return', async () => {
+  const req = { id: 'm'.repeat(64), origin: 'chrome-extension://' + 'a'.repeat(32), expires: Date.now() + 60000 };
+  let state = { ...blank(), managePairing: [req] };
+  const p = page((url, options) => {
+    if (options?.method === 'POST' && url === '/api/pair/manage/approve') state = { ...state, managePairing: [] };
+    return { ok: true, json: async () => state };
+  });
+  await p.connect('M');
+  assert.equal(p.el('pairing').children.length, 1);
+  const card = p.el('pairing').children[0];
+  assert.match(card.children[0].children[0].textContent, /接管本机模型管理/);
+  const button = card.children[1];
+  assert.equal(button.textContent, '允许扩展接管管理');
+  await button.onclick();
+  assert.equal(p.requests.at(-1).url, '/api/pair/manage/approve');
+  assert.equal(p.requests.at(-1).options.body, JSON.stringify({ id: req.id }));
+  assert.match(p.el('message').textContent, /已授权扩展接管本机管理/);
+  assert.equal(p.el('pairing').children.length, 0);
+});
