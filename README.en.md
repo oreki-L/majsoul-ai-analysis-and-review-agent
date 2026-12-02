@@ -65,7 +65,7 @@ Answers use **the hand and public table at that decision, the original recommend
 
 ## Downloads
 
-Current release: **v0.19.0 (Major Update)**. Start with the standard Agent, which does not include the chat module.
+Current release: **v0.19.0** (Major Update). Start with the standard Agent, which does not include the chat module.
 
 This release also ships the paired **Windows x64 Local Model Runtime v0.19.0** (revamped WebUI, in-page token takeover, and port-in-use guidance). Live Firefox 128+ sessions, full-match chat delivery, and real Feishu group integration remain untested.
 
