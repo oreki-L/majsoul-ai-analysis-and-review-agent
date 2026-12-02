@@ -2,15 +2,18 @@
 
 **Get advice in Mahjong Soul, ask why, and understand the choices behind each move.**
 
-A browser extension for the Mahjong Soul web client: compare tile efficiency and danger evidence, use your own LLM to explain a position, or connect a local Mortal / Akagi engine for action recommendations. Keep asking about the same decision, then return to it later.
+A browser extension for the Mahjong Soul web client: compare tile efficiency and danger evidence locally, connect major LLMs across 4 native API protocols (with 16 built-in provider presets) to explain positions, or run a local Mortal / Akagi engine with optional LLM coaching. Switch modes right from the floating card, ask follow-up questions on any decision, and revisit them later.
 
-**Start with little setup: local tile-efficiency analysis works as soon as the extension is loaded; AI explanations need your endpoint, model ID and API key; optional local engines have an extract-and-double-click runtime package.**
+> [!IMPORTANT]
+> **🎉 Major Release v0.19.0 is here!** This milestone overhauls model connectivity, in-game workflow, local engine management, and safe in-place upgrades:
+> - **4 Native LLM Protocols + 16 Provider Presets**: Unified routing for OpenAI Chat Completions, OpenAI Responses, Claude Messages, and Google Gemini native APIs, plus presets (DeepSeek, Qwen, Doubao, Kimi, Zhipu GLM, OpenAI, Claude, Gemini, OpenRouter, Ollama, LM Studio, and more), thinking-effort & timeout controls, reference pricing, daily auto-call budget caps, and a visual usage dashboard.
+> - **Floating Panel Mode Switcher**: Switch instantly between **LLM** and **Local Engine** directly inside the game overlay, with automatic attack/defense toggle sync and targeted setup prompts.
+> - **Embedded 3-Step Local Model Management & In-Page Token Takeover**: Install, start, stop, and switch local Mortal / Akagi models directly inside Extension Settings, with cross-browser manual token takeover and port-reuse (`#reused=1`) troubleshooting; paired with the new **Windows x64 Local Model Runtime v0.19.0**.
+> - **Verified In-Place Updater (`update.cmd` / `update.sh`) & Standalone Updates Page**: Bundled SHA-256 verified update scripts with automatic rollback preserve your extension ID, keys, and history, alongside a dedicated Updates view with a persistent reload button.
 
-[**Download v0.18.3**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.18.3) · [Quick start](#quick-start) · [Mortal Beginner Guide](docs/guides/MORTAL_BEGINNER_GUIDE.md) · [Highlights](#why-choose-majsoul-agent) · [Local models](#using-local-models) · [FAQ](#faq) · [Documentation](docs/README.md)
+[**Download v0.19.0**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.19.0) · [What's New](#major-update-highlights-v0190) · [Highlights](#why-choose-majsoul-agent) · [Quick start](#quick-start) · [Mortal Beginner Guide](docs/guides/MORTAL_BEGINNER_GUIDE.md) · [Local models](#using-local-models) · [FAQ](#faq) · [Documentation](docs/README.md)
 
 [简体中文](README.md) | **English** | [日本語](README.ja.md)
-
-Version v0.16.18 adds current-state facts, per-opponent discard comparisons and local format recovery for live pure-LLM analysis. On 51 decisions from one game record, the experimental configuration delivered 51/51 and passed 41/51 (80.39%) independent blind reviews. This limited sample does not establish general playing strength.
 
 | Light mode | Dark mode |
 | --- | --- |
@@ -18,16 +21,27 @@ Version v0.16.18 adds current-state facts, per-opponent discard comparisons and 
 
 Switch themes with the button at the top right of the analysis card. These are offline demonstrations with synthetic positions; the dark-mode image includes a simulated model response.
 
+## Major Update Highlights (v0.19.0)
+
+1. **Unified 4-Protocol LLM Routing & 16 Provider Presets**: Native support for OpenAI Chat Completions (`/chat/completions`), OpenAI Responses (`/responses`), Anthropic Claude (`/v1/messages`), and Google Gemini native APIs, with one-click presets for DeepSeek, Qwen, Doubao, Kimi, Zhipu GLM, SiliconFlow, OpenAI, Gemini, Claude, OpenRouter, Ollama, LM Studio, Magpie, CC Switch, and custom gateways.
+2. **Thinking Effort, Timeout, Pricing & Daily Budget Controls**: Toggle reasoning and choose `low` / `medium` / `high` thinking effort, set custom request timeouts (10–180s), fill built-in reference pricing with custom multipliers, enforce daily automatic-call cost/token caps (manual analysis and follow-ups remain unblocked), and inspect everything in the upgraded Usage Dashboard.
+3. **In-Game Floating Mode Switcher**: Toggle directly between LLM and Local Engine inside the floating card; switching to the local engine automatically enables attack/defense hints, and extension-reload disconnects surface clear refresh guidance.
+4. **Embedded Local Engine Takeover & Revamped Manager WebUI**: Aligns the beginner card and Local Models tab into a 3-step flow where you can manage, install, start, and stop local models directly inside Extension Settings; adds in-page management token takeover for cross-browser / incognito setups and targeted `#reused=1` port-in-use guidance, shipping with the paired **Windows x64 Runtime v0.19.0**.
+5. **Verified In-Place Updater Scripts & Dedicated Updates Page**: Extension builds bundle `update.cmd` (Windows) and `update.sh` (macOS / Linux) with SHA-256 verification and automatic rollback so upgrades keep your extension ID and local data intact, paired with a standalone Updates view featuring collapsible release notes, a persistent Reload button, and GitHub API rate-limit fallback.
+
 ## Why choose Majsoul Agent
 
-- **Start small, add what you need**: local tile-efficiency analysis needs no API key. Connect an LLM with an endpoint, model ID and key. Normal use needs no Node.js, Python or Rust installation, proxy, certificate or browser remote-debugging setup.
-- **Keep discussing each decision**: ask inside the analysis card, with earlier exchanges carried into that decision's discussion. Return to an old decision while play continues, without mixing in later tiles. Saved discussions can be restored after a refresh.
-- **Choose your own models**: use an LLM alone, a local engine alone, or an engine with LLM explanations. Save multiple LLM profiles and download or switch local models as needed.
-- **See the engine action before the explanation**: validated engine actions appear first, followed by LLM commentary that cannot rewrite the engine's first choice. Retry failed explanations separately; follow-up questions do not rerun the engine.
-- **Inspect the evidence**: local calculations provide shanten, effective tiles and per-opponent genbutsu / suji / wall evidence. LLM read-only tools can consult these facts, and you can expand the analysis evidence to check them.
-- **Track calls and costs**: analyze manually or opt into automatic hints, with starting-turn, interval and per-round limits for automatic calls. Engine time and LLM tokens / estimated costs are recorded separately and can be exported; unknown costs stay unknown.
+- **Start small, scale on demand**: Local tile-efficiency analysis works out of the box with no API key; connect cloud or local LLMs via 16 presets across 4 native protocols; add local Mortal / Akagi engines later via a portable runtime package. No Node.js, Python, Rust, proxy, certificate, or browser remote-debugging setup required for normal use.
+- **Instant mode switching**: Run local efficiency alone, pure LLM, local engine, or engine + LLM coaching—and switch between LLM and local engine right inside the floating card.
+- **See the engine action before the explanation**: Validated engine actions appear first, followed by LLM commentary that cannot rewrite the engine's top choice. Retry failed explanations separately; follow-ups never rerun the engine.
+- **Keep discussing each frozen decision**: Ask multi-turn questions inside the analysis card while earlier exchanges stay bound to that decision. Revisit older decisions after the hand moves on without leaking later tiles; saved discussions restore after refresh.
+- **Inspectable evidence & dedicated review tools**: Local calculations compute shanten, candidate discard acceptance, and per-opponent genbutsu / suji / wall evidence for both you and read-only LLM tools. A dedicated Tools & History sub-page houses game history, topic summaries, NAGA export, Official Mortal review, and optional full-match memory learning.
+- **Transparent usage & cost controls**: Separate manual and opt-in automatic calls, enforce turn/interval/round limits plus daily cost/token caps, and track engine latency and LLM usage/estimated cost separately with JSON export.
+- **Cross-browser, safe in-place updates & strict isolation**: Supports Chromium browsers (Chrome, Edge, Brave, Vivaldi, Opera, Arc) and Firefox 128+, bundles verified rollback-capable updater scripts, and keeps the standalone Collector and optional Chat build strictly isolated.
 
 ### Measured results and scope
+
+Version **v0.16.18** adds current-state facts, per-opponent discard comparisons and local format recovery for live pure-LLM analysis. On 51 decisions from one game record, the experimental configuration `XF-current-facts-comparison` delivered 51/51 and passed 41/51 (80.39%) independent blind reviews. This limited sample does not establish general playing strength.
 
 **Prompt v20 / fact card v15 delivered all 76 frozen cases; blind review and one independent re-review passed 75/76: 64/64 automatic teaching and 11/12 defensive follow-ups.** The one confirmed major error occurred in a defensive follow-up; 72/76 were delivered on the first response.
 
@@ -51,31 +65,42 @@ Answers use **the hand and public table at that decision, the original recommend
 
 ## Downloads
 
-Current release: **v0.18.3**. Start with the standard Agent, which does not include the chat module.
+Current release: **v0.19.0 (Major Update)**. Start with the standard Agent, which does not include the chat module.
 
-This release delivers a full UI/UX overhaul across all frontend surfaces: left-sidebar navigation with refined light/dark cobalt & obsidian themes for both Extension Settings and the Local Model Manager, a streamlined floating analysis card with a dedicated Review Tools sub-page for NAGA export, Official Mortal review and decision history, upgraded hand-hint overlays and collector panel, plus a beginner setup guide with one-click preset for `Yuchen1457/mortal-582500`. Live Firefox browser sessions, full-match chat delivery and real Feishu group integration remain untested.
+This release also ships the paired **Windows x64 Local Model Runtime v0.19.0** (revamped WebUI, in-page token takeover, and port-in-use guidance). Live Firefox 128+ sessions, full-match chat delivery, and real Feishu group integration remain untested.
 
 | Package | Who it is for |
 | --- | --- |
-| [**Standard Agent extension (Chromium)**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.3/majsoul-ai-analysis-and-review-agent-0.18.3.zip) | Recommended for Chrome, Edge, Brave, Vivaldi, Opera and Arc: local calculations, model analysis, follow-up questions, history, update checker and settings |
-| [Standard Agent extension (Firefox 128+)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.3/majsoul-ai-analysis-and-review-agent-firefox-0.18.3.zip) | Dedicated Firefox 128+ package (`background.scripts` Event Page and `browser_specific_settings.gecko`) |
-| [Optional Agent with Chat (Chromium)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.3/majsoul-agent-chat-0.18.3.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.3/majsoul-agent-chat-firefox-0.18.3.zip) | Alternative build with manual summaries and full-match notifications for Feishu group bots and signed HTTPS webhooks. Sending is off by default. [Guide](docs/guides/CHAT_INTEGRATIONS.md) |
-| [Optional local model runtime · Windows x64](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.16.10/majsoul-model-manager-windows-x64-0.16.10.zip) | Download when you want local Mortal / Akagi; includes the Node runtime needed by the manager |
-| [Standalone Collector (Chromium)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.3/majsoul-collector-0.18.3.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.3/majsoul-collector-firefox-0.18.3.zip) | Collection, display and export without AI analysis or external update-check network access |
-| [Source package](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.18.3/majsoul-ai-analysis-and-review-agent-source-0.18.3.zip) | Development, builds and offline review |
+| [**Standard Agent extension (Chromium)**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-ai-analysis-and-review-agent-0.19.0.zip) | Recommended for Chrome, Edge, Brave, Vivaldi, Opera and Arc: multi-protocol LLM, embedded local engine manager, floating mode switcher, follow-ups, review tools, verified in-place updater and settings |
+| [Standard Agent extension (Firefox 128+)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-ai-analysis-and-review-agent-firefox-0.19.0.zip) | Dedicated Firefox 128+ package (`background.scripts` Event Page and `browser_specific_settings.gecko`) |
+| [Optional Agent with Chat (Chromium)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-agent-chat-0.19.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-agent-chat-firefox-0.19.0.zip) | Alternative build with manual summaries and full-match notifications for Feishu group bots and signed HTTPS webhooks. Sending is off by default. [Guide](docs/guides/CHAT_INTEGRATIONS.md) |
+| [**Optional local model runtime · Windows x64 (v0.19.0)**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-model-manager-windows-x64-0.19.0.zip) | Download when you want local Mortal / Akagi; includes bundled Node, revamped WebUI, and in-page token takeover |
+| [Standalone Collector (Chromium)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-collector-0.19.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-collector-firefox-0.19.0.zip) | Collection, display and export without AI analysis or external update-check network access |
+| [Source package](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-ai-analysis-and-review-agent-source-0.19.0.zip) | Development, builds and offline review |
 
-[All release files and SHA-256 checksums](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.18.3). Extension packages contain no model weights. Enable only one extension build per browser profile. The unchanged local model runtime remains available from `v0.16.10` as linked above.
+[All release files and SHA-256 checksums](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.19.0). Extension packages contain no model weights. Enable only one extension build per browser profile.
 
 ## Quick start
 
-Use Chrome or Edge and open [Mahjong Soul](https://game.maj-soul.com/). Only `game.maj-soul.com` is currently adapted. **The extension UI is Simplified Chinese**; the steps below retain its actual button labels.
+Use a Chromium browser (Chrome, Edge, Brave, Vivaldi, Opera, Arc) or Firefox 128+ and open [Mahjong Soul](https://game.maj-soul.com/). Only `game.maj-soul.com` is currently adapted. **The extension UI is Simplified Chinese**; the steps below retain its actual button labels.
 
 ### 1. Install the extension
 
-1. Download and extract the **full Agent extension** above to a permanent folder (avoid temporary folders; keep the extracted folder after installation, as moving or deleting it will break the extension).
-2. Copy and paste `chrome://extensions` (Chrome) or `edge://extensions` (Edge) into the browser's top address bar and press Enter, then enable **Developer mode** (top right in Chrome; left sidebar in Edge, or inside the top-left menu in narrow windows).
-3. Choose **Load unpacked** and select the folder directly containing `manifest.json`.
-4. Refresh Mahjong Soul before entering a game so collection starts before the game connection is established.
+**Chromium browsers**:
+
+1. Download and extract the **Standard Agent extension** above to a permanent folder (keep the folder after installation; moving or deleting it breaks the extension).
+2. Open `chrome://extensions` (or `edge://extensions`, etc.), enable **Developer mode**, choose **Load unpacked**, and select the folder directly containing `manifest.json`.
+3. Refresh Mahjong Soul before entering a game so collection starts before the game connection is established.
+
+**Firefox 128+**:
+
+1. Extract the `*-firefox-*.zip` package, open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and pick `manifest.json`.
+2. Refresh Mahjong Soul before entering a game.
+
+**In-extension updates & safe in-place upgrades**:
+
+- Click **检查更新** in the settings sidebar (or the floating card header) to open the standalone Updates page.
+- **Recommended automatic in-place upgrade**: Open the **original extension folder currently loaded by your browser** and double-click `update.cmd` (or run `update.sh` on macOS/Linux). It downloads the matching asset, verifies SHA-256, updates files in place with automatic rollback on failure, and keeps your extension ID, keys, and history intact. Then click **重载扩展** in Settings. Do **not** remove the old extension or move the folder first.
 
 ### 2. Try local analysis without an API key
 
@@ -89,49 +114,32 @@ Use Chrome or Edge and open [Mahjong Soul](https://game.maj-soul.com/). Only `ga
 
 After installation and local analysis, configure your own model service:
 
-1. Expand “分析设置” on the card and click “模型设置” to open “模型管理”.
-2. Expand “手动连接自备服务” and fill in:
+1. Click “模型配置” on the card to open “模型管理”.
+2. Expand “手动连接自备服务”, choose a **服务商** preset (16 presets including DeepSeek, Qwen, Doubao, Kimi, GLM, OpenAI, Gemini, Claude, OpenRouter, Ollama, LM Studio; or choose custom and pick one of the 4 native protocols), and enter your API Key and model ID (or pick from quick chips / “获取列表”).
+3. Optionally open “高级设置与费用估算” to configure thinking effort, request timeout, reference pricing / multiplier, and daily automatic-call budget caps. Use “测试连接” to verify connectivity and function-tool support.
+4. Click “保存设置” and grant browser access to the endpoint.
+5. Back in the game, enable “调用模型” and desired analysis toggles, then click “分析当前局面” and ask follow-up questions directly in the card.
 
-   | Field | What to enter |
-   | --- | --- |
-   | 服务地址 | Your provider's Chat Completions-compatible address, e.g. `https://api.openai.com/v1` |
-   | 模型名称 | The exact model ID; enter it manually or choose from the service's model directory |
-   | API Key | Your service key; leave blank if a local service requires no authentication |
-
-3. Check “开启模型分析”, click “保存设置” and allow browser access to the endpoint. **The endpoint must support function tools.** To check connectivity, use “发送测试请求（可能收费）”; the test may incur charges.
-4. Back in the game, enable “调用模型” and the desired “手牌建议”, “危险牌提示” and “攻守建议”, then click “分析当前局面”.
-5. Ask about the resulting decision, for example “Why not discard another tile?” Reopen it later from the recorded analyses to continue.
-
-**Receiving a model recommendation and a follow-up answer on that decision completes the AI setup.**
-
-For ongoing hints, explicitly enable “自动分析”. Its starting turn, frequency and per-round call count can be limited under “分析设置”. Manual “分析当前局面” always requests combined analysis and is not subject to those automatic-call limits. Model calls send your hand, public game information, all public discard rivers and relevant collected events as of that decision to your configured service. Follow-ups also include the original recommendation and that decision's exchanges. Your provider charges for usage. There are currently no per-field authorization switches in the UI.
-
-Multiple named profiles are supported. Magpie and experimental CC Switch are optional gateways; see [model configuration](docs/guides/MODEL_CONFIGURATION.md).
+Multiple named profiles are supported; see [model configuration](docs/guides/MODEL_CONFIGURATION.md).
 
 ### Using local models
 
-Install the optional runtime when you want Mortal / Akagi. **Extract it, double-click to start, and install a model in the manager; no separate Node.js, Python or Rust setup is needed.** The portable package currently targets Windows x64. First installation still downloads weights and required dependencies over the network.
+Install the optional runtime when you want Mortal / Akagi. **Extract it, double-click `start.cmd`, and manage models directly inside Extension Settings—no Node.js, Python or Rust setup required.** The portable package currently targets Windows x64.
 
-1. Install the full Agent above. Download and fully extract the runtime into a writable folder, then double-click `start.cmd`.
-2. The local manager opens automatically. Keep the runtime window open, select a model, click “安装”, then “启动分析” when installation finishes. Only the selected model's requirements are installed.
-3. In extension “模型设置 → 本地麻将模型”, select **the same model**, click “连接所选模型”, grant local-endpoint permission and approve the connection in the manager. Analysis settings are filled automatically, **without copying tokens**.
-4. For engine actions alone, check “开启模型分析” and save. For explanations, first save your LLM service under “模型管理”, then enable “使用模型服务解释引擎建议” under “本地麻将模型”, enable analysis and save.
-5. Back in the game, confirm your seat and complete collection state, enable “调用模型” and “攻守建议”, then click “分析当前局面”. Engines need complete four-player events collected from the round start; supported model scopes are listed below.
-
-**The manager showing a running model, a completed extension connection and an analysis displaying the matching model source confirms the engine path is connected.**
-
-Connecting does not enable analysis automatically. After switching models, reconnect and enable analysis again. To finish, click “停止分析服务” in the manager or close the runtime window. Turning off extension “调用模型” stops requests but leaves the service running.
+1. Download and extract **Optional local model runtime · Windows x64 (v0.19.0)** to a writable folder, then double-click `start.cmd` and keep the console open.
+2. In extension “模型设置 → 本地麻将模型” (or the right-rail beginner card), click “连接并管理模型” and approve access. You can then install, start, stop, and switch models directly in Extension Settings without copying analysis tokens.
+   - For cross-browser or incognito profiles, expand “直接粘贴终端管理 Token” and paste the `Management bearer token` printed in the `start.cmd` window for immediate in-page takeover.
+3. For engine actions alone, save directly. For LLM explanations, save an LLM profile under “模型管理” first, then enable “用大模型讲解引擎建议”.
+4. Back in the game, use the floating card's mode switcher to toggle effortlessly between LLM and Local Engine.
 
 | Optional model | Scope and characteristics |
 | --- | --- |
-| Old weak Mortal example bundled with Akagi v2 | Retained starter and regression path |
+| [Yuchen1457/mortal-582500](https://huggingface.co/Yuchen1457/mortal-582500) | **Recommended starter**, Community Mortal v4, four-player hanchan (~124.7 MiB) |
 | [VoidShine/mortal-298k](https://huggingface.co/VoidShine/mortal-298k) | Community Mortal v4, four-player hanchan; its author advises against ranked play |
-| [Yuchen1457/mortal-582500](https://huggingface.co/Yuchen1457/mortal-582500) | Community Mortal v4; supported here for four-player hanchan |
 | Akagi v3 Native | Experimental, four-player hanchan; ~2.64 MB weights, separate Rust CPU runtime, no Python / PyTorch |
+| Old weak Mortal example bundled with Akagi v2 | Retained starter and regression path |
 
-Community v4 is not official Mortal 4.1. Akagi v3 is a separate behavior-cloning model; version numbers do not rank playing strength. The two v4 models share a runtime, and VoidShine does not require installing Akagi first.
-
-Assets default to `%LOCALAPPDATA%\MajsoulAgent\models`; extracting a newer runtime can reuse validated assets. Older package-local installations are not migrated automatically. When upgrading from v0.14.0, update both the extension and runtime package.
+Community v4 is not official Mortal 4.1. Akagi v3 is a separate behavior-cloning model; version numbers do not rank playing strength. Assets default to `%LOCALAPPDATA%\MajsoulAgent\models` so newer runtime packages reuse validated downloads.
 
 [Installation, switching and troubleshooting](docs/guides/MODEL_MANAGER.md) · [Engine and LLM explanations](docs/guides/MJAI.md) · [Community v4 details](docs/guides/MORTAL_V4.md)
 
@@ -139,38 +147,33 @@ Assets default to `%LOCALAPPDATA%\MajsoulAgent\models`; extracting a newer runti
 
 | Feature | How it helps |
 | --- | --- |
-| Draggable, collapsible analysis card | Read recommendations and evidence in the game, with light and dark themes |
-| Hand-position hints | After manual calibration, mark recommended tiles and danger hints over the hand area |
-| Game history and replay analysis | View collected settlement records; after the game loads a replay, select an analysis position manually. The cursor does not control the game screen |
-| Analysis history and topic index | Reopen old decisions for follow-ups and browse saved advice and questions by topic; covers retained analyses, not a full-game move-by-move assessment |
-| Optional full-match memory learning | Summarize your actual actions when collection requirements are met; generate candidate observations, save explanation preferences, and edit or delete memories. Off by default |
-| Optional NAGA export | Convert qualifying complete four-player replays for preview, copy or download, then submit them yourself; no automatic uploads or payments |
-| Official Mortal review entry | Open the official site with a native Mahjong Soul share link. Also import limited legacy English Classic 1.5.3 / Mortal 3 reports for aligned, on-demand explanations; not all current official reports are supported |
-| Standalone Collector | Record without model code or model-host permissions, view settlement history and export |
+| Draggable, collapsible analysis card + mode switcher | Read advice and evidence in-game with light/dark themes, narrow/wide toggle, and instant LLM / Local Engine switching |
+| Dedicated Tools & History view | Groups decision history, topic summaries, match settlements, NAGA export, and Official Mortal review away from the live card |
+| Hand-position hints | After manual calibration, mark recommended tiles and danger hints directly over your hand |
+| Usage dashboard & budget caps | Track engine latency and LLM tokens / estimated costs separately with reference pricing, multipliers, daily auto-call caps, and export |
+| Optional full-match memory learning | Summarize qualifying personal live games into candidate observations and save explicit explanation preferences; off by default |
+| Optional NAGA export & Official Mortal entry | Preview/export qualifying 4-player replays for NAGA, open Official Mortal with native share links, or import legacy English reports |
+| Standalone Collector | Record without model code, model-host permissions, or external update checks |
 
-More: [memory learning](docs/guides/USER_MEMORY.md) · [sessions and usage](docs/guides/AGENT_SESSIONS.md). For differences from real-time HUDs, offline reviewers and LLM assistants, see the [ecosystem comparison](docs/research/RIICHI_ECOSYSTEM_RESEARCH.md) and [reference index](docs/REFERENCES.md).
+More: [memory learning](docs/guides/USER_MEMORY.md) · [sessions and usage](docs/guides/AGENT_SESSIONS.md) · [ecosystem comparison](docs/research/RIICHI_ECOSYSTEM_RESEARCH.md) · [reference index](docs/REFERENCES.md).
 
 ## FAQ
 
-**No game data after installation?** Check the domain is `game.maj-soul.com`, the extension is enabled and you refreshed the game after installing. Collection must begin before the connection is established. If round-start data is missing, wait for the next round; missing events are not reconstructed.
+**No game data after installation?** Check the domain is `game.maj-soul.com`, the extension is enabled, and you refreshed the game after installing. Collection must begin before the connection is established.
 
-**Why does it still show local-only analysis?** Save settings with “开启模型分析” checked, grant endpoint access and enable “调用模型” in the game panel. These separately control configuration activation and actual calls. Automatic analysis has its own opt-in switch.
+**Which LLM APIs work?** OpenAI Chat Completions, OpenAI Responses, Anthropic Claude Messages, and Google Gemini native APIs are supported with 16 built-in presets. Endpoints must support function tools; run “测试连接” first.
 
-**Will any API that supports chat work?** It also needs Chat Completions function tools. Run the settings-page test first; passing confirms basic tool-call compatibility, not mahjong advice quality.
+**Can I use an engine without an LLM?** Yes, engine actions run locally. Enable “用大模型讲解引擎建议” with a saved LLM profile when you also want explanations or follow-up questions.
 
-**Can I use an engine without an LLM?** Yes, engine actions are generated locally. For explanations or follow-up questions, configure an LLM and enable “使用模型服务解释引擎建议”. The relevant position and exchanges will be sent to that service.
+**Will updating erase my settings or history?** No—keep the original extension folder and run `update.cmd` / `update.sh` in place (or extract over it), then click “重载扩展”.
 
-**Model download or connection failed?** Check that the runtime window is open, the model is installed and running, the extension selected the same model and the manager approved the connection. Community v4 weight downloads depend on Hugging Face connectivity. See [troubleshooting](docs/guides/MODEL_MANAGER.md).
-
-**Other servers or desktop clients?** Other regional domains, Firefox, Safari and Steam desktop are not currently adapted. Translated READMEs do not imply support for other game regions.
+**Other servers or desktop clients?** Chromium browsers and Firefox 128+ (dedicated package) are built; Safari, Steam desktop, and other regional domains are not adapted. Translated READMEs do not imply support for other game regions.
 
 ## Data and current support
 
-Position-analysis inputs contain your hand, public table and collected history up to that decision, excluding opponents' hidden hands, account credentials and future events. With memory enabled, saved explanation preferences and observations may also be read. API keys, discussions and usage records stay in extension storage. The project has no relay server or telemetry uploads; cloud models receive the relevant data at your configured endpoint. NAGA replay export is different: it contains all four hands, so preview it before deciding whether to submit. Local history has capacity limits, with no cloud sync or permanent-retention guarantee. [Data and permissions](SECURITY.md)
+Position-analysis inputs contain your hand, public table and collected history up to that decision, excluding opponents' hidden hands, account credentials and future events. API keys, discussions and usage records stay in local extension storage with no relay server or telemetry uploads. [Data and permissions](SECURITY.md)
 
-The extension assists analysis and learning; it does not play automatically. Optional memory captures qualifying personal live games only after you enable it. Candidate observations can inform later explanations and can be confirmed as explicit preferences, edited or deleted. Disabling learning stops new collection; existing memories remain until deleted or cleared and cannot replace current-position facts. [Memory guide](docs/guides/USER_MEMORY.md)
-
-Validation covers fixed-weight real inference, synthetic positions and protocols, and mock-LLM integration. Akagi v3 passed online installation from an empty directory; full offline installation passed for both community v4 models, but the full online Hugging Face weight-download path has not passed. Full live web games, reconnection recovery, playing strength and paid-LLM teaching quality beyond the frozen sample remain to be validated. Explanations do not reproduce the engine's internal reasoning or promise a win rate.
+The extension assists analysis and learning; it does not play automatically. Validation covers fixed-weight real inference, synthetic positions and protocols, and mock-LLM integration. Akagi v3 passed online installation from an empty directory; full offline installation passed for both community v4 models, while the full online Hugging Face weight-download path, full live web games, reconnection recovery, playing strength, and paid-LLM teaching quality beyond the frozen sample remain to be validated.
 
 [Validation overview](VALIDATION.md) · [v4 evidence](docs/validation/MORTAL_V4_VALIDATION.md) · [v3 evidence](docs/validation/AKAGI_V3_VALIDATION.md) · [Sessions and usage](docs/guides/AGENT_SESSIONS.md)
 
@@ -184,8 +187,6 @@ npm run check
 npm test
 npm run build
 ```
-
-Agent uses the Pi Agent runtime adapted for Manifest V3, with read-only tools accessing frozen positions. Collection and analysis are separated, and Collector stays independent.
 
 [Documentation](docs/README.md) · [Feature and implementation audit](docs/development/FEATURE_AUDIT.md) · [Architecture](ARCHITECTURE.md) · [Module separation](docs/development/DECOUPLING.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [References](docs/REFERENCES.md)
 

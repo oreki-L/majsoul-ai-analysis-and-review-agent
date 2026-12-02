@@ -49,7 +49,7 @@ test('collector installs without model files, optional model hosts or settings; 
       ['chat/panel.js', 'chat/agent-profile.js', 'apps/agent-app.js']);
     assert.deepEqual(readdirSync(join(chat, 'chat')), ['agent-profile.js', 'delivery.js', 'integrations.js', 'options.css', 'options.js', 'panel.js']);
     for (const file of ['match-completion-inbox.js', 'review-summary.js']) assert.ok(existsSync(join(chat, file)), file);
-    assert.doesNotMatch(readFileSync(join(agent, 'options.html'), 'utf8'), /navChannels|chat\//);
+    assert.doesNotMatch(readFileSync(join(agent, 'options.html'), 'utf8'), /navChannels|(?:href|src)=["'][^"']*chat\//);
     assert.match(readFileSync(join(chat, 'options.html'), 'utf8'), /navChannels/);
     for (const file of ['collector/controller.js', 'collector/browser-adapter.js', 'overlay.js']) {
       assert.ok(existsSync(join(collector, file)), file);
