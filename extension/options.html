@@ -41,7 +41,7 @@
 </li>
 <li>
 <strong>连接并管理本地模型</strong>
-<span>确认 <code>start.cmd</code> 已运行后点下方按钮，首次授权后即可直接在本页安装并启用模型。</span>
+<span>确认 <code>start.cmd</code> 已运行后点下方按钮，允许授权后即可直接在本页安装、启停和切换模型。</span>
 <div class="actions compact guide-step-actions"><button type="button" id="takeoverManager" class="primary-secondary">连接并管理模型</button><button type="button" id="cancelTakeover" hidden>取消等待</button></div>
 <details id="managerTokenConnect" class="inline-details nested-details lm-token-details"><summary>跨浏览器或不想跳转？直接粘贴终端管理 Token</summary>
 <p class="hint">复制 <code>start.cmd</code> 终端输出的 <code>Management bearer token</code>，免跳外页直接在本页接管管理。</p>
@@ -55,7 +55,7 @@
 <div id="localModelsList" class="lm-models" aria-label="本地模型目录"></div>
 <details class="inline-details nested-details"><summary>安装目录与运行环境</summary><p class="hint">安装目录：<code id="localDataDir">未提供</code></p><div id="localRuntimesList" class="lm-runtimes"></div></details>
 </div>
-<p id="localManagerStatus" class="feedback-line" role="status" aria-live="polite"></p>
+<div class="feedback-with-action"><p id="localManagerStatus" class="feedback-line" role="status" aria-live="polite"></p><button type="button" id="retryLocalManager" class="feedback-retry-btn" hidden>重试</button></div>
 </section>
 <label class="switch-line engine-explain"><span class="switch-copy"><span>用大模型讲解引擎建议</span><span class="switch-sub">引擎定出牌，大模型只做解释</span></span><input id="engineExplain" type="checkbox"></label>
 <details id="legacyPairDetails" class="inline-details"><summary>切换本地模型</summary>
@@ -122,7 +122,7 @@
 </li>
 <li>
 <strong>连接并启用推荐模型</strong>
-<span>确认 <code>start.cmd</code> 已运行后点下方按钮，首次授权后将直接在扩展设置页内自动安装并启用。</span>
+<span>确认 <code>start.cmd</code> 已运行后点下方按钮，允许授权后将直接在设置页内自动安装并启用。</span>
 <div class="actions compact guide-step-actions"><button type="button" id="quickSelectBestMortal" class="primary-secondary">连接并启用 Yuchen 582500</button></div>
 <p id="guideStatus" class="feedback-line" role="status" aria-live="polite"></p>
 </li>

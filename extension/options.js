@@ -598,7 +598,10 @@ $('config').onsubmit = async event => {
   event.preventDefault();
   cancelDiagnostic();
   const generation = configStore.invalidate();
-  if ($('localManagerStatus') && $('localManagerStatus').dataset?.tone === 'error') applyFeedback($('localManagerStatus'), '');
+  if ($('localManagerStatus') && $('localManagerStatus').dataset?.tone === 'error') {
+    applyFeedback($('localManagerStatus'), '');
+    if ($('retryLocalManager')) $('retryLocalManager').hidden = true;
+  }
   try {
     const c = fields(currentProvider), adapter = c.provider === 'mjai' ? MJEngineEndpoint : MJModelEndpoint;
     const url = c.provider === 'mjai' ? adapter.endpoint(c.endpoint) : adapter.endpoint(c.endpoint, c.apiProtocol);
@@ -1300,7 +1303,10 @@ async function startRuntimePairing({ profile, autoEnableAndSave = false, openMan
   };
   cancelDiagnostic();
   const generation = configStore.invalidate();
-  if ($('localManagerStatus') && $('localManagerStatus').dataset?.tone === 'error') applyFeedback($('localManagerStatus'), '');
+  if ($('localManagerStatus') && $('localManagerStatus').dataset?.tone === 'error') {
+    applyFeedback($('localManagerStatus'), '');
+    if ($('retryLocalManager')) $('retryLocalManager').hidden = true;
+  }
   if (currentProvider !== 'mjai' || !MJLocalRuntimePairing.supports(profile)) {
     report('请先选择运行包支持的模型；自备服务请展开下方「手动连接自备服务」填写。');
     return;
@@ -1319,6 +1325,10 @@ async function startRuntimePairing({ profile, autoEnableAndSave = false, openMan
     if (!allowed) throw new Error('未授予本机访问权限，配置未改变。');
     const result = await MJLocalRuntimePairing.connect(profile, {
       signal: controller.signal,
+      onWaiting: () => {
+        if (!valid()) return;
+        report('正在等待本机服务启动（start.cmd 启动可能需要几秒）…');
+      },
       notify: state => {
         if (!valid()) return;
         if (state?.preparing === true) {
@@ -1428,7 +1438,15 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
   let managerStorage = Promise.resolve();
   let managerPageHidden = false;
 
-  const setManagerFeedback = text => applyFeedback($('localManagerStatus'), text);
+  let lastTakeoverRetry = null;
+  const setManagerRetry = retryFn => {
+    lastTakeoverRetry = typeof retryFn === 'function' ? retryFn : null;
+    if ($('retryLocalManager')) $('retryLocalManager').hidden = !lastTakeoverRetry;
+  };
+  const setManagerFeedback = (text, { retry = null } = {}) => {
+    applyFeedback($('localManagerStatus'), text);
+    setManagerRetry(retry);
+  };
   const formatMiB = bytes => (Number.isFinite(bytes) ? (bytes / 1048576).toFixed(1) + ' MiB' : '大小待确认');
   const readSessionToken = async () => {
     try {
@@ -1815,8 +1833,9 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
   };
   const startManagerTakeover = async ({ autoPrepareProfile = null, fallbackLegacyPair = false, feedbackEls = [] } = {}) => {
     if (takeoverController || tokenExchangeController || managerToken) return;
-    const reportAll = text => {
-      setManagerFeedback(text);
+    const retryAction = () => startManagerTakeover({ autoPrepareProfile, fallbackLegacyPair, feedbackEls });
+    const reportAll = (text, opts = {}) => {
+      setManagerFeedback(text, opts);
       for (const el of feedbackEls) if (el) applyFeedback(el, text);
     };
     const controller = new AbortController();
@@ -1832,6 +1851,10 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
       if (!allowed) throw new Error('未授予本机访问权限，无法连接本机服务。');
       const result = await MJLocalRuntimePairing.requestManage({
         signal: controller.signal,
+        onWaiting: () => {
+          if (gen !== managerGeneration || controller.signal.aborted) return;
+          reportAll('正在等待本机服务启动（start.cmd 启动可能需要几秒）…');
+        },
         notify: () => {
           if (gen !== managerGeneration || controller.signal.aborted) return;
           reportAll('已自动打开本机确认页，请在页面顶部点击允许（跨浏览器或不想跳转也可直接展开下方粘贴终端管理 Token）；确认后全程在此页内管理。');
@@ -1854,8 +1877,8 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
       } else if (error.message === 'Failed to fetch') {
         pendingAutoPrepareProfile = null;
         reportAll(opened
-          ? '与本机服务的连接暂时中断，请确认 start.cmd 仍在运行后重新点击「连接并管理模型」。'
-          : '未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1～2 步：下载解压并双击 start.cmd，再回来点「连接并管理模型」。');
+          ? '与本机服务的连接暂时中断，请确认 start.cmd 仍在运行后重试。'
+          : '未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1～2 步：下载解压并双击 start.cmd，再点右侧「重试」。', { retry: retryAction });
       } else if (error.code === 'MANAGE_UNSUPPORTED') {
         pendingAutoPrepareProfile = null;
         if ($('legacyPairDetails')) $('legacyPairDetails').open = true;
@@ -1870,7 +1893,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
         reportAll(error.message);
       } else {
         pendingAutoPrepareProfile = null;
-        reportAll(error.message || '连接授权未完成，请重试。');
+        reportAll(error.message || '连接授权未完成，请重试。', { retry: retryAction });
       }
     }
   };
@@ -1907,7 +1930,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
       if (controller.signal.aborted) {
         setManagerFeedback('已取消本机管理连接。');
       } else if (error.message === 'Failed to fetch') {
-        setManagerFeedback('未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1～2 步：下载解压并双击 start.cmd，再重试。');
+        setManagerFeedback('未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1～2 步：下载解压并双击 start.cmd，再点右侧「重试」。', { retry: () => connectManagerWithToken() });
       } else {
         setManagerFeedback(error.message || '管理 Token 授权未完成，请重试。');
       }
@@ -1924,6 +1947,12 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
   };
 
   if ($('takeoverManager')) $('takeoverManager').onclick = () => startManagerTakeover();
+  if ($('retryLocalManager')) $('retryLocalManager').onclick = () => {
+    const fn = lastTakeoverRetry;
+    setManagerRetry(null);
+    if (typeof fn === 'function') return fn();
+    return startManagerTakeover();
+  };
   if ($('cancelTakeover')) $('cancelTakeover').onclick = () => { pendingAutoPrepareProfile = null; takeoverController?.abort(); };
   if ($('connectManagerWithToken')) $('connectManagerWithToken').onclick = () => connectManagerWithToken();
   if ($('managerManualToken')) {

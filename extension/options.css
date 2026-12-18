@@ -1390,6 +1390,57 @@ pre {
   color: var(--danger);
 }
 
+.feedback-with-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.feedback-with-action:has(> .feedback-line:empty) {
+  display: none;
+}
+
+.feedback-with-action > .feedback-line {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.feedback-with-action:has(> .feedback-retry-btn:not([hidden])) {
+  padding: 9px 12px;
+  border-radius: 7px;
+  background: var(--danger-bg);
+  border-left: 3px solid var(--danger);
+}
+
+.feedback-with-action:has(> .feedback-retry-btn:not([hidden])) > .feedback-line {
+  padding: 0;
+  border-left: 0;
+  background: transparent;
+}
+
+.feedback-retry-btn {
+  flex: none;
+  padding: 5px 12px;
+  min-height: 30px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  background: var(--surface, #fff);
+  color: var(--danger);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.feedback-retry-btn:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
 #memoryJobs,
 #memoryRawJobs {
   max-height: 260px;

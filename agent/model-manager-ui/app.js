@@ -15,8 +15,12 @@
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   const $ = id => document.getElementById(id);
   let sessionConnected = false, reusedLaunch = false;
-  let managementToken = '', snapshot = null, timer = null, sending = false, generation = 0, modelView = null;
-  function message(value, error = false) { $('message').textContent = value; $('message').classList.toggle('error', error); }
+  let managementToken = '', snapshot = null, timer = null, sending = false, generation = 0, modelView = null, holdMessageUntil = 0;
+  function message(value, error = false, { holdMs = 0 } = {}) {
+    $('message').textContent = value || '';
+    $('message').classList.toggle('error', Boolean(error && value));
+    holdMessageUntil = holdMs > 0 && value ? Date.now() + holdMs : 0;
+  }
   function el(tag, value, className) { const node = document.createElement(tag); if (value != null) node.textContent = value; if (className) node.className = className; return node; }
   function detail(list, key, value) { list.append(el('dt', key), el('dd', value || '未提供')); }
   const themeKey = 'mj-model-manager-theme-v1';
@@ -209,8 +213,8 @@
     if (Array.isArray(snapshot.runtimes)) for (const runtime of snapshot.runtimes) runtimes.append(el('p', (runtime.name || runtime.id) + '：' + (states[runtime.state] || runtime.state || (runtime.installed ? '已安装' : '未安装')) + (runtime.models ? '；使用模型：' + runtime.models.join('、') : ''), 'runtime'));
     $('refresh').disabled = sending;
   }
-  function schedule() { clearTimeout(timer); if (managementToken || sessionConnected) timer = setTimeout(refresh, 1500); }
-  async function refresh() {
+  function schedule() { clearTimeout(timer); if (managementToken || sessionConnected) timer = setTimeout(() => refresh(false), 1500); }
+  async function refresh(manual = false) {
     const current = generation;
     const usedToken = Boolean(managementToken);
     const wasReused = reusedLaunch;
@@ -218,7 +222,13 @@
       if (next.operation?.state === 'failed') message('操作失败：' + (next.operation.error || '请查看管理终端。'), true);
       else if (next.operation?.state === 'running') message(stageLabels[next.operation.stage] || '正在处理操作；等待服务确认完成。');
       else if (next.bridge?.error) message('分析服务失败：' + next.bridge.error, true);
-      else message(next.operation?.state === 'succeeded' ? '操作已完成，当前状态已更新。' : '已读取本机状态。');
+      else if (next.operation?.state === 'succeeded') message('操作已完成，当前状态已更新。', false, { holdMs: 4000 });
+      else if (Date.now() >= holdMessageUntil) message('');
+      if (manual && $('refresh')) {
+        const btn = $('refresh');
+        btn.textContent = '已刷新';
+        setTimeout(() => { if (btn && btn.textContent === '已刷新') btn.textContent = '刷新状态'; }, 1200);
+      }
       schedule();
     } catch (error) {
       if (current !== generation) return;
@@ -237,7 +247,7 @@
   }
   async function mutate(path, body = {}, successMessage = null) {
     if (sending) return; sending = true; clearTimeout(timer); render(); message('已发送操作，等待服务确认。'); const current = generation;
-    try { const next = await request(path, 'POST', body); if (current !== generation) return; snapshot = next; message(next.operation?.state === 'failed' ? '操作失败：' + next.operation.error : (successMessage || '服务已受理，等待状态更新。'), next.operation?.state === 'failed'); }
+    try { const next = await request(path, 'POST', body); if (current !== generation) return; snapshot = next; const failed = next.operation?.state === 'failed'; message(failed ? '操作失败：' + next.operation.error : (successMessage || '服务已受理，等待状态更新。'), failed, { holdMs: !failed && successMessage ? 6000 : 0 }); }
     catch (error) { if (current === generation) message(error.message, true); }
     finally { if (current === generation) { sending = false; render(); schedule(); } }
   }
@@ -250,13 +260,13 @@
   // Capture before clearing the input; keep credentials out of URLs and persistent storage.
   $('connectForm').onsubmit = event => { event.preventDefault(); const token = $('managementToken').value.trim(); if (!token) return; disconnect(); managementToken = token; $('connect').disabled = true; message('正在连接本机管理服务。'); refresh(); };
   $('disconnect').onclick = () => { disconnect(); message('已断开管理连接。分析服务的启停以终端状态为准。'); };
-  $('refresh').onclick = () => { clearTimeout(timer); refresh(); };
+  $('refresh').onclick = () => { clearTimeout(timer); refresh(true); };
   $('stop').onclick = () => mutate('/api/stop');
   for (const [buttonId, inputId, defaultLabel] of [['copyEndpoint', 'analysisEndpoint', '复制接口'], ['copyToken', 'analysisToken', '复制分析 Token']]) $(buttonId).onclick = async () => {
     try {
       if (!$('analysisConfig').hidden && $(inputId).value) {
         await navigator.clipboard.writeText($(inputId).value);
-        message(buttonId === 'copyToken' ? '已复制分析 Token。' : '已复制分析接口。');
+        message(buttonId === 'copyToken' ? '已复制分析 Token。' : '已复制分析接口。', false, { holdMs: 2500 });
         const btn = $(buttonId);
         if (btn) {
           btn.textContent = '已复制';

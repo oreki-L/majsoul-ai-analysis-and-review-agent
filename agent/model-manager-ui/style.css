@@ -365,7 +365,7 @@ p {
 
 .feedback-line {
   white-space: pre-wrap;
-  margin: 0 0 18px;
+  margin: 0 0 12px;
   padding: 9px 12px;
   border-radius: 7px;
   background: var(--accent-soft);
@@ -949,6 +949,20 @@ a {
   margin-bottom: 12px;
 }
 
+.guide-recommend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.guide-recommend-name {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
 .guide-recommend strong {
   display: inline-block;
   font-size: 13.5px;
@@ -960,6 +974,21 @@ a {
   margin-top: 6px;
   font-size: 13px;
   color: var(--muted);
+}
+
+.guide-recommend-links {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-left: auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.guide-link-sep {
+  color: var(--muted);
+  opacity: 0.6;
 }
 
 .guide-tag {

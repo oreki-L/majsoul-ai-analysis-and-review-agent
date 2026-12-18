@@ -13,7 +13,8 @@ async function settings(initial = {}, { permission = true, permissionContains = 
     replaceChildren(...items) { this.children = items; }, appendChild(item) { this.children.push(item); return item; },
     click() { if (tag === 'a') { Object.assign(downloads.at(-1), { href: this.href, filename: this.download }); calls.push(['download']); } }, remove() {}
   });
-  for (const id of ['stateBadge', 'privacyNoticeText', 'mortalGuideSection', 'guideOpenEngineTab', 'runtimeDownload', 'engineProfileSummary', 'enginePairStatus', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'providerPresetGroup', 'providerPreset', 'protocolRow', 'apiProtocol', 'modelSuggestions', 'presetModelChips', 'discoveredModelsRow', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'manualConnection', 'manualConnectionSummary', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'thinkingEffortRow', 'thinkingEffort', 'timeoutSec', 'fillRefPricing', 'refPricingHint', 'priceCurrency', 'priceMultiplier', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'budgetDailyCost', 'budgetDailyTokensW', 'usageSection', 'usageDashboard', 'refreshUsage', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage', 'localManagerPanel', 'localManagerBadge', 'localManagerConnectBox', 'takeoverManager', 'cancelTakeover', 'managerTokenConnect', 'managerManualToken', 'toggleManagerManualToken', 'connectManagerWithToken', 'localManagerWorkspace', 'localRunningBar', 'localRunningState', 'localRefreshManager', 'localStopEngine', 'localDisconnectManager', 'localModelsList', 'localDataDir', 'localRuntimesList', 'localManagerStatus', 'legacyPairDetails']) elements.set(id, makeNode());
+  for (const id of ['stateBadge', 'privacyNoticeText', 'mortalGuideSection', 'guideOpenEngineTab', 'runtimeDownload', 'engineProfileSummary', 'enginePairStatus', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'providerPresetGroup', 'providerPreset', 'protocolRow', 'apiProtocol', 'modelSuggestions', 'presetModelChips', 'discoveredModelsRow', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'manualConnection', 'manualConnectionSummary', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'thinkingEffortRow', 'thinkingEffort', 'timeoutSec', 'fillRefPricing', 'refPricingHint', 'priceCurrency', 'priceMultiplier', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'budgetDailyCost', 'budgetDailyTokensW', 'usageSection', 'usageDashboard', 'refreshUsage', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage', 'localManagerPanel', 'localManagerBadge', 'localManagerConnectBox', 'takeoverManager', 'cancelTakeover', 'managerTokenConnect', 'managerManualToken', 'toggleManagerManualToken', 'connectManagerWithToken', 'localManagerWorkspace', 'localRunningBar', 'localRunningState', 'localRefreshManager', 'localStopEngine', 'localDisconnectManager', 'localModelsList', 'localDataDir', 'localRuntimesList', 'localManagerStatus', 'retryLocalManager', 'legacyPairDetails']) elements.set(id, makeNode());
+  elements.get('retryLocalManager').hidden = true;
   elements.get('localManagerWorkspace').hidden = true;
   elements.get('cancelTakeover').hidden = true;
   for (const id of ['navChat', 'navEngine']) elements.set(id, { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } });
@@ -610,6 +611,7 @@ test('one-click guide button takes over in-page manager, auto-installs/starts/en
       : { state: 'stopped', profile: null, url: null, token: null }
   });
   const p = await settings(initial, {
+    timers: { setTimeout: () => 1, clearTimeout() {} },
     pairing: {
       ...helper,
       requestManage: async ({ notify }) => {
@@ -656,13 +658,30 @@ test('one-click guide button takes over in-page manager, auto-installs/starts/en
   assert.match(legacy.el('guideStatus').textContent, /已完成连接并开启/);
 });
 
-test('one-click guide button reports missing runtime cleanly without opening manager tab or saving', async () => {
+test('one-click guide button reports missing runtime cleanly without opening manager tab or saving, and inline retry recovers and clears error tone', async () => {
   const initial = savedChat();
   const helper = require('../extension/local-runtime-pairing.js');
+  let online = false;
   const p = await settings(initial, {
+    timers: { setTimeout: () => 1, clearTimeout() {} },
     pairing: {
       ...helper,
-      requestManage: async () => { throw new Error('Failed to fetch'); },
+      requestManage: async ({ notify, onWaiting }) => {
+        if (!online) {
+          onWaiting?.({ attempt: 1, maxRetries: 10 });
+          throw new Error('Failed to fetch');
+        }
+        notify?.({ pending: true, id: 'a'.repeat(64) });
+        return { format: 'local-manager-session-v1', token: 'b'.repeat(64) };
+      },
+      managerRequest: async () => ({
+        format: 'local-model-manager-v1',
+        dataDir: 'D:\\runtime',
+        bridge: { state: 'idle' },
+        operation: { state: 'idle' },
+        models: [{ id: 'yuchen-582500', name: 'Yuchen', installed: false, installable: false, state: 'not-installed' }],
+        runtimes: []
+      }),
       connect: async () => { throw new Error('Failed to fetch'); }
     }
   });
@@ -671,6 +690,15 @@ test('one-click guide button reports missing runtime cleanly without opening man
   assert.deepEqual(p.data, initial);
   assert.match(p.el('guideStatus').textContent, /未检测到本机运行包/);
   assert.equal(p.el('guideStatus').dataset.tone, 'error');
+  assert.equal(p.el('localManagerStatus').dataset.tone, 'error');
+  assert.equal(p.el('retryLocalManager').hidden, false);
+
+  // Clicking inline retry clears error state, hides the retry button, and connects once the service is up.
+  online = true;
+  await p.el('retryLocalManager').onclick();
+  assert.equal(p.el('retryLocalManager').hidden, true);
+  assert.notEqual(p.el('localManagerStatus').dataset.tone, 'error');
+  assert.notEqual(p.el('guideStatus').dataset.tone, 'error');
 });
 
 test('local engine dropdown and manager catalog always order models by capability even for legacy saved order', async () => {

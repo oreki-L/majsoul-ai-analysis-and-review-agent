@@ -30,6 +30,7 @@ test('page never contacts manager before explicit connection; token is only sent
   assert.equal(p.requests.length, 1); assert.equal(p.requests[0].url, '/api/status');
   assert.equal(p.requests[0].options.headers.Authorization, 'Bearer MANAGEMENT_SECRET');
   assert.equal(p.el('managementToken').value, ''); assert.equal(p.el('workspace').hidden, false);
+  assert.equal(p.el('message').textContent, '');
   assert.match(p.el('directorySummary').textContent, /已安装 0 个/);
   p.el('disconnect').onclick(); assert.equal(p.el('workspace').hidden, true); assert.equal(p.el('analysisToken').value, '');
 });

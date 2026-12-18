@@ -15,7 +15,22 @@
   function isTransientNetworkError(error) {
     return Boolean(error && error.name !== 'AbortError' && !error.status && (error.message === 'Failed to fetch' || error.name === 'TypeError'));
   }
-  async function connect(profile, { signal, fetcher = root.fetch.bind(root), crypto = root.crypto, wait = ms => new Promise(r => setTimeout(r, ms)), notify = () => {} } = {}) {
+  function waitAbortable(ms, signal, wait) {
+    if (!signal) return wait(ms);
+    if (signal.aborted) return Promise.reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    return new Promise((resolve, reject) => {
+      const onAbort = () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      signal.addEventListener?.('abort', onAbort, { once: true });
+      Promise.resolve(wait(ms)).then(value => {
+        signal.removeEventListener?.('abort', onAbort);
+        resolve(value);
+      }, err => {
+        signal.removeEventListener?.('abort', onAbort);
+        reject(err);
+      });
+    });
+  }
+  async function connect(profile, { signal, fetcher = root.fetch.bind(root), crypto = root.crypto, wait = ms => new Promise(r => setTimeout(r, ms)), notify = () => {}, onWaiting = () => {}, connectRetries = 10, connectRetryMs = 700 } = {}) {
     if (!ports[profile]) throw new Error('请先选择运行包支持的模型；自备服务请使用手动配置。');
     const nonce = randomHex(crypto);
     async function post(path, body) {
@@ -24,13 +39,16 @@
       return response.json();
     }
     let request;
-    try {
-      request = await post('/pair/request', { nonce, profile });
-    } catch (error) {
-      if (signal?.aborted || !isTransientNetworkError(error)) throw error;
-      await wait(250);
-      if (signal?.aborted) throw new Error('连接已取消。');
-      request = await post('/pair/request', { nonce, profile });
+    for (let attempt = 0; ; attempt++) {
+      try {
+        request = await post('/pair/request', { nonce, profile });
+        break;
+      } catch (error) {
+        if (signal?.aborted || !isTransientNetworkError(error) || attempt >= connectRetries) throw error;
+        if (attempt === 0) onWaiting({ attempt: 1, maxRetries: connectRetries });
+        await waitAbortable(connectRetryMs, signal, wait);
+        if (signal?.aborted) throw new Error('连接已取消。');
+      }
     }
     if (!/^[a-f0-9]{64}$/.test(request.id || '')) throw new Error('运行包协议不匹配。');
     notify({ preparing: false, stage: null });
@@ -43,7 +61,7 @@
         networkErrors = 0;
       } catch (error) {
         if (signal?.aborted || !isTransientNetworkError(error) || ++networkErrors > 5) throw error;
-        await wait(1000);
+        await waitAbortable(1000, signal, wait);
         continue;
       }
       if (result.pending !== true) return result;
@@ -53,11 +71,11 @@
       } else {
         idleWaits++;
       }
-      await wait(1000);
+      await waitAbortable(1000, signal, wait);
     }
     throw new Error('连接已过期，请重新连接。');
   }
-  async function requestManage({ signal, fetcher = root.fetch.bind(root), crypto = root.crypto, wait = ms => new Promise(r => setTimeout(r, ms)), notify = () => {} } = {}) {
+  async function requestManage({ signal, fetcher = root.fetch.bind(root), crypto = root.crypto, wait = ms => new Promise(r => setTimeout(r, ms)), notify = () => {}, onWaiting = () => {}, connectRetries = 10, connectRetryMs = 700 } = {}) {
     const nonce = randomHex(crypto);
     async function post(path, body) {
       const response = await fetcher(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Local-Pair': '1' }, body: JSON.stringify(body), credentials: 'omit', cache: 'no-store', redirect: 'error', signal });
@@ -67,13 +85,16 @@
       return data;
     }
     let request;
-    try {
-      request = await post('/pair/manage/request', { nonce });
-    } catch (error) {
-      if (signal?.aborted || !isTransientNetworkError(error)) throw error;
-      await wait(250);
-      if (signal?.aborted) throw new Error('授权已取消。');
-      request = await post('/pair/manage/request', { nonce });
+    for (let attempt = 0; ; attempt++) {
+      try {
+        request = await post('/pair/manage/request', { nonce });
+        break;
+      } catch (error) {
+        if (signal?.aborted || !isTransientNetworkError(error) || attempt >= connectRetries) throw error;
+        if (attempt === 0) onWaiting({ attempt: 1, maxRetries: connectRetries });
+        await waitAbortable(connectRetryMs, signal, wait);
+        if (signal?.aborted) throw new Error('授权已取消。');
+      }
     }
     if (!/^[a-f0-9]{64}$/.test(request?.id || '')) throw new Error('运行包协议不匹配。');
     notify({ pending: true, id: request.id });
@@ -86,14 +107,14 @@
         networkErrors = 0;
       } catch (error) {
         if (signal?.aborted || !isTransientNetworkError(error) || ++networkErrors > 5) throw error;
-        await wait(1000);
+        await waitAbortable(1000, signal, wait);
         continue;
       }
       if (result?.pending !== true) {
         if (result?.format !== 'local-manager-session-v1' || !/^[a-f0-9]{64}$/.test(result.token || '')) throw new Error('运行包返回的管理会话无效。');
         return result;
       }
-      await wait(1000);
+      await waitAbortable(1000, signal, wait);
     }
     throw new Error('管理授权超时，请重新发起。');
   }

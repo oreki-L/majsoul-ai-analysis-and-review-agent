@@ -44,10 +44,9 @@
 
       <p class="notice"><span class="notice-mark" aria-hidden="true">提示</span><span>本地引擎仅在本机运行，不上传第三方且不产生 API 费用。兼容东风、半庄等四麻局面，社区权重不等同官网 Mortal 4.1。</span></p>
 
-      <p id="message" class="feedback-line" role="status" aria-live="polite">未连接，不会安装或运行任何模型。</p>
-
       <div class="workspace-grid">
         <div class="primary-column">
+          <p id="message" class="feedback-line" role="status" aria-live="polite"></p>
           <section id="access" class="config-card access" aria-labelledby="accessTitle">
             <div class="section-head">
               <h2 id="accessTitle">手动连接</h2>
@@ -91,7 +90,7 @@
                 </div>
                 <details id="analysisConfig" class="inline-details" hidden>
                   <summary>手动查看分析凭据</summary>
-                  <p class="hint">推荐直接在扩展设置点击「连接并管理模型」或「连接所选模型」自动配对。</p>
+                  <p class="hint">推荐直接在扩展设置点击「连接并管理模型」或「切换并连接」自动连接。</p>
                   <div class="field-group">
                     <label for="analysisEndpoint">分析接口</label>
                     <div class="copy-row">
@@ -123,8 +122,10 @@
             <summary>推荐：首次配置本地模型</summary>
             <div class="section-body">
               <div class="guide-recommend">
-                <span class="guide-tag">推荐</span>
-                <strong>Yuchen1457/mortal-582500</strong>
+                <div class="guide-recommend-head">
+                  <span class="guide-recommend-name"><span class="guide-tag">推荐</span><strong>Yuchen1457/mortal-582500</strong></span>
+                  <span class="guide-recommend-links"><a href="https://huggingface.co/Yuchen1457/mortal-582500" target="_blank" rel="noopener noreferrer">Hugging Face 模型主页 ↗</a><span class="guide-link-sep" aria-hidden="true">·</span><a href="https://github.com/Equim-chan/Mortal" target="_blank" rel="noopener noreferrer">Mortal 开源项目 ↗</a></span>
+                </div>
                 <p class="hint">社区 Mortal v4 权重（124.7 MiB），本机免费运行，不消耗 API 费用。</p>
               </div>
               <ol class="guide-steps">
@@ -133,12 +134,12 @@
                   <span>在扩展设置页点击「连接并管理模型」或「连接并启用 Yuchen 582500」。</span>
                 </li>
                 <li>
-                  <strong>在本页确认授权</strong>
-                  <span>回到本页顶部提示卡片，点击允许连接或一键安装、启动并允许连接。</span>
+                  <strong>在本页允许授权</strong>
+                  <span>在本页顶部提示卡片点击「允许扩展接管管理」；返回扩展设置页即可直接安装、启动并切换模型（也可直接在本页左侧目录安装启动）。</span>
                 </li>
                 <li>
-                  <strong>回到牌局开启分析</strong>
-                  <span>扩展将自动保存并开启分析，回到牌局面板勾选「调用模型」即可使用。</span>
+                  <strong>回到牌局开启本地模型</strong>
+                  <span>模型启动后扩展会自动写入配置，回到牌局面板开启「本地模型(mortal)」即可使用；如需大模型讲解可同时开启「调用模型」。</span>
                 </li>
               </ol>
             </div>

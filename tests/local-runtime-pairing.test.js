@@ -279,11 +279,11 @@ test('management token exchange issues origin-bound revocable session without br
 
 test('requestManage tolerates transient Failed to fetch on initial request and during claim polling after notify', async t => {
   const f = await fixture(t), Pairing = require('../extension/local-runtime-pairing.js');
-  let reqAttempts = 0, claimAttempts = 0, notified = 0, approvedResp;
+  let reqAttempts = 0, claimAttempts = 0, notified = 0, waitingCalls = 0, approvedResp;
   const session = await Pairing.requestManage({
     crypto: require('node:crypto').webcrypto,
     fetcher: async (url, options) => {
-      if (url.endsWith('/pair/manage/request') && ++reqAttempts === 1) {
+      if (url.endsWith('/pair/manage/request') && ++reqAttempts <= 4) {
         throw new TypeError('Failed to fetch');
       }
       if (url.endsWith('/pair/manage/claim') && ++claimAttempts <= 2) {
@@ -291,6 +291,7 @@ test('requestManage tolerates transient Failed to fetch on initial request and d
       }
       return fetch(url.replace('http://127.0.0.1:17343', f.base), { ...options, headers: { ...options.headers, Origin: origin } });
     },
+    onWaiting: () => { waitingCalls++; },
     notify: ({ id }) => {
       notified++;
       approvedResp = f.req('/api/pair/manage/approve', { id }, f.management);
@@ -298,7 +299,8 @@ test('requestManage tolerates transient Failed to fetch on initial request and d
     wait: () => new Promise(r => setImmediate(r))
   });
   assert.equal((await approvedResp).code, 200);
-  assert.equal(reqAttempts, 2);
+  assert.equal(reqAttempts, 5);
+  assert.equal(waitingCalls, 1);
   assert.equal(claimAttempts, 3);
   assert.equal(notified, 1);
   assert.equal(session.format, 'local-manager-session-v1');
