@@ -177,8 +177,9 @@
         .card>header strong{flex:1;min-width:0;font:650 13.5px/1.4 system-ui,-apple-system,"Microsoft YaHei UI",sans-serif;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .card>header button{font:500 12px/1.3 system-ui,"Microsoft YaHei UI",sans-serif;color:var(--mj-muted, #9eb6c2);background:var(--mj-surface-soft, #233037);border:1px solid var(--mj-border, #314149);border-radius:6px;padding:4px 8px;min-height:28px;cursor:pointer;transition:background-color .14s ease,color .14s ease,border-color .14s ease}
         .card>header button:hover{color:var(--mj-text, #ecf2f3);background:var(--mj-hover, #2c3b43);border-color:var(--mj-accent, #5fc2be)}
-        .card>header button[data-autoscale-toggle]{padding:0 7px;font-size:11px;white-space:nowrap}
-        .card>header button[data-autoscale-toggle][aria-pressed="true"]{border-color:var(--mj-accent, #5fc2be);color:var(--mj-accent, #5fc2be);background:var(--mj-accent-soft, rgba(95,194,190,.15));font-weight:600}
+        .card>header button[data-autoscale-toggle]{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0}
+        .card>header button[data-autoscale-toggle] svg{display:block;pointer-events:none}
+        .card>header button[data-autoscale-toggle][aria-pressed="true"]{border-color:var(--mj-accent, #5fc2be);color:var(--mj-accent, #5fc2be);background:var(--mj-accent-soft, rgba(95,194,190,.15))}
         :host([data-collapsed]) .card>header button[data-autoscale-toggle]{display:none}
         .card>header button[data-update-check]{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0}:host([data-collapsed]) .card>header button[data-update-check]{display:none}
         .card>header button[data-update-check] svg{display:block;pointer-events:none}
@@ -208,7 +209,7 @@
         :host([data-collapsed]) .resize-handle{display:none}
         ${root.MJPanelTheme.css}
         :host([data-collapsed]) .card>header button[data-theme-toggle]{display:none}
-      </style><section class="card"><header title="拖动标题栏移动，双击重置位置；拖边框可调大小"><span class="grip-icon" aria-hidden="true"><svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><circle cx="2.5" cy="2.5" r="1.2"/><circle cx="7.5" cy="2.5" r="1.2"/><circle cx="2.5" cy="7" r="1.2"/><circle cx="7.5" cy="7" r="1.2"/><circle cx="2.5" cy="11.5" r="1.2"/><circle cx="7.5" cy="11.5" r="1.2"/></svg></span><strong></strong>${typeof options.onCheckUpdate === 'function' ? '<button type="button" data-update-check title="检查更新" aria-label="检查更新"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m15.5 11.5-3.5-3.5-3.5 3.5"/><path d="M12 16V8"/></svg></button>' : ''}<button type="button" data-autoscale-toggle aria-pressed="false">随窗</button><button type="button" data-theme-toggle></button><button type="button" aria-expanded="true">收起</button></header>${pages ? `<nav class="page-tabs" role="tablist" aria-label="面板页面">${pages.map(p => `<button type="button" role="tab" data-page-tab="${p.id}" aria-selected="${p.id === activePage}">${p.label}</button>`).join('')}</nav>` : ''}<div class="body"></div></section>${['n','s','e','w','nw','ne','sw','se'].map(dir => `<div class="resize-handle" data-resize="${dir}" aria-hidden="true" title="拖动调整大小，双击恢复默认尺寸"></div>`).join('')}`;
+      </style><section class="card"><header title="拖动标题栏移动，双击重置位置；拖边框可调大小"><span class="grip-icon" aria-hidden="true"><svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><circle cx="2.5" cy="2.5" r="1.2"/><circle cx="7.5" cy="2.5" r="1.2"/><circle cx="2.5" cy="7" r="1.2"/><circle cx="7.5" cy="7" r="1.2"/><circle cx="2.5" cy="11.5" r="1.2"/><circle cx="7.5" cy="11.5" r="1.2"/></svg></span><strong></strong>${typeof options.onCheckUpdate === 'function' ? '<button type="button" data-update-check title="检查更新" aria-label="检查更新"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m15.5 11.5-3.5-3.5-3.5 3.5"/><path d="M12 16V8"/></svg></button>' : ''}<button type="button" data-autoscale-toggle aria-pressed="false" aria-label="跟随浏览器窗口自动伸缩"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6"/></svg></button><button type="button" data-theme-toggle></button><button type="button" aria-expanded="true">收起</button></header>${pages ? `<nav class="page-tabs" role="tablist" aria-label="面板页面">${pages.map(p => `<button type="button" role="tab" data-page-tab="${p.id}" aria-selected="${p.id === activePage}">${p.label}</button>`).join('')}</nav>` : ''}<div class="body"></div></section>${['n','s','e','w','nw','ne','sw','se'].map(dir => `<div class="resize-handle" data-resize="${dir}" aria-hidden="true" title="拖动调整大小，双击恢复默认尺寸"></div>`).join('')}`;
       shadow.querySelector('strong').textContent = options.title;
       shadow.querySelector('section').setAttribute('aria-label', options.title);
       body = shadow.querySelector('.body');
@@ -231,9 +232,10 @@
       }
       const syncAutoScaleButton = () => {
         if (!autoScaleToggle) return;
-        autoScaleToggle.textContent = '随窗';
+        const label = autoScale ? '跟随浏览器窗口自动伸缩：已开启（点击关闭）' : '跟随浏览器窗口自动伸缩：已关闭（点击开启）';
         autoScaleToggle.setAttribute('aria-pressed', String(autoScale));
-        autoScaleToggle.title = autoScale ? '跟随浏览器窗口自动伸缩：已开启（点击关闭）' : '跟随浏览器窗口自动伸缩：已关闭（点击开启）';
+        autoScaleToggle.setAttribute('aria-label', label);
+        autoScaleToggle.title = label;
       };
       syncAutoScaleButton();
       if (autoScaleToggle) {

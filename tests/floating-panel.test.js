@@ -102,6 +102,8 @@ test('header update button renders only when onCheckUpdate is provided and ignor
   let clicks = 0;
   const withBtn = runWith(() => { clicks++; });
   assert.match(withBtn.shadow.innerHTML, /<button[^>]+data-update-check/);
+  assert.match(withBtn.shadow.innerHTML, /<button[^>]+data-autoscale-toggle[^>]*><svg[^>]*>/);
+  assert.doesNotMatch(withBtn.shadow.innerHTML, /data-autoscale-toggle[^>]*>随窗</);
   assert.match(withBtn.shadow.innerHTML, /:host\(\[data-collapsed\]\) \.card>header button\[data-theme-toggle\]\{display:none\}/);
   withBtn.nodes['[data-update-check]'].onclick({ isTrusted: false });
   assert.equal(clicks, 0);

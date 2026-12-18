@@ -128,7 +128,7 @@ test('panel cancellation discards delayed model results and synthetic clicks sen
 });
 
 test('configuration changes cancel pending global analysis', async () => {
-  for (const change of [p => p.configChanged(), p => p.element('model-use').onchange({ isTrusted: true, target: { checked: false } })]) {
+  for (const change of [p => p.configChanged(), p => p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'local' } })]) {
     const p = panel(); await flush(); const pending = p.element('model-run').onclick({ isTrusted: true }); await flush();
     change(p); p.resolve({ ok: true, model: 'late', result: { danger: [], efficiency: [], decision: { action: 'unknown', tile: null, reasons: ['late-old-task'] }, limitations: [] } });
     await pending; assert.doesNotMatch(p.html(), /late-old-task/); assert.equal(p.messages.some(m => m.type === 'model:cancel'), true);
@@ -147,7 +147,7 @@ test('destroy cancels pending work and remount reloads configuration with defaul
   p.render(); await flush();
   assert.equal(p.messages.filter(m => m.type === 'model:status').length, statusCalls + 1);
   assert.doesNotMatch(p.html(), /destroyed-result/);
-  assert.match(p.html(), /调用模型/);
+  assert.match(p.html(), /id="model-mode-select"/);
   assert.doesNotMatch(p.html(), /正在分析/);
 });
 
@@ -179,7 +179,7 @@ test('late status responses cannot overwrite configuration refreshed by a backgr
     else pending[0].resolve({ enabled: false });
     await flush();
     assert.doesNotMatch(p.html(), /请在模型设置中接入并开启模型/);
-    assert.match(p.html(), /id="model-use"[^>]*checked/);
+    assert.match(p.html(), /<option value="chat" selected>纯 LLM<\/option>/);
     assert.doesNotMatch(p.html(), /此前使用本地分析/);
     p.destroy();
   }
@@ -242,7 +242,7 @@ test('recorded decision selector distinguishes events, keeps live collection run
   p.state.lastStep = 3; p.render();
   assert.equal(p.state.lastStep, 3); assert.match(p.html(), /历史决策/);
   p.element('decision-current').onclick();
-  assert.doesNotMatch(p.html(), /历史决策 ·/); assert.match(p.html(), /最新分析/);
+  assert.doesNotMatch(p.html(), /历史决策 ·/); assert.match(p.html(), /上次分析/);
   p.state.phase = 'ended'; p.render();
   assert.doesNotMatch(p.html(), /id="decision-match"/);
   p.state.result = { gameEnded: true }; p.render();
@@ -307,16 +307,26 @@ test('automatic pending and failed next-turn requests retain the completed card 
   p.destroy();
 });
 
-test('automatic cancellation and a late response never replace the previous completed advice', async () => {
+test('automatic analysis finishes after player discards into opponents turn, while a superseding own-discard turn cancels it', async () => {
   const p = automaticPanel(); await flush();
   const previous = modelResult(); previous.result.decision.reasons = ['previous-completed-advice'];
   await automaticResult(p, previous);
+  // Start a new automatic analysis on own turn, then discard so turn moves to opponent.
   p.state.lastStep++; p.render(); p.fireTimer(); await flush();
-  p.state.lastStep++; p.state.turn = (p.state.selfSeat + 1) % 4; p.render();
-  assert.match(p.html(), /previous-completed-advice/); assert.equal(p.hints.at(-1), null);
+  p.state.lastStep++; p.state.turn = (p.state.selfSeat + 1) % 4; p.state.selfHand = p.state.selfHand.slice(0, 13); p.render();
+  assert.match(p.html(), /正在分析，可继续对局/); assert.equal(p.hints.at(-1), null);
+  assert.equal(p.messages.some(m => m.type === 'model:cancel'), false);
+  const finishedAfterDiscard = modelResult(); finishedAfterDiscard.result.decision.reasons = ['completed-after-discard'];
+  p.resolve(finishedAfterDiscard); await flush();
+  assert.match(p.html(), /completed-after-discard/); assert.equal(p.hints.at(-1), null);
+
+  // If a newer own-discard turn arrives while an earlier automatic request is still pending, cancel and fence the late response.
+  p.state.lastStep++; p.state.turn = p.state.selfSeat; p.state.selfHand = [...p.state.selfHand, '9p']; p.render(); p.fireTimer(); await flush();
+  p.state.lastStep++; p.state.selfHand[13] = '8p'; p.render();
+  assert.equal(p.messages.some(m => m.type === 'model:cancel'), true);
   const late = modelResult(); late.result.decision.reasons = ['late-cancelled-advice'];
   p.resolve(late); await flush();
-  assert.match(p.html(), /previous-completed-advice/); assert.doesNotMatch(p.html(), /late-cancelled-advice/);
+  assert.match(p.html(), /completed-after-discard/); assert.doesNotMatch(p.html(), /late-cancelled-advice/);
   p.destroy();
 });
 
@@ -568,7 +578,7 @@ test('default local mode computes hand and danger without any model request, inc
   assert.doesNotMatch(p.html(), /id="model-(game|hand|rivers|task)"/);
 });
 
-test('automatic decisions merge features once, do not repeat on repaint, and cancel on the next position', async () => {
+test('automatic decisions merge features once, continue through player discard, and cancel when superseded by next own turn', async () => {
   const p = panel({ manualTimers: true, preferences: { automatic: true, useModel: true, consent: true } }); await flush();
   p.state.turn = p.state.selfSeat; p.state.lastStep = 1; p.render();
   assert.equal(p.timers.size, 1); p.fireTimer(); await flush();
@@ -582,10 +592,15 @@ test('automatic decisions merge features once, do not repeat on repaint, and can
   assert.match(p.html(), /正在分析，可继续对局/);
   assert.doesNotMatch(p.html(), /局面或分析功能已变化，以下为旧结果，请重新分析/);
   assert.equal((p.html().match(/正在分析/g) || []).length, 1);
-  p.state.turn = (p.state.selfSeat + 1) % 4; p.state.lastStep = 3; p.render();
+  // Discarding into opponent's turn keeps the in-flight analysis running instead of cancelling.
+  p.state.turn = (p.state.selfSeat + 1) % 4; p.state.lastStep = 3; p.state.selfHand = p.state.selfHand.slice(0, 13); p.render();
+  assert.equal(p.messages.some(m => m.type === 'model:cancel'), false);
+  assert.match(p.html(), /正在分析，可继续对局/);
+  // When the next own-discard turn arrives before it finishes, cancel the old request and schedule the new turn.
+  p.state.turn = p.state.selfSeat; p.state.lastStep = 4; p.state.selfHand = [...p.state.selfHand, '9p']; p.render();
   p.resolve(modelResult()); await flush();
   assert.equal(p.messages.some(m => m.type === 'model:cancel'), true);
-  assert.equal(p.hints.at(-1), null); assert.equal(p.timers.size, 0);
+  assert.equal(p.hints.at(-1), null); assert.equal(p.timers.size, 1);
   p.destroy();
 });
 
@@ -604,9 +619,9 @@ test('model threshold uses local analysis before the selected turn and model ana
 test('model off, replay and disabled features suppress automatic model calls', async () => {
   const p = panel({ manualTimers: true, preferences: { automatic: true, useModel: true, consent: true } }); await flush();
   p.state.turn = p.state.selfSeat; p.render();
-  toggle(p, 'model-use', false); p.fireTimer(); await flush();
+  p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'local' } }); p.fireTimer(); await flush();
   assert.equal(p.messages.some(m => m.type === 'model:analyze'), false);
-  toggle(p, 'model-use', true); assert.equal(p.timers.size, 1);
+  p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'chat' } }); assert.equal(p.timers.size, 1);
   p.element('analysis-mode-replay').onclick(); assert.equal(p.timers.size, 0);
   for (const key of ['danger', 'efficiency', 'strategy']) toggle(p, 'feature-' + key, false);
   assert.equal(p.timers.size, 0); assert.equal(p.messages.some(m => m.type === 'model:analyze'), false);
@@ -984,15 +999,15 @@ test('follow-up box omits optional tag, adds inline send button, and supports IM
   p.destroy();
 });
 
-test('toggling useModel without an enabled model reverts checkbox, guides user to settings, and allows enabling once configured', async () => {
+test('selecting a model mode without an enabled model reverts selector, guides user to settings, and allows enabling once configured', async () => {
   let enabled = false;
   const p = panel({ status: () => ({ enabled, preferences: { useModel: false } }) });
   await flush();
   p.element('analysis-onboarding-skip').onclick();
 
-  const toggleTarget = { checked: true };
-  p.element('model-use').onchange({ isTrusted: true, target: toggleTarget });
-  assert.equal(toggleTarget.checked, false);
+  const selectTarget = { value: 'chat' };
+  p.element('model-mode-select').onchange({ isTrusted: true, target: selectTarget });
+  assert.equal(selectTarget.value, 'local');
   assert.equal(p.messages.some(m => m.type === 'model:preferences' && m.preferences?.useModel === true), false);
   assert.match(p.html(), /analysis-model-callout/);
   assert.match(p.html(), /请先点这里配置模型/);
@@ -1005,9 +1020,9 @@ test('toggling useModel without an enabled model reverts checkbox, guides user t
   enabled = true;
   p.configChanged();
   await flush();
-  const activeTarget = { checked: true };
-  p.element('model-use').onchange({ isTrusted: true, target: activeTarget });
-  assert.equal(activeTarget.checked, true);
+  const activeTarget = { value: 'chat' };
+  p.element('model-mode-select').onchange({ isTrusted: true, target: activeTarget });
+  assert.equal(activeTarget.value, 'chat');
   assert.doesNotMatch(p.html(), /analysis-model-callout/);
   assert.ok(p.messages.some(m => m.type === 'model:preferences' && m.preferences?.useModel === true));
   p.destroy();
@@ -1119,14 +1134,15 @@ test('model mode switcher follows useModel visibility, renders dynamic local lab
   });
   await flush();
 
-  // Hidden while useModel is off.
-  assert.doesNotMatch(p.html(), /id="model-mode-chat"|id="model-mode-mjai"/);
+  // Defaults to local rules when useModel is off, and renders dynamic label "本地模型" when explain is off.
+  assert.match(p.html(), /<option value="local" selected>仅本地规则<\/option>/);
+  assert.match(p.html(), /<option value="mjai" >本地模型<\/option>/);
+  assert.doesNotMatch(p.html(), /analysis-engine-bar/);
 
-  // Turning useModel on reveals the 2-option bar with dynamic label "本地模型" when explain is off.
-  p.element('model-use').onchange({ isTrusted: true, target: { checked: true } });
+  // Selecting pure LLM enables useModel and exposes follow-up input.
+  p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'chat' } });
   await flush();
-  assert.match(p.html(), /id="model-mode-chat" aria-pressed="true"[^>]*>纯 LLM<\/button>/);
-  assert.match(p.html(), /id="model-mode-mjai" aria-pressed="false"[^>]*>本地模型<\/button>/);
+  assert.match(p.html(), /<option value="chat" selected>纯 LLM<\/option>/);
   assert.match(p.html(), /<label for="model-question">追问<\/label>/);
 
   // Create a recorded decision first so we can verify mode switch preserves discussion history.
@@ -1144,29 +1160,29 @@ test('model mode switcher follows useModel visibility, renders dynamic local lab
   p.render();
   assert.equal(p.timers.size, 1);
 
-  await p.element('model-mode-mjai').onclick({ isTrusted: true });
+  await p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'mjai' } });
   await flush();
   assert.equal(p.messages.some(m => m.type === 'model:switch-mode' && m.provider === 'mjai'), true);
-  assert.match(p.html(), /id="model-mode-mjai" aria-pressed="true"[^>]*>本地\+LLM<\/button>/);
+  assert.match(p.html(), /<option value="mjai" selected>本地\+LLM<\/option>/);
   assert.match(p.html(), /已自动开启「攻守建议」以配合本地模型/);
   assert.match(p.html(), /id="feature-strategy" type="checkbox" checked/);
   assert.match(p.html(), /id="model-auto" type="checkbox" checked/);
   assert.doesNotMatch(p.html(), /<label for="model-question">追问<\/label>/);
   // Existing discussion record is preserved across mode switches.
-  assert.match(p.html(), /最新分析/);
+  assert.match(p.html(), /上次分析/);
   // Automatic analysis remains scheduled under the new mode.
   assert.equal(p.timers.size, 1);
 
   // Switching back to pure LLM restores the top follow-up box and preserves discussions.
-  await p.element('model-mode-chat').onclick({ isTrusted: true });
+  await p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'chat' } });
   await flush();
-  assert.match(p.html(), /id="model-mode-chat" aria-pressed="true"/);
+  assert.match(p.html(), /<option value="chat" selected>纯 LLM<\/option>/);
   assert.match(p.html(), /<label for="model-question">追问<\/label>/);
-  assert.match(p.html(), /最新分析/);
+  assert.match(p.html(), /上次分析/);
   p.destroy();
 });
 
-test('clicking an unconfigured mode shows targeted callout and opens the corresponding settings tab', async () => {
+test('selecting an unconfigured mode shows targeted callout and opens the corresponding settings tab', async () => {
   const p = panel({
     status: () => ({
       enabled: true,
@@ -1190,9 +1206,11 @@ test('clicking an unconfigured mode shows targeted callout and opens the corresp
   });
   await flush();
 
-  await p.element('model-mode-mjai').onclick({ isTrusted: true });
+  const target = { value: 'mjai' };
+  await p.element('model-mode-select').onchange({ isTrusted: true, target });
   await flush();
-  assert.match(p.html(), /id="model-mode-chat" aria-pressed="true"/);
+  assert.equal(target.value, 'chat');
+  assert.match(p.html(), /<option value="chat" selected>纯 LLM<\/option>/);
   assert.match(p.html(), /analysis-model-callout/);
   assert.match(p.html(), /请先点这里配置本地麻将模型/);
   assert.match(p.html(), /id="model-settings" class="analysis-model-config is-highlighted"/);
@@ -1251,9 +1269,9 @@ test('mjai failures and three-player games offer quick fallback to pure LLM, and
 
   await p.element('model-fallback-chat-global').onclick({ isTrusted: true });
   await flush();
-  assert.match(p.html(), /id="model-mode-chat" aria-pressed="true"/);
+  assert.match(p.html(), /<option value="chat" selected>纯 LLM<\/option>/);
   assert.doesNotMatch(p.html(), /无法连接本地引擎服务/);
-  assert.match(p.html(), /最新分析/);
+  assert.match(p.html(), /上次分析/);
 
   // Cross-tab model:mode-switched broadcast refreshes provider while retaining discussion records.
   activeProvider = 'mjai';
@@ -1261,7 +1279,7 @@ test('mjai failures and three-player games offer quick fallback to pure LLM, and
   await new Promise(resolve => setTimeout(resolve, 520));
   p.modeSwitched();
   await flush();
-  assert.match(p.html(), /id="model-mode-mjai" aria-pressed="true"/);
+  assert.match(p.html(), /<option value="mjai" selected>本地\+LLM<\/option>/);
   assert.match(p.html(), /最新分析/);
   p.destroy();
 });
@@ -1298,12 +1316,12 @@ test('decision card hides redundant metadata, folds secondary tools, and preserv
 
   const html = p.html();
   // Single live record hides the navigator completely and strips noisy boilerplate.
-  assert.doesNotMatch(html, /class="decision-navigator"|切换已记录分析|可回看所有已生成分析|固定在该决策时点|· combined/);
-  // Header stays concise (omits 0本场) while model/time live inside the collapsed detail disclosure.
+  assert.doesNotMatch(html, /class="decision-navigator(?:\s|")|切换已记录分析|可回看所有已生成分析|固定在该决策时点|· combined/);
+  // Header stays concise (omits round & honba by default) while model/time/round live inside collapsed detail.
   const card = html.slice(html.indexOf('<article class="decision-discussion"'), html.indexOf('</article>'));
   const cardHead = card.slice(0, card.indexOf('<div class="analysis-decision">'));
-  assert.match(cardHead, /最新分析 · 东1局 · 第3巡/);
-  assert.doesNotMatch(cardHead, /0本场|deepseek-flash/);
+  assert.match(cardHead, />最新分析 · 第3巡<\/strong>/);
+  assert.doesNotMatch(cardHead, />[^<]*(?:东1局|0本场|deepseek-flash)[^<]*<\/strong>/);
   // Advice preserves line breaks (<br>) and separates supporting points into list items with HTML escaped.
   const decisionBox = card.slice(card.indexOf('<div class="analysis-decision">'), card.indexOf('<div class="discussion-disclosures">'));
   assert.match(decisionBox, /class="analysis-reason-lead">当前没有立直，优先以牌效率推进。<br>保留二向听并兼顾听口。<\/p>/);
@@ -1314,7 +1332,7 @@ test('decision card hides redundant metadata, folds secondary tools, and preserv
   assert.match(card, /<details data-section="discussion-detail-[^"]*" class="discussion-detail" >/);
   assert.match(card, /class="discussion-raw-snapshot"/);
 
-  // Adding a second record reveals the compact single-row navigator with "回到当前" hidden until history is selected.
+  // Adding a second record merges the navigator into the card header row and hides "回到当前" until history is selected.
   p.state.lastStep = 16;
   p.render();
   const second = p.element('model-run').onclick({ isTrusted: true });
@@ -1324,11 +1342,35 @@ test('decision card hides redundant metadata, folds secondary tools, and preserv
   await flush();
 
   const multiHtml = p.html();
+  const multiHeader = multiHtml.slice(multiHtml.indexOf('<article class="decision-discussion"'), multiHtml.indexOf('</header>'));
   const navSelect = multiHtml.slice(multiHtml.indexOf('id="decision-position"'), multiHtml.indexOf('</select>', multiHtml.indexOf('id="decision-position"')));
-  assert.match(multiHtml, /class="decision-navigator"/);
+  assert.match(multiHeader, /class="decision-navigator(?:\s|")/);
+  assert.match(multiHeader, />最新分析<\/strong>/);
+  assert.match(multiHeader, /id="decision-position"/);
+  assert.match(multiHeader, /id="decision-prev"/);
+  assert.doesNotMatch(multiHeader, /id="discussion-collapse-0"/);
+  assert.doesNotMatch(multiHeader, />[^<]*(?:东1局|0本场)[^<]*<\/strong>/);
   assert.match(navSelect, /第3巡 \(1\) · 打1万[^]*第3巡 \(2\) · 打1万/);
   assert.doesNotMatch(navSelect, /事件|combined/);
-  assert.match(multiHtml, /id="decision-current" hidden>回到当前<\/button>/);
+  assert.match(multiHeader, /id="decision-current" hidden>回到当前<\/button>/);
+
+  // Collapse button lives inside .analysis-decision-head and folds only the explanation text below it.
+  const multiDecisionBox = multiHtml.slice(multiHtml.indexOf('<div class="analysis-decision"'), multiHtml.indexOf('<div class="discussion-disclosures">'));
+  assert.match(multiDecisionBox, /class="analysis-decision-head"[\s\S]*id="discussion-collapse-0"[\s\S]*aria-expanded="true"/);
+  assert.match(multiDecisionBox, /class="analysis-reasons"/);
+  await p.element('discussion-collapse-0').onclick();
+  await flush();
+  const collapsedHtml = p.html();
+  const collapsedCard = collapsedHtml.slice(collapsedHtml.indexOf('<article class="decision-discussion"'), collapsedHtml.indexOf('</article>'));
+  const collapsedBox = collapsedCard.slice(collapsedCard.indexOf('<div class="analysis-decision'), collapsedCard.indexOf('<div class="discussion-disclosures">'));
+  assert.match(collapsedBox, /进攻 · 建议打/);
+  assert.match(collapsedBox, /id="discussion-collapse-0"[\s\S]*aria-expanded="false"/);
+  assert.doesNotMatch(collapsedBox, /class="analysis-reasons"/);
+  assert.match(collapsedCard, /追问该决策/);
+  assert.match(collapsedCard, /详细依据与局面/);
+  await p.element('discussion-collapse-0').onclick();
+  await flush();
+  assert.match(p.html().slice(p.html().indexOf('<div class="analysis-decision'), p.html().indexOf('<div class="discussion-disclosures">')), /class="analysis-reasons"/);
 
   p.element('decision-position').onchange({ target: { value: '0' } });
   assert.match(p.html(), /id="decision-current" >回到当前<\/button>/);
@@ -1444,12 +1486,13 @@ test('latest analysis stays visible after discarding (even during async save) an
   await flush();
   await flush();
 
-  // Player discards again -> latest analysis remains visible, no empty waiting state.
+  // Player discards again -> previous turn's analysis remains visible labeled "上次分析" (no contradictory "最新分析 + 非当前").
   p.state.lastStep = 16;
   p.state.turn = 2;
   p.state.selfHand = ['2m','3m','4m','5m','6m','7m','8m','9m','1s','2s','3s','4z','4z'];
   p.render();
-  assert.match(p.html(), /最新分析/);
+  assert.match(p.html(), /上次分析/);
+  assert.doesNotMatch(p.html(), /最新分析|非当前/);
   assert.match(p.html(), /第二份自动建议/);
   assert.doesNotMatch(p.html(), /等待轮到你出牌/);
   assert.match(p.html(), /id="decision-prev"[^>]*>上一次<\/button>/);
@@ -1462,12 +1505,23 @@ test('latest analysis stays visible after discarding (even during async save) an
   assert.doesNotMatch(p.html(), /id="decision-prev"/);
   assert.match(p.html(), /id="decision-current" >回到当前<\/button>/);
 
-  // Click "回到当前" -> returns to latest analysis and hides "回到当前".
+  // Click "回到当前" -> returns to last completed analysis and hides "回到当前".
   p.element('decision-current').onclick();
-  assert.match(p.html(), /最新分析/);
+  assert.match(p.html(), /上次分析/);
   assert.match(p.html(), /第二份自动建议/);
   assert.match(p.html(), /id="decision-prev"[^>]*>上一次<\/button>/);
   assert.match(p.html(), /id="decision-current" hidden>回到当前<\/button>/);
+
+  // When a new analysis starts, the prominent busy banner appears ABOVE the discussion card.
+  p.state.turn = p.state.selfSeat;
+  p.state.lastStep = 20;
+  p.state.selfHand = ['1m','2m','3m','4m','5m','6m','7m','8m','9m','1s','2s','3s','4z','4z'];
+  p.render();
+  p.fireTimer();
+  await flush();
+  const busyHtml = p.html();
+  assert.ok(busyHtml.indexOf('class="analysis-busy-banner') >= 0);
+  assert.ok(busyHtml.indexOf('class="analysis-busy-banner') < busyHtml.indexOf('<article class="decision-discussion'));
   p.destroy();
 
   // Remounting during the same live match restores the latest analysis of that match instead of showing waiting state.
@@ -1491,4 +1545,41 @@ test('latest analysis stays visible after discarding (even during async save) an
   assert.doesNotMatch(newMatch.html(), /第二份自动建议/);
   assert.match(newMatch.html(), /等待轮到你出牌/);
   newMatch.destroy();
+});
+
+test('first-turn automatic analysis continues after player discards early and renders result without waiting empty state', async () => {
+  const p = automaticPanel({
+    discussions: true,
+    turnProgress: { status: 'known', source: 'events', bySeat: [1, 1, 1, 1], reason: null }
+  });
+  p.position.contextIdentity = { matchId: 'live-early-discard', roundStartId: 'r1' };
+  await flush();
+
+  p.state.turn = p.state.selfSeat;
+  p.state.lastStep = 1;
+  p.render();
+  p.fireTimer();
+  await flush();
+  assert.match(p.html(), /正在分析，可继续对局/);
+
+  // Player discards BEFORE the very first analysis finishes.
+  p.state.turn = (p.state.selfSeat + 1) % 4;
+  p.state.lastStep = 2;
+  p.state.selfHand = p.state.selfHand.slice(0, 13);
+  p.render();
+  assert.match(p.html(), /正在分析，可继续对局/);
+  assert.doesNotMatch(p.html(), /等待轮到你出牌/);
+  assert.equal(p.messages.some(m => m.type === 'model:cancel'), false);
+
+  // Result arrives while opponents are acting -> displayed cleanly as "上次分析" with no stale live hints.
+  const late = modelResult();
+  late.result.decision.reasons = ['出牌后返回的建议'];
+  p.resolve(late);
+  await flush();
+  await flush();
+  assert.match(p.html(), /上次分析/);
+  assert.match(p.html(), /出牌后返回的建议/);
+  assert.doesNotMatch(p.html(), /等待轮到你出牌|正在分析，可继续对局/);
+  assert.equal(p.hints.at(-1), null);
+  p.destroy();
 });
