@@ -136,6 +136,7 @@ function mountPanel(options = {}) {
             preferences: { danger: true, efficiency: true, strategy: true, automatic: false, useModel: true, modelFromTurn: 1, interval: 8, limit: 20 },
             modes: { chat: { ready: true } },
             balanceProvider: options.balanceProvider === undefined ? { provider: 'deepseek', label: 'DeepSeek' } : options.balanceProvider,
+            ...(options.budgetStatus ? { budgetStatus: options.budgetStatus } : {}),
           });
         }
         if (message.type === 'model:balance') {
@@ -231,7 +232,7 @@ test('usage ring popover accumulates session/round tokens and fetches DeepSeek b
 
   assert.match(p.html(), /本会话已用 2\.5k tokens/);
   assert.match(p.html(), /本会话：输入 2k · 输出 500 · 缓存 60%/);
-  assert.match(p.html(), /估算费用：CNY 0\.004200/);
+  assert.match(p.html(), /本会话估算费用：CNY 0\.004200/);
 
   // Hovering usage ring fetches DeepSeek balance once.
   p.element('model-usage-wrap').onmouseenter();
@@ -258,5 +259,61 @@ test('usage ring popover shows unsupported guidance for non-whitelisted provider
   await flush();
   assert.equal(p.messages.filter(m => m.type === 'model:balance').length, 0);
   assert.match(p.html(), /当前供应商不支持通过普通 API Key 查余额/);
+  p.destroy();
+});
+
+test('usage ring links daily budget limits and triggers low-balance alert badge automatically when threshold is set', async () => {
+  const p = mountPanel({
+    budgetStatus: {
+      dailyCost: 10,
+      dailyTokens: 100000,
+      lowBalanceAlert: 5,
+      currency: 'CNY',
+      todayCost: 4.5,
+      todayTokens: 20000,
+    },
+    balance: {
+      ok: true,
+      supported: true,
+      provider: 'deepseek',
+      label: 'DeepSeek',
+      available: true,
+      currency: 'CNY',
+      totalBalance: 3.2,
+      toppedUpBalance: 3.2,
+      grantedBalance: 0,
+      balances: [{ currency: 'CNY', totalBalance: 3.2, toppedUpBalance: 3.2, grantedBalance: 0 }],
+      fetchedAt: Date.now(),
+    },
+  });
+  await flush();
+  await flush();
+
+  // Auto-fetched DeepSeek balance once because lowBalanceAlert is configured.
+  assert.equal(p.messages.filter(m => m.type === 'model:balance').length, 1);
+  assert.match(p.html(), /今日预算：45% 已用（剩余 55%）/);
+  assert.match(p.html(), /今日费用：CNY 4\.5000 \/ 10/);
+  assert.match(p.html(), /今日 Token：2万 \/ 10万/);
+  assert.match(p.html(), /class="analysis-usage-trigger is-warn"/);
+  assert.match(p.html(), /class="analysis-usage-badge"/);
+  assert.match(p.html(), /余额预警：剩余余额已低于阈值 CNY 5\.00/);
+
+  // Completing an analysis increments todayCost immediately and marks budget exceeded at >= 100%.
+  const runPromise = p.element('model-run').onclick({ isTrusted: true });
+  await flush();
+  p.resolveAnalyze({
+    ok: true,
+    model: 'deepseek-chat',
+    calls: 1,
+    elapsedMs: 300,
+    usage: { inputTokens: 85000, outputTokens: 2000, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0 },
+    cost: { currency: 'CNY', totalCost: 6.0 },
+    result: { danger: [], efficiency: [], decision: { action: 'attack', tile: '5z', reasons: ['切孤张'] }, limitations: [] },
+    localAnalysis: A.prepare(Snap.snapshot(p.state, { game: true, rivers: 'all', hand: true }), 'combined').data.localAnalysis,
+  });
+  await runPromise;
+  await flush();
+
+  assert.match(p.html(), /今日预算已达上限（自动分析已暂停）/);
   p.destroy();
 });

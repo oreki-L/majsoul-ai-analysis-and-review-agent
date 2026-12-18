@@ -169,6 +169,23 @@ async function inspectAllModes(stored) {
 }
 const BALANCE_CACHE_TTL_MS = 60000;
 const balanceCache = new Map();
+async function readBudgetStatus(chatCfg) {
+  const budget = chatCfg?.budget && typeof chatCfg.budget === 'object' ? chatCfg.budget : null;
+  const dailyCost = typeof budget?.dailyCost === 'number' && Number.isFinite(budget.dailyCost) && budget.dailyCost > 0 ? budget.dailyCost : null;
+  const dailyTokens = typeof budget?.dailyTokens === 'number' && Number.isFinite(budget.dailyTokens) && budget.dailyTokens > 0 ? budget.dailyTokens : null;
+  const lowBalanceAlert = typeof budget?.lowBalanceAlert === 'number' && Number.isFinite(budget.lowBalanceAlert) && budget.lowBalanceAlert > 0 ? budget.lowBalanceAlert : null;
+  const currency = typeof chatCfg?.pricing?.currency === 'string' && chatCfg.pricing.currency.trim() ? chatCfg.pricing.currency.trim() : null;
+  let todayCost = 0, todayTokens = 0;
+  if (typeof runStore?.summary === 'function') {
+    const dailySummary = await runStore.summary().catch(() => null);
+    const today = dailySummary?.today || {};
+    todayTokens = (today.inputTokens || 0) + (today.outputTokens || 0);
+    if (currency) {
+      todayCost = (today.costByCurrency?.[currency] || 0) + (today.approxByCurrency?.[currency] || 0);
+    }
+  }
+  return { dailyCost, dailyTokens, lowBalanceAlert, currency, todayCost, todayTokens };
+}
 async function fetchModelBalance(force = false) {
   const stored = await ext.storage.local.get(['modelConfig', 'analysisProviders', 'llmProfilesV1']);
   const chatCfg = savedProviderConfig(stored, 'chat');
@@ -358,6 +375,7 @@ ext.runtime.onMessage.addListener((message, sender, respond) => {
       const c = stored.modelConfig;
       const { chat, mjai, mjaiEngine, mjaiExplain, chatCfg } = await inspectAllModes(stored);
       const spec = MJModelEndpoint.balanceSpec(chatCfg);
+      const budgetStatus = await readBudgetStatus(chatCfg);
       respond({
         preferences: stored.analysisPreferences,
         enabled: !!c?.enabled,
@@ -368,7 +386,8 @@ ext.runtime.onMessage.addListener((message, sender, respond) => {
         workflow: c?.workflow || 'llm',
         engineProfile: c?.engineProfile || 'legacy',
         modes: { chat, mjai, mjaiEngine, mjaiExplain },
-        balanceProvider: spec ? { provider: spec.provider, label: spec.label } : null
+        balanceProvider: spec ? { provider: spec.provider, label: spec.label } : null,
+        budgetStatus
       });
     }).catch(() => respond({ enabled: false, provider: 'chat' })); return true;
   }

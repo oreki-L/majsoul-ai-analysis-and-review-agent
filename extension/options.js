@@ -355,11 +355,13 @@ function pricingFields() {
 function budgetFields() {
   const rawCost = $('budgetDailyCost')?.value?.trim() ?? '';
   const rawTokensW = $('budgetDailyTokensW')?.value?.trim() ?? '';
-  if (rawCost === '' && rawTokensW === '') return null;
+  const rawLowBalance = $('budgetLowBalanceAlert')?.value?.trim() ?? '';
+  if (rawCost === '' && rawTokensW === '' && rawLowBalance === '') return null;
   const dailyCost = rawCost === '' ? null : Number(rawCost);
   const tokensW = rawTokensW === '' ? null : Number(rawTokensW);
   const dailyTokens = tokensW === null ? null : (Number.isFinite(tokensW) ? Math.round(tokensW * 10000) : tokensW);
-  return { dailyCost, dailyTokens };
+  const lowBalanceAlert = rawLowBalance === '' ? null : Number(rawLowBalance);
+  return { dailyCost, dailyTokens, ...(lowBalanceAlert !== null ? { lowBalanceAlert } : {}) };
 }
 function fields(provider) {
   const endpointVal = $('endpoint').value.trim();
@@ -462,7 +464,7 @@ function show(provider) {
   updateEndpointHint();
   $('model').value = engine ? 'mjai' : (c.model || defaultPreset?.models?.[0] || ''); $('model').readOnly = engine;
   $('chatOptions').hidden = engine;
-  for (const id of ['timeoutSec', 'priceCurrency', 'priceMultiplier', 'fillRefPricing', 'budgetDailyCost', 'budgetDailyTokensW', ...Object.values(priceFields)]) {
+  for (const id of ['timeoutSec', 'priceCurrency', 'priceMultiplier', 'fillRefPricing', 'budgetDailyCost', 'budgetDailyTokensW', 'budgetLowBalanceAlert', ...Object.values(priceFields)]) {
     if ($(id)) $(id).disabled = engine;
   }
   $('thinking').checked = c.thinking === true;
@@ -473,6 +475,7 @@ function show(provider) {
   for (const [key, id] of Object.entries(priceFields)) $(id).value = typeof c.pricing?.[key] === 'number' ? String(c.pricing[key]) : '';
   if ($('budgetDailyCost')) $('budgetDailyCost').value = typeof c.budget?.dailyCost === 'number' ? String(c.budget.dailyCost) : '';
   if ($('budgetDailyTokensW')) $('budgetDailyTokensW').value = typeof c.budget?.dailyTokens === 'number' ? String(Math.round((c.budget.dailyTokens / 10000) * 1000) / 1000) : '';
+  if ($('budgetLowBalanceAlert')) $('budgetLowBalanceAlert').value = typeof c.budget?.lowBalanceAlert === 'number' ? String(c.budget.lowBalanceAlert) : '';
   if ($('refPricingHint')) $('refPricingHint').textContent = '按每百万 token 填写，未知项留空。';
   updateThinking();
   $('key').value = c.apiKey || ''; $('key').required = false;
@@ -592,6 +595,7 @@ $('config').onsubmit = async event => {
         if (c.budget.dailyCost !== null && (!Number.isFinite(c.budget.dailyCost) || c.budget.dailyCost <= 0)) throw new Error('每日费用上限须为大于 0 的数字；不限制请留空。');
         if (c.budget.dailyCost !== null && (!c.pricing.currency || c.pricing.input === null || c.pricing.output === null)) throw new Error('设置每日费用上限时请先填写币种、输入与输出价格（可点「填入参考价」）。');
         if (c.budget.dailyTokens !== null && (!Number.isFinite(c.budget.dailyTokens) || c.budget.dailyTokens <= 0)) throw new Error('每日 Token 上限须为大于 0 的数字；不限制请留空。');
+        if (c.budget.lowBalanceAlert !== undefined && c.budget.lowBalanceAlert !== null && (!Number.isFinite(c.budget.lowBalanceAlert) || c.budget.lowBalanceAlert <= 0)) throw new Error('余额预警阈值须为大于 0 的数字；不预警请留空。');
       }
     }
     if (!c.model.trim()) throw new Error('请填写模型名称。');

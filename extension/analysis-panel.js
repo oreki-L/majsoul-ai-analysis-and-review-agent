@@ -12,7 +12,7 @@
   let reviewOpen = false, reviewKey = '', reviewError = '', settingsError = '', connectionError = '';
   let onboardingSeen = false, modelPromptNeeded = false, modelPromptMessage = '', modelPromptTab = null;
   let modeStatus = null, modeNotice = '', modeSwitchBusy = false, lastSelfModeSwitchAt = 0;
-  let activeModelName = '', chatModelName = '', availableModels = [], modelListBusy = false, balanceProvider = null;
+  let activeModelName = '', chatModelName = '', availableModels = [], modelListBusy = false, balanceProvider = null, budgetStatus = null;
   const BALANCE_CLIENT_TTL_MS = 60000;
   const emptyUsageBucket = () => ({
     requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
@@ -55,6 +55,16 @@
     if (!response || response.actualProvider === 'local' || !response.usage) return;
     addUsageToBucket(sessionUsage, response);
     addUsageToBucket(roundUsage, response);
+    if (budgetStatus && typeof budgetStatus === 'object') {
+      const u = response.usage;
+      const addedTokens = (Number.isFinite(u.inputTokens) ? u.inputTokens : 0) + (Number.isFinite(u.outputTokens) ? u.outputTokens : 0);
+      if (addedTokens > 0) budgetStatus.todayTokens = (budgetStatus.todayTokens || 0) + addedTokens;
+      const c = response.cost;
+      if (budgetStatus.currency && c?.currency === budgetStatus.currency) {
+        const addedCost = Number.isFinite(c.totalCost) ? c.totalCost : (Number.isFinite(c.approxTotalCost) ? c.approxTotalCost : 0);
+        if (addedCost > 0) budgetStatus.todayCost = (budgetStatus.todayCost || 0) + addedCost;
+      }
+    }
   }
   function formatCompactTokens(value) {
     if (!Number.isFinite(value) || value <= 0) return '0';
@@ -928,6 +938,21 @@
       : null;
     const sessionCost = formatBucketCost(sessionUsage);
     const bal = balanceState.data;
+    const dailyCostLimit = Number.isFinite(budgetStatus?.dailyCost) && budgetStatus.dailyCost > 0 ? budgetStatus.dailyCost : null;
+    const dailyTokensLimit = Number.isFinite(budgetStatus?.dailyTokens) && budgetStatus.dailyTokens > 0 ? budgetStatus.dailyTokens : null;
+    const lowBalanceThreshold = Number.isFinite(budgetStatus?.lowBalanceAlert) && budgetStatus.lowBalanceAlert > 0 ? budgetStatus.lowBalanceAlert : null;
+    const todayCost = Number.isFinite(budgetStatus?.todayCost) ? budgetStatus.todayCost : 0;
+    const todayTokens = Number.isFinite(budgetStatus?.todayTokens) ? budgetStatus.todayTokens : 0;
+    const dailyCostRatio = dailyCostLimit !== null ? Math.min(100, Math.max(0, Math.round((todayCost / dailyCostLimit) * 100))) : null;
+    const dailyTokenRatio = dailyTokensLimit !== null ? Math.min(100, Math.max(0, Math.round((todayTokens / dailyTokensLimit) * 100))) : null;
+    const dailyBudgetRatio = dailyCostRatio !== null && dailyTokenRatio !== null
+      ? Math.max(dailyCostRatio, dailyTokenRatio)
+      : (dailyCostRatio !== null ? dailyCostRatio : dailyTokenRatio);
+    const dailyBudgetExceeded = (dailyCostLimit !== null && todayCost >= dailyCostLimit) || (dailyTokensLimit !== null && todayTokens >= dailyTokensLimit);
+    const isLowBalance = balanceState.status === 'ready' && !!bal && (
+      bal.available === false ||
+      (lowBalanceThreshold !== null && Number.isFinite(bal.totalBalance) && bal.totalBalance <= lowBalanceThreshold)
+    );
     const openRouterRatio = bal?.provider === 'openrouter' && Number.isFinite(bal.limit) && bal.limit > 0 && Number.isFinite(bal.used)
       ? Math.min(100, Math.max(0, Math.round((bal.used / bal.limit) * 100)))
       : null;
@@ -935,28 +960,37 @@
       ? Math.min(100, Math.max(0, Math.round((autoCalls / preferences.limit) * 100)))
       : null;
     const tokenRatio = totalTokens > 0 ? Math.min(100, Math.max(4, Math.round((totalTokens / 128000) * 100))) : 0;
-    const pct = openRouterRatio !== null ? openRouterRatio : autoLimitRatio !== null ? autoLimitRatio : tokenRatio;
-    const isWarn = pct >= 80 || (balanceState.status === 'ready' && bal?.available === false);
+    const pct = dailyBudgetRatio !== null ? dailyBudgetRatio : openRouterRatio !== null ? openRouterRatio : autoLimitRatio !== null ? autoLimitRatio : tokenRatio;
+    const isWarn = pct >= 80 || dailyBudgetExceeded || isLowBalance;
+    const hasAlertBadge = dailyBudgetExceeded || isLowBalance;
     const radius = 8.5;
     const circumference = +(2 * Math.PI * radius).toFixed(2);
     const offset = +(circumference * (1 - pct / 100)).toFixed(2);
     const modeLabel = currentModeValue === 'local' ? '纯规则' : currentModeValue === 'mjai-engine' ? '本地 Mortal' : currentModeValue === 'mjai-explain' ? 'Mortal + LLM' : '纯 LLM';
     const headerModel = sessionUsage.lastModel || activeModelName || modeLabel;
-    const headline = openRouterRatio !== null
-      ? `${openRouterRatio}% 已用（剩余 ${100 - openRouterRatio}%）`
-      : autoLimitRatio !== null && autoCalls > 0
-        ? `本局自动 ${autoCalls}/${preferences.limit} 次（${autoLimitRatio}%）`
-        : totalTokens > 0
-          ? `本会话已用 ${formatCompactTokens(totalTokens)} tokens`
-          : '本会话尚无模型调用';
+    const headline = dailyBudgetExceeded
+      ? '今日预算已达上限（自动分析已暂停）'
+      : dailyBudgetRatio !== null
+        ? `今日预算：${dailyBudgetRatio}% 已用（剩余 ${100 - dailyBudgetRatio}%）`
+        : openRouterRatio !== null
+          ? `${openRouterRatio}% 已用（剩余 ${100 - openRouterRatio}%）`
+          : autoLimitRatio !== null && autoCalls > 0
+            ? `本局自动 ${autoCalls}/${preferences.limit} 次（${autoLimitRatio}%）`
+            : totalTokens > 0
+              ? `本会话已用 ${formatCompactTokens(totalTokens)} tokens`
+              : '本会话尚无模型调用';
+    const budgetCur = budgetStatus?.currency || '';
+    const formatWan = n => (Math.round((n / 10000) * 100) / 100) + '万';
     const usageLines = [
+      dailyCostLimit !== null ? `今日费用：${budgetCur ? budgetCur + ' ' : ''}${todayCost.toFixed(4)} / ${dailyCostLimit}` : '',
+      dailyTokensLimit !== null ? `今日 Token：${formatWan(todayTokens)} / ${formatWan(dailyTokensLimit)}` : '',
       totalTokens > 0
         ? `本会话：输入 ${formatCompactTokens(sessionUsage.inputTokens)} · 输出 ${formatCompactTokens(sessionUsage.outputTokens)}${cacheHit !== null ? ` · 缓存 ${cacheHit}%` : ''}`
-        : '触发一次模型分析后将自动累计 token 与费用',
+        : (dailyBudgetRatio === null ? '触发一次模型分析后将自动累计 token 与费用' : ''),
       roundUsage.requests > 0
         ? `本小局：${roundUsage.requests} 次请求 · ${formatCompactTokens(roundTokens)} tokens`
         : (preferences.useModel && preferences.automatic ? `本小局自动上限：${autoCalls} / ${preferences.limit} 次` : ''),
-      sessionUsage.requests > 0 ? `估算费用：${sessionCost || '未配置模型单价'}` : ''
+      sessionUsage.requests > 0 ? `本会话估算费用：${sessionCost || '未配置模型单价'}` : ''
     ].filter(Boolean);
     let balanceHtml = '';
     if (!available) {
@@ -968,14 +1002,15 @@
     } else if (balanceState.status === 'error' && !bal) {
       balanceHtml = `<p class="analysis-usage-warn">${escape(balanceState.error || '查询余额失败。')}</p>`;
     } else if (bal) {
+      const balCurrency = bal.currency || (bal.provider === 'openrouter' ? 'USD' : 'CNY');
       if (bal.provider === 'openrouter') {
         const primary = Number.isFinite(bal.totalBalance)
-          ? `${formatMoney(bal.currency || 'USD', bal.totalBalance)}${Number.isFinite(bal.limit) ? ` / ${formatMoney(bal.currency || 'USD', bal.limit)}` : ''}`
-          : (Number.isFinite(bal.used) ? `已用 ${formatMoney(bal.currency || 'USD', bal.used)}（未设上限）` : '未知');
-        balanceHtml = `<div class="analysis-usage-balance-main"><span>${escape(bal.label)} 剩余额度</span><strong${bal.available === false ? ' class="is-warn"' : ''}>${escape(primary)}</strong></div>`
-          + (Number.isFinite(bal.used) && Number.isFinite(bal.totalBalance) ? `<p class="analysis-usage-sub">Key 累计已用 ${escape(formatMoney(bal.currency || 'USD', bal.used))}</p>` : '');
+          ? `${formatMoney(balCurrency, bal.totalBalance)}${Number.isFinite(bal.limit) ? ` / ${formatMoney(balCurrency, bal.limit)}` : ''}`
+          : (Number.isFinite(bal.used) ? `已用 ${formatMoney(balCurrency, bal.used)}（未设上限）` : '未知');
+        balanceHtml = `<div class="analysis-usage-balance-main"><span>${escape(bal.label)} 剩余额度</span><strong${isLowBalance ? ' class="is-warn"' : ''}>${escape(primary)}</strong></div>`
+          + (Number.isFinite(bal.used) && Number.isFinite(bal.totalBalance) ? `<p class="analysis-usage-sub">Key 累计已用 ${escape(formatMoney(balCurrency, bal.used))}</p>` : '');
       } else {
-        const primary = Number.isFinite(bal.totalBalance) ? formatMoney(bal.currency || 'CNY', bal.totalBalance) : '未知';
+        const primary = Number.isFinite(bal.totalBalance) ? formatMoney(balCurrency, bal.totalBalance) : '未知';
         const extras = [];
         if (Number.isFinite(bal.toppedUpBalance)) extras.push(`充值 ${bal.toppedUpBalance.toFixed(2)}`);
         if (Number.isFinite(bal.grantedBalance)) extras.push(`赠金 ${bal.grantedBalance.toFixed(2)}`);
@@ -983,20 +1018,29 @@
           ? bal.balances.filter(item => item.currency !== bal.currency && Number.isFinite(item.totalBalance))
           : [];
         if (otherCurrencies.length) extras.push(...otherCurrencies.map(item => formatMoney(item.currency, item.totalBalance)));
-        balanceHtml = `<div class="analysis-usage-balance-main"><span>${escape(bal.label)} 剩余余额</span><strong${bal.available === false ? ' class="is-warn"' : ''}>${escape(primary)}${bal.available === false ? '（不可用）' : ''}</strong></div>`
+        balanceHtml = `<div class="analysis-usage-balance-main"><span>${escape(bal.label)} 剩余余额</span><strong${isLowBalance ? ' class="is-warn"' : ''}>${escape(primary)}${bal.available === false ? '（不可用）' : ''}</strong></div>`
           + (extras.length ? `<p class="analysis-usage-sub">${escape(extras.join(' · '))}</p>` : '');
+      }
+      if (isLowBalance) {
+        const alertText = bal.available === false
+          ? '余额预警：当前账户余额不可用，请及时充值。'
+          : `余额预警：剩余余额已低于阈值 ${formatMoney(balCurrency, lowBalanceThreshold)}。`;
+        balanceHtml += `<p class="analysis-usage-warn">${escape(alertText)}</p>`;
+      } else if (lowBalanceThreshold !== null) {
+        balanceHtml += `<p class="analysis-usage-note">已设预警阈值：${escape(formatMoney(balCurrency, lowBalanceThreshold))}</p>`;
       }
       if (balanceState.error) balanceHtml += `<p class="analysis-usage-warn">${escape(balanceState.error)}</p>`;
     } else {
-      balanceHtml = `<p class="analysis-usage-note">悬停或点击刷新查询 ${escape(balanceProvider.label)} 剩余额度</p>`;
+      balanceHtml = `<p class="analysis-usage-note">悬停或点击刷新查询 ${escape(balanceProvider.label)} 剩余额度${lowBalanceThreshold !== null ? `（预警阈值 ${escape(lowBalanceThreshold)}）` : ''}</p>`;
     }
-    const triggerLabel = `用量与剩余额度：${headline}`;
+    const triggerLabel = `用量与剩余额度：${headline}${isLowBalance ? ' · 余额预警' : ''}`;
     return `<span class="analysis-usage-wrap" id="model-usage-wrap">
       <button type="button" id="model-usage-trigger" class="analysis-usage-trigger${isWarn ? ' is-warn' : ''}" aria-label="${escape(triggerLabel)}" aria-describedby="model-usage-popover">
         <svg class="analysis-usage-ring" width="18" height="18" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
           <circle class="analysis-usage-track" cx="11" cy="11" r="${radius}" fill="none" stroke-width="2.4"/>
           <circle class="analysis-usage-arc" cx="11" cy="11" r="${radius}" fill="none" stroke-width="2.4" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" stroke-linecap="round" transform="rotate(-90 11 11)"/>
         </svg>
+        ${hasAlertBadge ? '<span class="analysis-usage-badge" aria-hidden="true"></span>' : ''}
       </button>
       <div class="analysis-usage-popover" id="model-usage-popover" role="tooltip">
         <div class="analysis-usage-head">
@@ -1004,7 +1048,7 @@
           ${available && balanceProvider ? `<button type="button" id="model-balance-refresh" class="analysis-usage-refresh" ${balanceState.loading ? 'disabled' : ''}>${balanceState.loading ? '查询中…' : '刷新余额'}</button>` : ''}
         </div>
         <div class="analysis-usage-section">
-          <strong class="analysis-usage-headline">${escape(headline)}</strong>
+          <strong class="analysis-usage-headline${dailyBudgetExceeded ? ' is-warn' : ''}">${escape(headline)}</strong>
           ${usageLines.map(line => `<p class="analysis-usage-sub">${escape(line)}</p>`).join('')}
         </div>
         <div class="analysis-usage-section analysis-usage-balance">${balanceHtml}</div>
@@ -1053,11 +1097,15 @@
       const nextBalanceProvider = status?.balanceProvider && typeof status.balanceProvider === 'object' ? status.balanceProvider : null;
       if (nextBalanceProvider?.provider !== balanceProvider?.provider) resetBalanceState();
       balanceProvider = nextBalanceProvider;
+      budgetStatus = status?.budgetStatus && typeof status.budgetStatus === 'object' ? { ...status.budgetStatus } : null;
       if (enabled !== !!status?.enabled || provider !== nextProvider) { result = null; preparationKey = ''; preparation = null; }
       if (!preferencesLoaded) { preferences = { ...defaults(), ...status?.preferences }; preferencesLoaded = true; task = selectedTask(); }
       provider = nextProvider;
       enabled = !!status?.enabled;
       if (status?.modes && typeof status.modes === 'object') modeStatus = status.modes;
+      if (enabled && balanceProvider && Number.isFinite(budgetStatus?.lowBalanceAlert) && budgetStatus.lowBalanceAlert > 0 && balanceState.status === 'idle') {
+        requestBalance(false);
+      }
       if (enabled) {
         markOnboardingSeen();
         if (!modelPromptMessage || (modelPromptTab && modeStatus?.[modelPromptTab]?.ready === true)) {
@@ -1097,7 +1145,7 @@
     lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
     officialReport = null; officialError = '';
     hooks.onHints?.(null); globalResult = null; discussionRecords = []; currentDiscussionId = null; selectedDecisionId = null; discussionLoaded = false;
-    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; resetBalanceState();
+    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; budgetStatus = null; resetBalanceState();
     // Block requests using the previous configuration while status is refreshed.
     enabled = false;
     refresh(); repaint?.();
@@ -1124,7 +1172,7 @@
     connected = false; enabled = false; busy = false; result = null; failure = ''; settingsError = ''; connectionError = ''; preview = false; provider = 'chat'; workflow = 'llm'; interruptedRound = null;
     onboardingSeen = readOnboardingSeen(); modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null;
     modeStatus = null; modeNotice = ''; modeSwitchBusy = false; lastSelfModeSwitchAt = 0;
-    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; sessionUsage = emptyUsageBucket(); roundUsage = emptyUsageBucket(); resetBalanceState();
+    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; budgetStatus = null; sessionUsage = emptyUsageBucket(); roundUsage = emptyUsageBucket(); resetBalanceState();
     globalResult = null; globalFailure = ''; pendingAutomatic = false; questionDraft = '';
     discussionRecords = []; currentDiscussionId = null; latestCommittedId = 0; discussionLoaded = false; discussionBusy = null; discussionError = ''; discussionDrafts.clear(); historyOpen = false; selectedDecisionId = null;
     reviewOpen = false; reviewKey = ''; reviewError = '';
@@ -1294,6 +1342,15 @@
       ${failureHtml(globalFailure, 'global')}
       </section>`;
     const showLiveWarning = context?.mode === 'live' && !liveAnalysisReady() && (Boolean(current.round) || ['uncertain', 'recovering'].includes(context?.health?.state));
+    const liveHealthState = context?.mode === 'live' ? context?.health?.state : null;
+    const isRecovering = liveHealthState === 'recovering';
+    const liveWarningTitle = isRecovering ? '正在同步局面' : '当前局面待确认';
+    const liveWarningDetail = isRecovering
+      ? '请等待游戏同步完成，核对通过后自动恢复分析。'
+      : liveHealthState === 'uncertain'
+        ? '分析已暂停，请先等待游戏自动重连；若持续失败，请使用游戏内重连或刷新页面。'
+        : '自动分析已暂停，已有建议仅供回看。';
+    const emptyWillShowWarning = !r && !busy && !hasSavedCard && showLiveWarning;
     const headingText = result?.position?.round ? `${['东','南','西','北'][result.position.round.wind]}${result.position.round.index + 1}局` : current.round ? roundLabel : '';
     const showHeading = !!(headingText && (!hasSavedCard || r));
     const riichiList = (current.riichiLabels || []).filter(Boolean);
@@ -1301,11 +1358,12 @@
       ? `<span class="analysis-riichi-group" role="status" aria-label="立直提示">${riichiList.map(label => `<span class="analysis-riichi"><span class="analysis-riichi-dot" aria-hidden="true"></span>${escape(label)}立直</span>`).join('')}</span>`
       : '';
     const busyHtml = busy ? `<div class="analysis-busy-banner${live ? ' is-live' : ''}" role="status" aria-live="polite"><span class="analysis-busy-dot" aria-hidden="true"></span><span>${discussionBusy ? '正在回答该决策的追问，可继续对局。' : live ? '正在分析，可继续对局。' : '正在分析中…'}</span></div>` : '';
+    const emptyTitle = showLiveWarning ? liveWarningTitle : !current.round ? '等待开局数据' : preferences.automatic ? '等待轮到你出牌' : '点击下方按钮开始分析';
+    const emptyDesc = showLiveWarning ? liveWarningDetail : !current.round ? '进入对局或打开牌谱后自动采集局面。' : !hasFeatures() ? '请在分析设置中开启至少一项维度。' : preferences.useModel && !enabled ? '请在模型设置中接入并开启模型。' : '';
     const markup = `<section class="analysis" aria-label="模型分析">
       <div class="analysis-main-only">
       ${inLiveMatch ? '' : modeControls}
-      ${showLiveWarning ? `<p class="warn analysis-banner" role="status">${context?.health?.state === 'recovering' ? '正在同步局面，分析已暂停。' : '当前局面待确认，自动分析已暂停；已有建议仅供回看。'}</p>` : ''}
-      ${context?.mode === 'live' && ['uncertain', 'recovering'].includes(context?.health?.state) ? `<p class="analysis-meta muted">${context.health.state === 'recovering' ? '请等待游戏同步完成，分析将在局面核对通过后恢复。' : '请先等待游戏自动重连。若游戏持续提示连接失败，请使用游戏内重连或刷新页面；恢复后会重新核对局面。'}</p>` : ''}
+      ${showLiveWarning && !emptyWillShowWarning ? `<div class="analysis-sync-banner" role="status"><strong class="warn">${liveWarningTitle}</strong><p class="analysis-meta muted">${liveWarningDetail}</p></div>` : ''}
       ${context?.mode === 'live' && interruptedRound !== null && liveAnalysisReady() ? '<p class="analysis-meta muted" role="status">局面已重新确认。若游戏仍显示连接错误，请按游戏提示重连或刷新页面；插件无法关闭游戏弹窗。</p>' : ''}
       ${busyHtml || (!showHeading && riichiHtml) ? `<div class="analysis-top-status">${busyHtml}${!showHeading ? riichiHtml : ''}</div>` : ''}
       ${replayControls}${discussionHtml()}
@@ -1313,7 +1371,7 @@
       <div class="analysis-main" role="status" aria-live="polite">
       ${stale && r ? `<p class="analysis-meta muted">上一份已完成建议 · ${escape(previousLabel)} · 旧结果，仅供回看；暂无当前可用建议。</p>` : ''}
       ${stale && !r && !activeDiscussion ? '<p class="warn analysis-stale">暂无当前可用建议</p>' : ''}
-      ${r ? `<div class="analysis-decision${decisionReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(result)}</span>${r.decision.tile ? face(r.decision.tile) : ''}<span class="analysis-decision-head-end">${decisionModelControlHtml(result, { id: 'decision-model-select', interactive: isLlmModelSwitchable() && result.actualProvider !== 'local' })}<button type="button" id="decision-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!decisionReasonsCollapsed}" title="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${!decisionReasonsCollapsed || (result.engine?.action?.type && result.engine.action.type !== 'dahai') ? engineActionHtml(result) : ''}${decisionReasonsCollapsed ? '' : reasonsBlockHtml(r.decision.reasons, '请结合当前局面判断。')}</div>${!decisionReasonsCollapsed || (result.explanation && result.explanation.status !== 'completed') ? explanationHtml(result) : ''}${candidateHtml}` : busy || hasSavedCard ? '' : `<div class="analysis-empty"><div class="analysis-empty-head"><strong>${!current.round ? '等待开局数据' : preferences.automatic ? '等待轮到你出牌' : '点击下方按钮开始分析'}</strong>${isLlmModelSwitchable() ? decisionModelControlHtml(null, { id: 'empty-model-select', interactive: true }) : ''}</div>${!current.round ? '<p class="muted">进入对局或打开牌谱后自动采集局面。</p>' : !hasFeatures() ? '<p class="muted">请在分析设置中开启至少一项维度。</p>' : preferences.useModel && !enabled ? '<p class="muted">请在模型设置中接入并开启模型。</p>' : ''}</div>`}
+      ${r ? `<div class="analysis-decision${decisionReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(result)}</span>${r.decision.tile ? face(r.decision.tile) : ''}<span class="analysis-decision-head-end">${decisionModelControlHtml(result, { id: 'decision-model-select', interactive: isLlmModelSwitchable() && result.actualProvider !== 'local' })}<button type="button" id="decision-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!decisionReasonsCollapsed}" title="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${!decisionReasonsCollapsed || (result.engine?.action?.type && result.engine.action.type !== 'dahai') ? engineActionHtml(result) : ''}${decisionReasonsCollapsed ? '' : reasonsBlockHtml(r.decision.reasons, '请结合当前局面判断。')}</div>${!decisionReasonsCollapsed || (result.explanation && result.explanation.status !== 'completed') ? explanationHtml(result) : ''}${candidateHtml}` : busy || hasSavedCard ? '' : `<div class="analysis-empty${showLiveWarning ? ' is-warning' : ''}"><div class="analysis-empty-head"><strong${showLiveWarning ? ' class="warn"' : ''}>${emptyTitle}</strong>${isLlmModelSwitchable() ? decisionModelControlHtml(null, { id: 'empty-model-select', interactive: true }) : ''}</div>${emptyDesc ? `<p class="muted">${emptyDesc}</p>` : ''}</div>`}
       ${!replay && (current.phase === 'ended' || context?.mode === 'history') ? '<p class="muted">历史或结算局面 · 仅作复盘</p>' : ''}
       ${failureHtml(failure, 'automatic')}
       </div>
