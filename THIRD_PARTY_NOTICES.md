@@ -1,6 +1,6 @@
 # 参考资料与资源说明
 
-项目源码与当前原创SVG牌面使用 [MIT License](LICENSE)。Agent 扩展捆绑以下第三方运行库；不捆绑第三方字体文件或游戏资源。项目名称中的“雀魂 / Mahjong Soul”用于说明适用游戏，相关商标与游戏资产归各自权利人所有。本项目非官方，与游戏发行方及以下项目无隶属或合作关系。
+项目源码使用 [MIT License](LICENSE)；牌面 SVG 基于 [FluffyStuff/riichi-mahjong-tiles](https://github.com/FluffyStuff/riichi-mahjong-tiles/tree/26e127ba2117f45cdce5ea0225748cc0cfad3169)（CC0 1.0 Universal 公有领域）的 `Regular` 浅色矢量图预处理合成（详见 [extension/tiles/SOURCE.md](extension/tiles/SOURCE.md)）。Agent 扩展捆绑以下第三方运行库；不捆绑第三方字体文件或游戏资源。项目名称中的“雀魂 / Mahjong Soul”用于说明适用游戏，相关商标与游戏资产归各自权利人所有。本项目非官方，与游戏发行方及以下项目无隶属或合作关系。
 
 ## 分发的第三方代码
 
