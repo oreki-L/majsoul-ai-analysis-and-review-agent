@@ -176,16 +176,20 @@ async function readBudgetStatus(chatCfg) {
   const lowBalanceAlert = typeof budget?.lowBalanceAlert === 'number' && Number.isFinite(budget.lowBalanceAlert) && budget.lowBalanceAlert > 0 ? budget.lowBalanceAlert : null;
   const currency = typeof chatCfg?.pricing?.currency === 'string' && chatCfg.pricing.currency.trim() ? chatCfg.pricing.currency.trim() : null;
   const pricingReady = Boolean(currency && typeof chatCfg?.pricing?.input === 'number' && Number.isFinite(chatCfg.pricing.input) && typeof chatCfg?.pricing?.output === 'number' && Number.isFinite(chatCfg.pricing.output));
+  const refMatch = !pricingReady && typeof MJModelEndpoint.lookupReferencePricing === 'function'
+    ? MJModelEndpoint.lookupReferencePricing(chatCfg?.model, '', chatCfg?.endpoint)
+    : null;
+  const effectiveCurrency = currency || refMatch?.pricing?.currency || null;
   let todayCost = 0, todayTokens = 0;
   if (typeof runStore?.summary === 'function') {
     const dailySummary = await runStore.summary().catch(() => null);
     const today = dailySummary?.today || {};
     todayTokens = (today.inputTokens || 0) + (today.outputTokens || 0);
-    if (currency) {
-      todayCost = (today.costByCurrency?.[currency] || 0) + (today.approxByCurrency?.[currency] || 0);
+    if (effectiveCurrency) {
+      todayCost = (today.costByCurrency?.[effectiveCurrency] || 0) + (today.approxByCurrency?.[effectiveCurrency] || 0);
     }
   }
-  return { dailyCost, dailyTokens, lowBalanceAlert, currency, pricingReady, todayCost, todayTokens };
+  return { dailyCost, dailyTokens, lowBalanceAlert, currency: effectiveCurrency, pricingReady, hasReferencePricing: !!refMatch, todayCost, todayTokens };
 }
 async function fetchModelBalance(force = false) {
   const stored = await ext.storage.local.get(['modelConfig', 'analysisProviders', 'llmProfilesV1']);
@@ -479,17 +483,29 @@ ext.runtime.onMessage.addListener((message, sender, respond) => {
       const parseOptPos = (value, label) => {
         if (value === null || value === undefined || value === '') return null;
         const n = Number(value);
-        if (!Number.isFinite(n) || n <= 0) throw new Error(`${label}须为大于 0 的数字；不限制请留空。`);
-        return n;
+        if (!Number.isFinite(n) || n < 0) throw new Error(`${label}须为非负数字；留空或填 0 表示不限。`);
+        return n === 0 ? null : n;
       };
       const dailyCost = parseOptPos(raw.dailyCost, '每日费用上限');
       const dailyTokensRaw = parseOptPos(raw.dailyTokens, '每日 Token 上限');
       const dailyTokens = dailyTokensRaw !== null ? Math.round(dailyTokensRaw) : null;
       const lowBalanceAlert = parseOptPos(raw.lowBalanceAlert, '余额预警阈值');
+      let appliedPricing = null, appliedReferenceLabel = null;
       if (dailyCost !== null) {
         const p = chatCfg.pricing || {};
-        if (!p.currency || typeof p.input !== 'number' || !Number.isFinite(p.input) || typeof p.output !== 'number' || !Number.isFinite(p.output)) {
-          return { ok: false, error: '设置每日费用上限需先在模型配置中填写币种与输入/输出单价。' };
+        const hasPricing = Boolean(p.currency && typeof p.input === 'number' && Number.isFinite(p.input) && typeof p.output === 'number' && Number.isFinite(p.output));
+        if (!hasPricing) {
+          const ref = typeof MJModelEndpoint.lookupReferencePricing === 'function'
+            ? MJModelEndpoint.lookupReferencePricing(chatCfg.model, '', chatCfg.endpoint)
+            : null;
+          if (!ref) {
+            return { ok: false, error: `未知模型「${chatCfg.model || '当前模型'}」，设置每日费用上限需先在模型配置中手动填写币种与输入/输出单价。` };
+          }
+          appliedPricing = {
+            ...ref.pricing,
+            ...(typeof p.multiplier === 'number' && Number.isFinite(p.multiplier) && p.multiplier !== 1 ? { multiplier: p.multiplier } : {})
+          };
+          appliedReferenceLabel = ref.label;
         }
       }
       const nextBudget = (dailyCost === null && dailyTokens === null && lowBalanceAlert === null)
@@ -500,6 +516,7 @@ ext.runtime.onMessage.addListener((message, sender, respond) => {
         const copy = { ...cfg };
         if (nextBudget) copy.budget = nextBudget;
         else delete copy.budget;
+        if (appliedPricing) copy.pricing = { ...appliedPricing };
         return copy;
       };
       const patch = {};
@@ -528,7 +545,7 @@ ext.runtime.onMessage.addListener((message, sender, respond) => {
       budgetUpdateUntil = Date.now() + 3000;
       await ext.storage.local.set(patch);
       const budgetStatus = await readBudgetStatus(updatedChatCfg);
-      return { ok: true, budgetStatus };
+      return { ok: true, budgetStatus, ...(appliedReferenceLabel ? { appliedReferencePricing: appliedReferenceLabel } : {}) };
     })().then(respond).catch(e => respond({ ok: false, error: e?.message || '保存预算设置失败。' }));
     return true;
   }

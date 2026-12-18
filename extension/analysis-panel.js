@@ -24,6 +24,20 @@
   let usageBudgetSaving = false, usageBudgetError = '', usageBudgetSavedNote = '';
   let usageBudgetDraft = { dailyCost: '', dailyTokensW: '', lowBalanceAlert: '' };
   let usageBudgetDirty = false;
+  let balanceAlertDismissedKey = '';
+  function getLowBalanceAlert() {
+    const bal = balanceState.data;
+    if (balanceState.status !== 'ready' || !bal) return null;
+    const threshold = Number.isFinite(budgetStatus?.lowBalanceAlert) && budgetStatus.lowBalanceAlert > 0 ? budgetStatus.lowBalanceAlert : null;
+    const isLow = bal.available === false || (threshold !== null && Number.isFinite(bal.totalBalance) && bal.totalBalance <= threshold);
+    if (!isLow) return null;
+    const currency = bal.currency || (bal.provider === 'openrouter' ? 'USD' : 'CNY');
+    const key = `${bal.provider || ''}|${bal.available === false ? '0' : '1'}|${bal.totalBalance ?? ''}|${threshold ?? ''}`;
+    const text = bal.available === false
+      ? `${bal.label || '模型'}余额不可用，请充值`
+      : `${bal.label || '模型'}余额偏低（${formatMoney(currency, bal.totalBalance)}）`;
+    return { key, text, currency, threshold, bal };
+  }
   function syncUsageBudgetDraft() {
     usageBudgetDraft = {
       dailyCost: Number.isFinite(budgetStatus?.dailyCost) && budgetStatus.dailyCost > 0 ? String(budgetStatus.dailyCost) : '',
@@ -40,8 +54,8 @@
     const parseOpt = (raw, label) => {
       if (raw === '') return null;
       const n = Number(raw);
-      if (!Number.isFinite(n) || n <= 0) throw new Error(`${label}须为大于 0 的数字，留空表示不限。`);
-      return n;
+      if (!Number.isFinite(n) || n < 0) throw new Error(`${label}须为非负数字，留空或填 0 表示不限。`);
+      return n === 0 ? null : n;
     };
     let dailyCost, tokensW, lowBalanceAlert;
     try {
@@ -73,7 +87,10 @@
           budgetStatus = { ...response.budgetStatus };
         }
         syncUsageBudgetDraft();
-        usageBudgetSavedNote = '已保存并同步到扩展设置';
+        balanceAlertDismissedKey = '';
+        usageBudgetSavedNote = response.appliedReferencePricing
+          ? `已保存（自动套用 ${response.appliedReferencePricing} 参考价）`
+          : '已保存并同步到扩展设置';
         if (balanceProvider && Number.isFinite(budgetStatus?.lowBalanceAlert) && budgetStatus.lowBalanceAlert > 0 && balanceState.status === 'idle') {
           requestBalance(false);
         }
@@ -90,6 +107,7 @@
   }
   function resetBalanceState() {
     balanceRequestSeq++;
+    balanceAlertDismissedKey = '';
     balanceState = { status: 'idle', data: null, error: '', loading: false, fetchedAt: 0 };
   }
   function addUsageToBucket(bucket, response) {
@@ -1500,13 +1518,15 @@
     const previewOutputHtml = preview
       ? (error ? `<p class="${current.round ? 'warn' : 'muted'}">${escape(error)}</p>` : `<pre>${escape(payload)}</pre>`)
       : (error && current.round ? `<p class="warn">${escape(error)}</p>` : '');
-    const settings = `${inLiveMatch ? modeControls : ''}<div class="analysis-settings-actions"><button id="model-refresh" ${!available ? 'disabled' : ''}>刷新状态</button></div>${settingsError ? `<p class="warn analysis-settings-error" role="status">${escape(settingsError)}</p>` : ''}
+    const settings = `<div class="analysis-settings-panel">${inLiveMatch ? modeControls : ''}
       <div class="analysis-feature-head"><span>分析维度</span><button type="button" id="model-preset" ${preferences.danger && preferences.efficiency && preferences.strategy ? 'disabled' : ''}>全开</button></div>
       <div class="analysis-feature-group" role="group" aria-label="分析维度">
-      ${[['danger', '危险牌提示'], ['efficiency', '手牌建议'], ['strategy', '攻守建议']].map(([key, label]) => `<label><input id="feature-${key}" type="checkbox" ${preferences[key] ? 'checked' : ''}> ${label}</label>`).join('')}
+      ${[['danger', '危险牌提示'], ['efficiency', '手牌建议'], ['strategy', '攻守建议']].map(([key, label]) => `<label><input id="feature-${key}" type="checkbox" ${preferences[key] ? 'checked' : ''}><span>${label}</span></label>`).join('')}
       </div>
-      ${preferences.useModel && provider === 'mjai' ? '<p class="muted">本地 mjai：使用公开牌局、自家手牌和动作记录；仅接受四麻中可验证的局面与动作；不会自动打牌。</p>' : ''}
-      <div class="analysis-tools-row"><div class="analysis-calibration"><button title="${current.hintsReady ? '首次使用需校准手牌位置，可随时重校。' : '进入游戏牌桌后可校准手牌提示。'}" id="analysis-calibrate" ${current.hintsReady ? '' : 'disabled'}>${current.hintsCalibrated ? '重新校准手牌提示' : '校准手牌提示'}</button></div><button id="model-preview">${preview ? '收起' : '查看'}分析数据</button></div>${previewOutputHtml}`;
+      ${preferences.useModel && provider === 'mjai' ? '<p class="muted analysis-settings-note">本地 mjai：使用公开牌局、自家手牌和动作记录；仅接受四麻中可验证的局面与动作；不会自动打牌。</p>' : ''}
+      <div class="analysis-tools-row"><div class="analysis-calibration"><button type="button" title="${current.hintsReady ? '首次使用需校准手牌位置，可随时重校。' : '进入游戏牌桌后可校准手牌提示。'}" id="analysis-calibrate" ${current.hintsReady ? '' : 'disabled'}>${current.hintsCalibrated ? '重新校准手牌提示' : '校准手牌提示'}</button></div></div>
+      ${settingsError ? `<p class="warn analysis-settings-error" role="status">${escape(settingsError)}</p>` : ''}
+      <details data-section="debug" class="analysis-settings-debug" ${detailsState.debug || preview ? 'open' : ''}><summary>调试与数据预览</summary><div class="analysis-settings-debug-body"><button type="button" id="model-preview">${preview ? '收起' : '查看'}分析数据</button>${previewOutputHtml}</div></details></div>`;
     const globalBusy = busy && !pendingAutomatic && !discussionBusy;
     const savedRound = globalResult?.position.round;
     const savedPosition = globalResult ? [globalResult.position.source === 'replay' ? '牌谱' : globalResult.position.source === 'live' ? '实时' : '历史',
@@ -1542,9 +1562,14 @@
     const busyHtml = busy ? `<div class="analysis-busy-banner${live ? ' is-live' : ''}" role="status" aria-live="polite"><span class="analysis-busy-dot" aria-hidden="true"></span><span>${discussionBusy ? '正在回答该决策的追问，可继续对局。' : live ? '正在分析，可继续对局。' : '正在分析中…'}</span></div>` : '';
     const emptyTitle = showLiveWarning ? liveWarningTitle : !current.round ? '等待开局数据' : preferences.automatic ? '等待轮到你出牌' : '点击下方按钮开始分析';
     const emptyDesc = showLiveWarning ? liveWarningDetail : !current.round ? '进入对局或打开牌谱后自动采集局面。' : !hasFeatures() ? '请在分析设置中开启至少一项维度。' : preferences.useModel && !enabled ? '请在模型设置中接入并开启模型。' : '';
+    const lowBalanceAlert = getLowBalanceAlert();
+    const balanceAlertHtml = lowBalanceAlert && balanceAlertDismissedKey !== lowBalanceAlert.key
+      ? `<div class="analysis-balance-alert" id="model-balance-alert" role="alert"><span>${escape(lowBalanceAlert.text)}</span><button type="button" id="balance-alert-dismiss" class="analysis-balance-alert-btn" aria-label="解除余额预警">解除</button></div>`
+      : '';
     const markup = `<section class="analysis" aria-label="模型分析">
       <div class="analysis-main-only">
       ${inLiveMatch ? '' : modeControls}
+      ${balanceAlertHtml}
       ${showLiveWarning && !emptyWillShowWarning ? `<div class="analysis-sync-banner" role="status"><strong class="warn">${liveWarningTitle}</strong><p class="analysis-meta muted">${liveWarningDetail}</p></div>` : ''}
       ${context?.mode === 'live' && interruptedRound !== null && liveAnalysisReady() ? '<p class="analysis-meta muted" role="status">局面已重新确认。若游戏仍显示连接错误，请按游戏提示重连或刷新页面；插件无法关闭游戏弹窗。</p>' : ''}
       ${busyHtml || (!showHeading && riichiHtml) ? `<div class="analysis-top-status">${busyHtml}${!showHeading ? riichiHtml : ''}</div>` : ''}
@@ -1584,7 +1609,7 @@
       ${preferences.modelFromTurn > 1 ? '<p class="muted analysis-rate-note">未达指定巡数或巡目未知时，仅本地分析。</p>' : ''}
       ${available ? `<div class="analysis-rate-divider"><strong>预算限制与余额预警</strong><button type="button" id="usage-budget-save" class="analysis-budget-save" ${usageBudgetSaving ? 'disabled' : ''}>${usageBudgetSaving ? '保存中…' : '保存'}</button></div>
       <div class="analysis-settings-grid">
-      <label><span>每日费用上限${budgetStatus?.currency ? ` (${escape(budgetStatus.currency)})` : ''}</span><input type="number" id="usage-budget-cost" min="0" step="any" placeholder="${budgetStatus?.pricingReady === false ? '需先配单价' : '不限'}" value="${escape(usageBudgetDraft.dailyCost)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
+      <label><span>每日费用上限${budgetStatus?.currency ? ` (${escape(budgetStatus.currency)})` : ''}</span><input type="number" id="usage-budget-cost" min="0" step="any" placeholder="${budgetStatus?.pricingReady === false && budgetStatus?.hasReferencePricing !== true ? '需先配单价' : '不限'}" value="${escape(usageBudgetDraft.dailyCost)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
       <label><span>每日 Token（万）</span><input type="number" id="usage-budget-tokens" min="0" step="any" placeholder="不限" value="${escape(usageBudgetDraft.dailyTokensW)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
       <label class="is-wide"><span>余额预警阈值${balanceProvider ? ` (${escape(balanceProvider.label)})` : '（仅白名单供应商）'}</span><input type="number" id="usage-budget-alert" min="0" step="any" placeholder="不预警，如 5" value="${escape(usageBudgetDraft.lowBalanceAlert)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
       </div>
@@ -1668,12 +1693,17 @@
       usageWrap.onfocusin = triggerBalanceFetch;
     }
     if ($('model-balance-refresh')) $('model-balance-refresh').onclick = event => { event?.stopPropagation?.(); requestBalance(true); };
+    if ($('balance-alert-dismiss')) $('balance-alert-dismiss').onclick = event => {
+      event?.stopPropagation?.();
+      const alertInfo = getLowBalanceAlert();
+      if (alertInfo) balanceAlertDismissedKey = alertInfo.key;
+      render();
+    };
     if ($('usage-budget-cost')) $('usage-budget-cost').oninput = e => { usageBudgetDraft.dailyCost = e.target.value; usageBudgetDirty = true; usageBudgetError = ''; usageBudgetSavedNote = ''; };
     if ($('usage-budget-tokens')) $('usage-budget-tokens').oninput = e => { usageBudgetDraft.dailyTokensW = e.target.value; usageBudgetDirty = true; usageBudgetError = ''; usageBudgetSavedNote = ''; };
     if ($('usage-budget-alert')) $('usage-budget-alert').oninput = e => { usageBudgetDraft.lowBalanceAlert = e.target.value; usageBudgetDirty = true; usageBudgetError = ''; usageBudgetSavedNote = ''; };
     if ($('usage-budget-save')) $('usage-budget-save').onclick = event => { event?.stopPropagation?.(); return saveInlineBudget(); };
-    if (available) hooks.settingsActions?.($('model-refresh'), error => { settingsError = error; render(); });
-    $('model-refresh').onclick = refresh;
+    if (available) hooks.settingsActions?.($('analysis-calibrate'), error => { settingsError = error; render(); });
     for (const key of ['danger', 'efficiency', 'strategy']) $('feature-' + key).onchange = e => { if (e.isTrusted) { modeNotice = ''; changePreferences({ [key]: e.target.checked }); } };
     $('model-auto').onchange = e => { if (e.isTrusted) changePreferences({ automatic: e.target.checked }); };
     const applyToggleMode = (nextLlm, nextMortal, inputEl, previousChecked) => {

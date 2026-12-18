@@ -49,6 +49,11 @@ test('balanceSpec matches DeepSeek and whitelisted providers while rejecting uns
   assert.equal(Endpoint.balanceSpec({ endpoint: 'https://api.anthropic.com/v1' }), null);
   assert.equal(Endpoint.balanceSpec({ endpoint: 'https://generativelanguage.googleapis.com/v1beta' }), null);
   assert.equal(Endpoint.balanceSpec({ endpoint: 'http://127.0.0.1:8080/v1' }), null);
+
+  assert.equal(Endpoint.lookupReferencePricing('deepseek-chat')?.pricing?.currency, 'CNY');
+  assert.equal(Endpoint.lookupReferencePricing('deepseek/deepseek-reasoner')?.label, 'deepseek-reasoner');
+  assert.equal(Endpoint.lookupReferencePricing('my-local-model', '', 'http://127.0.0.1:11434/v1')?.pricing?.input, 0);
+  assert.equal(Endpoint.lookupReferencePricing('unknown-custom-model-xyz', '', 'https://example.com/v1'), null);
 });
 
 test('parseBalanceResponse parses DeepSeek single/multi-currency, unavailable, and other whitelisted providers', () => {
@@ -313,6 +318,11 @@ test('usage ring links daily budget limits and triggers low-balance alert badge 
   assert.match(p.html(), /class="analysis-usage-trigger is-warn"/);
   assert.match(p.html(), /class="analysis-usage-badge"/);
   assert.match(p.html(), /余额预警：剩余余额已低于阈值 CNY 5\.00/);
+  assert.match(p.html(), /id="model-balance-alert"[^>]*><span>DeepSeek余额偏低（CNY 3\.20）<\/span>/);
+
+  // Manual dismiss hides the persistent top banner cleanly.
+  p.element('balance-alert-dismiss').onclick({ stopPropagation() {} });
+  assert.doesNotMatch(p.html(), /id="model-balance-alert"/);
 
   // Completing an analysis increments todayCost immediately and marks budget exceeded at >= 100%.
   const runPromise = p.element('model-run').onclick({ isTrusted: true });
@@ -369,18 +379,18 @@ test('standalone rate-and-budget card displays outside folded controls and syncs
   p.element('usage-budget-alert').oninput({ target: { value: '-3' } });
   await p.element('usage-budget-save').onclick({ stopPropagation() {} });
   assert.equal(p.messages.filter(m => m.type === 'model:update-budget').length, 0);
-  assert.match(p.html(), /余额预警阈值须为大于 0 的数字/);
+  assert.match(p.html(), /余额预警阈值须为非负数字/);
 
-  // Valid values send model:update-budget, update ring ratio and trigger low-balance alert (4.2 <= 5).
+  // Entering 0 clears that limit cleanly (treated as unlimited / null).
   p.element('usage-budget-cost').oninput({ target: { value: '5' } });
-  p.element('usage-budget-tokens').oninput({ target: { value: '10' } });
+  p.element('usage-budget-tokens').oninput({ target: { value: '0' } });
   p.element('usage-budget-alert').oninput({ target: { value: '5' } });
   await p.element('usage-budget-save').onclick({ stopPropagation() {} });
   await flush();
 
   const savedCalls = p.messages.filter(m => m.type === 'model:update-budget');
   assert.equal(savedCalls.length, 1);
-  assert.deepEqual({ ...savedCalls[0].budget }, { dailyCost: 5, dailyTokens: 100000, lowBalanceAlert: 5 });
+  assert.deepEqual({ ...savedCalls[0].budget }, { dailyCost: 5, dailyTokens: null, lowBalanceAlert: 5 });
   assert.match(p.html(), /已保存并同步到扩展设置/);
   assert.match(p.html(), /今日预算：50% 已用（剩余 50%）/);
   assert.match(p.html(), /余额预警：剩余余额已低于阈值 CNY 5\.00/);
