@@ -583,7 +583,7 @@ test('default local mode computes hand and danger without any model request, inc
 });
 
 test('automatic decisions merge features once, continue through player discard, and cancel when superseded by next own turn', async () => {
-  const p = panel({ manualTimers: true, preferences: { automatic: true, useModel: true, consent: true } }); await flush();
+  const p = panel({ manualTimers: true, preferences: { automatic: true, useModel: true, consent: true, interval: 8 } }); await flush();
   p.state.turn = p.state.selfSeat; p.state.lastStep = 1; p.render();
   assert.equal(p.timers.size, 1); p.fireTimer(); await flush();
   assert.match(p.html(), /正在分析，可继续对局/);
@@ -621,7 +621,7 @@ test('model threshold uses local analysis before the selected turn and model ana
 });
 
 test('model off, replay and disabled features suppress automatic model calls', async () => {
-  const p = panel({ manualTimers: true, preferences: { automatic: true, useModel: true, consent: true } }); await flush();
+  const p = panel({ manualTimers: true, preferences: { automatic: true, useModel: true, consent: true, interval: 8 } }); await flush();
   p.state.turn = p.state.selfSeat; p.render();
   p.element('model-use-llm').onchange({ isTrusted: true, target: { checked: false } }); p.fireTimer(); await flush();
   assert.equal(p.messages.some(m => m.type === 'model:analyze'), false);
@@ -943,6 +943,9 @@ test('settings action errors render inline beside the settings buttons instead o
   const controlsBlock = html.slice(html.indexOf('data-section="controls"'));
   assert.doesNotMatch(mainBlock, /聊天分享/);
   assert.match(controlsBlock, /class="warn analysis-settings-error"[^>]*>请先在扩展设置的“聊天分享”中开启发送。/);
+  assert.doesNotMatch(controlsBlock, /id="model-refresh"|刷新状态/);
+  assert.match(controlsBlock, /id="feature-danger" type="checkbox" checked[\s\S]*id="feature-efficiency" type="checkbox" checked[\s\S]*id="feature-strategy" type="checkbox" checked/);
+  assert.match(controlsBlock, /data-section="debug" class="analysis-settings-debug"[\s\S]*调试与数据预览[\s\S]*id="model-preview"/);
   p.destroy();
 });
 
@@ -1767,4 +1770,72 @@ test('detail evidence aggregates key candidates up to top 3, filters unknown noi
   assert.match(alt1Box, /id="discussion-alt-0-1"[^>]*aria-pressed="true"/);
   assert.match(alt1Box, /备选 · 打5万[\s\S]*✓ 西家现物[\s\S]*北家筋参考/);
   p.destroy();
+});
+
+test('default interval is unlimited (debounce-only) and pure local Mortal is exempt from LLM rate limits', async () => {
+  // 1. Paid LLM defaults to interval=0 (unlimited -> 350ms debounce only, no 8s cooldown between consecutive turns).
+  const llm = automaticPanel({ preferences: { automatic: true, useModel: true } });
+  await flush();
+  assert.match(llm.html(), /id="model-interval" type="number" min="0" max="60" placeholder="不限" value=""/);
+  llm.state.turn = llm.state.selfSeat;
+  llm.state.lastStep = 1;
+  llm.render();
+  assert.equal([...llm.timers.values()][0].delay, 350);
+  const firstRun = llm.fireTimer();
+  await flush();
+  llm.resolve(modelResult());
+  await firstRun;
+  await flush();
+
+  llm.state.lastStep = 2;
+  llm.render();
+  assert.equal([...llm.timers.values()][0].delay, 350);
+
+  // User can explicitly set an interval or clear it back to 0 (unlimited).
+  llm.element('model-interval').onchange({ isTrusted: true, target: { value: '5' } });
+  await flush();
+  assert.equal(llm.messages.some(m => m.type === 'model:preferences' && m.preferences.interval === 5), true);
+  llm.element('model-interval').onchange({ isTrusted: true, target: { value: '' } });
+  await flush();
+  assert.equal(llm.messages.some(m => m.type === 'model:preferences' && m.preferences.interval === 0), true);
+  llm.destroy();
+
+  // 2. Pure local Mortal (mjai engine-only) ignores modelFromTurn, interval, and per-round limit, and marks rate card exempt.
+  const mortal = panel({
+    manualTimers: true,
+    turnProgress: { status: 'known', source: 'events', bySeat: [1, 1, 1, 1], reason: null },
+    engineRequest: () => ({ format: 'majsoul-mjai-v1', seat: 1, events: [] }),
+    status: () => ({
+      enabled: true,
+      provider: 'mjai',
+      workflow: 'engine',
+      preferences: { automatic: true, useModel: true, modelFromTurn: 7, interval: 30, limit: 1 }
+    })
+  });
+  await flush();
+  assert.match(mortal.html(), /class="analysis-rate-card is-inactive"[\s\S]*本地模型不限流/);
+  mortal.state.turn = mortal.state.selfSeat;
+  mortal.state.lastStep = 1;
+  mortal.render();
+  assert.equal([...mortal.timers.values()][0].delay, 100);
+  const m1 = mortal.fireTimer();
+  await flush();
+  assert.equal(mortal.messages.filter(m => m.type === 'model:analyze' && m.provider === 'mjai').length, 1);
+  mortal.resolve(modelResult());
+  await m1;
+  await flush();
+
+  // Even after 1 call with limit=1 and interval=30, pure local Mortal still runs immediately (100ms debounce) on turn 2.
+  mortal.state.lastStep = 2;
+  mortal.render();
+  assert.equal(mortal.timers.size, 1);
+  assert.equal([...mortal.timers.values()][0].delay, 100);
+  const m2 = mortal.fireTimer();
+  await flush();
+  assert.equal(mortal.messages.filter(m => m.type === 'model:analyze' && m.provider === 'mjai').length, 2);
+  mortal.resolve(modelResult());
+  await m2;
+  await flush();
+  assert.match(mortal.html(), /已用 0 次/);
+  mortal.destroy();
 });

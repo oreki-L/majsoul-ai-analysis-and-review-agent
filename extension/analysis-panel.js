@@ -3,7 +3,7 @@
   const ext = globalThis.MJBrowserApi?.get?.() || (globalThis.browser?.runtime ? globalThis.browser : globalThis.chrome);
   const available = !!ext?.runtime?.id;
   const selection = { game: true, rivers: 'all', hand: true };
-  const defaults = () => ({ danger: true, efficiency: true, strategy: true, automatic: true, useModel: false, modelFromTurn: 1, interval: 8, limit: 20 });
+  const defaults = () => ({ danger: true, efficiency: true, strategy: true, automatic: true, useModel: false, modelFromTurn: 1, interval: 0, limit: 20 });
   let previousDiscards = 0;
   let discussionRecords = [], currentDiscussionId = null, discussionLoaded = false, discussionBusy = null, discussionError = '';
   let latestCommittedId = 0;
@@ -643,7 +643,12 @@
   function selectedTask() { return preferences.strategy || (preferences.danger && preferences.efficiency) ? 'combined' : preferences.danger ? 'danger' : 'efficiency'; }
   function hasFeatures() { return preferences.danger || preferences.efficiency || preferences.strategy; }
   function turnNumber(data) { return data?.game?.turnProgress?.status === 'known' && Number.isInteger(data.selfSeat) ? data.game.turnProgress.bySeat[data.selfSeat] ?? null : null; }
-  function usesModel(data) { return preferences.useModel && (preferences.modelFromTurn === 1 || (turnNumber(data) !== null && turnNumber(data) >= preferences.modelFromTurn)); }
+  const isLocalEngineOnly = () => preferences.useModel && provider === 'mjai' && workflow !== 'mortal-explain';
+  function usesModel(data) {
+    if (!preferences.useModel) return false;
+    if (isLocalEngineOnly()) return true;
+    return preferences.modelFromTurn === 1 || (turnNumber(data) !== null && turnNumber(data) >= preferences.modelFromTurn);
+  }
   function cancelWork() {
     if (autoTimer !== null) clearTimeout(autoTimer); autoTimer = null;
     if (pendingCapture?.recordId) { const r = discussionRecords.find(r => r.id === pendingCapture.recordId); if (r?.analysis.explanation?.status === 'pending') r.analysis.explanation = { status: 'interrupted', error: '请求已取消，费用状态可能未知；仅显式重试。' }; }
@@ -692,7 +697,7 @@
       if (automatic) failure = ''; else globalFailure = '';
       modelFailureExpanded[automatic ? 'automatic' : 'global'] = false;
       delete modelFailures[automatic ? 'automatic' : 'global'];
-      if (automatic && external) { autoCalls++; lastModelAt = Date.now(); }
+      if (automatic && external && !isLocalEngineOnly()) { autoCalls++; lastModelAt = Date.now(); }
       repaint?.();
       const response = external ? await send({ type: 'model:analyze', provider, task: requestedTask, snapshot: data, ...extra, lane: automatic ? 'live' : 'manual-review', context: capturedContext, engineEnabled: useEngine, clientRunId: String(id) }) : localResponse(data, requestedTask);
       if (id !== requestId) return;
@@ -730,8 +735,11 @@
     if (!Number.isInteger(data.selfSeat) || data.game?.recentActor !== data.selfSeat || !local?.canDiscard) return;
     const key = fingerprint(); if (lastAutoKey === key) return;
     const external = usesModel(data);
-    if (external && (!enabled || !available || autoCalls >= preferences.limit)) return;
-    const delay = external ? Math.max(350, preferences.interval * 1000 - (Date.now() - lastModelAt)) : 100;
+    const rateLimited = external && !isLocalEngineOnly();
+    if (external && (!enabled || !available)) return;
+    if (rateLimited && autoCalls >= preferences.limit) return;
+    const intervalMs = rateLimited && preferences.interval > 0 ? preferences.interval * 1000 : 0;
+    const delay = rateLimited ? Math.max(350, intervalMs ? intervalMs - (Date.now() - lastModelAt) : 0) : 100;
     autoTimer = setTimeout(() => { autoTimer = null; if (key !== fingerprint()) return; lastAutoKey = key; runAnalysis(true); }, delay);
   }
   let officialReport = null, officialError = '', officialShare = '', officialRed = true;
@@ -1170,7 +1178,7 @@
     const openRouterRatio = bal?.provider === 'openrouter' && Number.isFinite(bal.limit) && bal.limit > 0 && Number.isFinite(bal.used)
       ? Math.min(100, Math.max(0, Math.round((bal.used / bal.limit) * 100)))
       : null;
-    const autoLimitRatio = preferences.useModel && preferences.automatic && Number.isFinite(preferences.limit) && preferences.limit > 0
+    const autoLimitRatio = preferences.useModel && !isLocalEngineOnly() && preferences.automatic && Number.isFinite(preferences.limit) && preferences.limit > 0
       ? Math.min(100, Math.max(0, Math.round((autoCalls / preferences.limit) * 100)))
       : null;
     const tokenRatio = totalTokens > 0 ? Math.min(100, Math.max(4, Math.round((totalTokens / 128000) * 100))) : 0;
@@ -1203,7 +1211,7 @@
         : (dailyBudgetRatio === null ? '触发一次模型分析后将自动累计 token 与费用' : ''),
       roundUsage.requests > 0
         ? `本小局：${roundUsage.requests} 次请求 · ${formatCompactTokens(roundTokens)} tokens`
-        : (preferences.useModel && preferences.automatic ? `本小局自动上限：${autoCalls} / ${preferences.limit} 次` : ''),
+        : (preferences.useModel && !isLocalEngineOnly() && preferences.automatic ? `本小局自动上限：${autoCalls} / ${preferences.limit} 次` : ''),
       sessionUsage.requests > 0 ? `本会话估算费用：${sessionCost || '未配置模型单价'}` : ''
     ].filter(Boolean);
     let balanceHtml = '';
@@ -1598,15 +1606,15 @@
       ${modeNoticesHtml}
       ${connectionError ? `<p class="warn analysis-settings-error analysis-connection-error" role="status">${escape(connectionError)}</p>` : ''}
       ${coachHtml}
-      <section class="analysis-rate-card${!preferences.useModel ? ' is-inactive' : ''}" id="analysis-rate-budget-card" aria-label="限制模型调用与预算预警">
-      <div class="analysis-rate-head"><strong>限制模型调用</strong>${!preferences.useModel ? '<span class="muted">未开启调用模型</span>' : ''}</div>
+      <section class="analysis-rate-card${!preferences.useModel || isLocalEngineOnly() ? ' is-inactive' : ''}" id="analysis-rate-budget-card" aria-label="限制模型调用与预算预警">
+      <div class="analysis-rate-head"><strong>限制模型调用</strong>${!preferences.useModel ? '<span class="muted">未开启调用模型</span>' : isLocalEngineOnly() ? '<span class="muted">本地模型不限流</span>' : ''}</div>
       <div class="analysis-settings-grid">
-      <label title="按自家出牌次数计巡，补牌不加巡；复盘仅手动分析。"><span>调用时机</span><select id="model-from-turn" ${!preferences.useModel ? 'disabled' : ''}><option value="1">每巡</option><option value="7">第 N 巡起</option></select></label>
-      ${preferences.modelFromTurn > 1 ? `<label><span>开始巡数</span><input id="model-turn-number" type="number" min="2" max="18" value="${preferences.modelFromTurn}" ${!preferences.useModel ? 'disabled' : ''}></label>` : ''}
-      <label><span>调用间隔（秒）</span><input id="model-interval" type="number" min="1" max="60" value="${preferences.interval}" ${!preferences.useModel ? 'disabled' : ''}></label>
-      <label class="${preferences.modelFromTurn > 1 ? '' : 'is-wide'}" title="仅限制自动调用，手动分析不受限。"><span>每局调用上限</span><span class="limit-row"><input id="model-limit" type="number" min="1" max="100" value="${preferences.limit}" ${!preferences.useModel ? 'disabled' : ''}><span class="muted">已用 ${autoCalls} 次</span></span></label>
+      <label title="按自家出牌次数计巡，补牌不加巡；复盘仅手动分析。"><span>调用时机</span><select id="model-from-turn" ${!preferences.useModel || isLocalEngineOnly() ? 'disabled' : ''}><option value="1">每巡</option><option value="7">第 N 巡起</option></select></label>
+      ${preferences.modelFromTurn > 1 ? `<label><span>开始巡数</span><input id="model-turn-number" type="number" min="2" max="18" value="${preferences.modelFromTurn}" ${!preferences.useModel || isLocalEngineOnly() ? 'disabled' : ''}></label>` : ''}
+      <label title="默认不限（内置防抖与去重）；留空或填 0 表示不限制。"><span>调用间隔（秒）</span><input id="model-interval" type="number" min="0" max="60" placeholder="不限" value="${preferences.interval > 0 ? preferences.interval : ''}" ${!preferences.useModel || isLocalEngineOnly() ? 'disabled' : ''}></label>
+      <label class="${preferences.modelFromTurn > 1 ? '' : 'is-wide'}" title="仅限制自动调用，手动分析不受限。"><span>每局调用上限</span><span class="limit-row"><input id="model-limit" type="number" min="1" max="100" value="${preferences.limit}" ${!preferences.useModel || isLocalEngineOnly() ? 'disabled' : ''}><span class="muted">已用 ${autoCalls} 次</span></span></label>
       </div>
-      ${preferences.modelFromTurn > 1 ? '<p class="muted analysis-rate-note">未达指定巡数或巡目未知时，仅本地分析。</p>' : ''}
+      ${preferences.modelFromTurn > 1 && !isLocalEngineOnly() ? '<p class="muted analysis-rate-note">未达指定巡数或巡目未知时，仅本地分析。</p>' : ''}
       ${available ? `<div class="analysis-rate-divider"><strong>预算限制与余额预警</strong><button type="button" id="usage-budget-save" class="analysis-budget-save" ${usageBudgetSaving ? 'disabled' : ''}>${usageBudgetSaving ? '保存中…' : '保存'}</button></div>
       <div class="analysis-settings-grid">
       <label><span>每日费用上限${budgetStatus?.currency ? ` (${escape(budgetStatus.currency)})` : ''}</span><input type="number" id="usage-budget-cost" min="0" step="any" placeholder="${budgetStatus?.pricingReady === false && budgetStatus?.hasReferencePricing !== true ? '需先配单价' : '不限'}" value="${escape(usageBudgetDraft.dailyCost)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
@@ -1763,9 +1771,14 @@
     $('model-preset').onclick = e => { if (e.isTrusted) changePreferences({ danger: true, efficiency: true, strategy: true }); };
     $('model-from-turn').value = preferences.modelFromTurn === 1 ? '1' : '7';
     $('model-from-turn').onchange = e => { if (e.isTrusted) changePreferences({ modelFromTurn: Number(e.target.value) === 1 ? 1 : 7 }); };
-    for (const [id, key, min, max] of [['model-turn-number', 'modelFromTurn', 2, 18], ['model-interval', 'interval', 1, 60], ['model-limit', 'limit', 1, 100]]) {
+    for (const [id, key, min, max] of [['model-turn-number', 'modelFromTurn', 2, 18], ['model-interval', 'interval', 0, 60], ['model-limit', 'limit', 1, 100]]) {
       if (key === 'modelFromTurn' && preferences.modelFromTurn === 1) continue;
-      $(id).onchange = e => { if (e.isTrusted) changePreferences({ [key]: Math.min(max, Math.max(min, Math.trunc(Number(e.target.value)) || min)) }); };
+      $(id).onchange = e => {
+        if (!e.isTrusted) return;
+        const raw = String(e.target.value ?? '').trim();
+        const parsed = raw === '' ? min : Math.trunc(Number(raw));
+        changePreferences({ [key]: Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : min });
+      };
     }
     $('model-preview').onclick = () => { preview = !preview; render(); };
     if (provider === 'chat' && preferences.useModel) {
