@@ -116,4 +116,41 @@ test('run store maintains 90-day daily usage rollup without double-counting idem
   const afterClear = await store.summary();
   assert.equal(afterClear.total.requests, 0);
   assert.equal(afterClear.days, 0);
+  assert.deepEqual(afterClear.recentMatches, []);
+});
+
+test('run store aggregates per-match usage and distinguishes East vs South matches', async () => {
+  const RunStore = require('../extension/agent-run-store.js');
+  const db = {};
+  const storage = {
+    async get(keys) {
+      const out = {};
+      for (const k of Array.isArray(keys) ? keys : [keys]) if (k in db) out[k] = JSON.parse(JSON.stringify(db[k]));
+      return out;
+    },
+    async set(patch) {
+      for (const [k, v] of Object.entries(patch)) db[k] = JSON.parse(JSON.stringify(v));
+    }
+  };
+  const store = RunStore.create({ storage });
+  const t0 = Date.now() - 3600000;
+  // Match A: East-only game
+  await store.append({ id: 'a1', at: t0, status: 'completed', matchKey: 'match-east', roundWind: 0, calls: 1,
+    usage: { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 400 }, cost: { currency: 'CNY', totalCost: 0.002 } });
+  // Match B: Hanchan (East -> South)
+  await store.append({ id: 'b1', at: t0 + 600000, status: 'completed', matchKey: 'match-south', roundWind: 0, calls: 1,
+    usage: { inputTokens: 1500, outputTokens: 300, cacheReadTokens: 600 }, cost: { currency: 'CNY', totalCost: 0.003 } });
+  await store.append({ id: 'b2', at: t0 + 1200000, status: 'completed', matchKey: 'match-south', roundWind: 1, calls: 1,
+    usage: { inputTokens: 2500, outputTokens: 500, cacheReadTokens: 1400 }, cost: { currency: 'CNY', totalCost: 0.005 } });
+
+  const sum = await store.summary();
+  assert.equal(sum.recentMatches.length, 2);
+  assert.equal(sum.recentMatches[0].matchType, '东风场');
+  assert.equal(sum.recentMatches[0].requests, 1);
+  assert.equal(sum.recentMatches[0].inputTokens, 1000);
+  assert.equal(sum.recentMatches[1].matchType, '南风场');
+  assert.equal(sum.recentMatches[1].requests, 2);
+  assert.equal(sum.recentMatches[1].inputTokens, 4000);
+  assert.equal(sum.recentMatches[1].outputTokens, 800);
+  assert.equal(sum.recentMatches[1].cacheHitRate, 50);
 });

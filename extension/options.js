@@ -805,7 +805,8 @@ function renderUsageDashboard(summary) {
     return out;
   };
   const views = [
-    ['runs', '最近决策'],
+    ['runs', '按次'],
+    ['match', '整场'],
     ['24h', '24小时'],
     ['7d', '7天'],
     ['30d', '30天']
@@ -850,6 +851,18 @@ function renderUsageDashboard(summary) {
     rightTitle = '近 30 天';
     rightSub = activeDays > 0 ? `活跃 ${activeDays} 天` : '30 天汇总';
     rightBucket = series.length ? sumBuckets(series) : total;
+  } else if (usageChartRange === 'match') {
+    series = (Array.isArray(summary?.recentMatches) ? summary.recentMatches : []).map((m, i, arr) => ({
+      tick: arr.length <= 6 || i === 0 || i === arr.length - 1 ? `${m.matchType === '南风场' ? '南' : '东'} ${m.time}` : '',
+      tooltip: `${m.matchType}（${m.date} ${m.time}）\n请求：${m.requests || 0} 次\nToken：${formatUsageTokens((m.inputTokens || 0) + (m.outputTokens || 0))}\n缓存命中：${m.cacheHitRate !== null && m.cacheHitRate !== undefined ? m.cacheHitRate + '%' : '—'}\n估算费用：${formatUsageCost(m)}`,
+      highlight: i === arr.length - 1,
+      ...m
+    }));
+    chartTitle = '整场消耗（东风场 / 南风场）';
+    rightBucket = sumBuckets(series);
+    const avgTok = series.length > 0 ? Math.round(((rightBucket.inputTokens || 0) + (rightBucket.outputTokens || 0)) / series.length) : 0;
+    rightTitle = series.length > 0 ? `近 ${series.length} 场` : '整场汇总';
+    rightSub = series.length > 0 ? `均 ${formatUsageTokens(avgTok)}/场` : '暂无新对局';
   } else if (usageChartRange === 'runs') {
     series = (Array.isArray(summary?.recentRuns) ? summary.recentRuns : []).map((r, i, arr) => ({
       tick: i === 0 || i === arr.length - 1 || arr.length <= 6 ? r.time : '',
@@ -983,6 +996,11 @@ function renderUsageDashboard(summary) {
     });
     chartCard.appendChild(chart);
     cards.push(chartCard);
+  } else if (usageChartRange === 'match') {
+    const emptyCard = el('div', 'usage-viz-card');
+    emptyCard.appendChild(el('div', 'usage-viz-title', '整场消耗（东风场 / 南风场）'));
+    emptyCard.appendChild(el('p', 'usage-stat-empty', '完成新对局后将自动按东风场 / 南风场整场汇总。'));
+    cards.push(emptyCard);
   }
   container.replaceChildren(...cards);
 }

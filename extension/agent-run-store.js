@@ -2,6 +2,7 @@
   'use strict';
   // Persist numeric accounting and fixed metadata only. Never retain prompts or credentials.
   const MAX_DAILY_DAYS = 90;
+  const MAX_MATCHES = 30;
   const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
   const numeric = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
   function localDateKey(ts = Date.now()) {
@@ -92,15 +93,33 @@
       : null;
     return { ...b, cacheHitRate };
   }
-  function create({ storage, key = 'agentRunsV1', dailyKey = 'agentDailyUsageV1' }) {
+  function cleanMatchMap(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    const entries = Object.entries(raw)
+      .filter(([k, v]) => typeof k === 'string' && k.trim() && v && typeof v === 'object')
+      .sort((a, b) => (numeric(a[1].updatedAt) ?? 0) - (numeric(b[1].updatedAt) ?? 0))
+      .slice(-MAX_MATCHES);
+    for (const [k, v] of entries) {
+      const key = k.trim().slice(0, 64);
+      const b = cleanBucket(v);
+      b.startedAt = numeric(v.startedAt) ?? numeric(v.updatedAt) ?? Date.now();
+      b.updatedAt = numeric(v.updatedAt) ?? b.startedAt;
+      b.maxWind = Number.isInteger(v.maxWind) && v.maxWind >= 0 && v.maxWind <= 3 ? v.maxWind : 0;
+      out[key] = b;
+    }
+    return out;
+  }
+  function create({ storage, key = 'agentRunsV1', dailyKey = 'agentDailyUsageV1', matchKeyStore = 'agentMatchUsageV1' }) {
     let queue = Promise.resolve(), generation = 0;
     const serial = work => { const next = queue.then(work); queue = next.catch(() => {}); return next; };
     function append(record, epoch = generation) { return serial(async () => {
       if (epoch !== generation || !storage?.set) return;
-      const stored = await storage.get([key, dailyKey]);
+      const stored = await storage.get([key, dailyKey, matchKeyStore]);
       if (epoch !== generation) return;
       const saved = stored?.[key];
       const savedDaily = stored?.[dailyKey];
+      const savedMatches = stored?.[matchKeyStore];
       const id = typeof record.id === 'string' ? record.id.slice(0, 128) : null;
       const existing = id && Array.isArray(saved) ? saved.find(item => item.id === id) || null : null;
       const runs = Array.isArray(saved) ? saved.filter(item => !id || item.id !== id).slice(-99) : [];
@@ -108,10 +127,13 @@
       const usage = Object.fromEntries(fields.map(k => [k, numeric(record.usage?.[k])]));
       const costs = ['inputCost', 'outputCost', 'cacheReadCost', 'cacheWriteCost', 'totalCost'];
       const approxTotalCost = numeric(record.cost?.approxTotalCost);
+      const matchId = typeof record.matchKey === 'string' && record.matchKey.trim() ? record.matchKey.trim().slice(0, 64) : null;
+      const roundWind = Number.isInteger(record.roundWind) && record.roundWind >= 0 && record.roundWind <= 3 ? record.roundWind : null;
       const entry = { id, at: numeric(record.at) ?? Date.now(), status: ['completed', 'failed', 'cancelled'].includes(record.status) ? record.status : 'failed',
         mode: record.mode === 'round' ? 'round' : 'snapshot', lane: record.lane === 'live' ? 'live' : 'manual-review',
         workflow: ['mortal-explain','official-mortal-review','engine'].includes(record.workflow) ? record.workflow : 'llm', stage: ['engine','explanation'].includes(record.stage) ? record.stage : 'llm', engineCalls: numeric(record.engineCalls), engineMs: numeric(record.engineMs), toolCalls: numeric(record.toolCalls),
         elapsedMs: numeric(record.elapsedMs), calls: numeric(record.calls), usage,
+        ...(matchId ? { matchKey: matchId } : {}), ...(roundWind !== null ? { roundWind } : {}),
         cost: { currency: typeof record.cost?.currency === 'string' ? record.cost.currency.slice(0, 12) : null, ...Object.fromEntries(costs.map(k => [k, numeric(record.cost?.[k])])), ...(approxTotalCost !== null ? { approxTotalCost } : {}) } };
       runs.push(entry);
       const daily = savedDaily && typeof savedDaily === 'object' && !Array.isArray(savedDaily) ? cleanDailyMap(savedDaily) : seedDailyFromRuns(saved);
@@ -122,9 +144,21 @@
       const day = localDateKey(entry.at);
       if (!daily[day]) daily[day] = emptyBucket();
       applyEntry(daily[day], entry, 1);
-      await storage.set({ [key]: runs, [dailyKey]: cleanDailyMap(daily) });
+      const matches = cleanMatchMap(savedMatches);
+      if (existing?.matchKey && matches[existing.matchKey]) {
+        applyEntry(matches[existing.matchKey], existing, -1);
+      }
+      if (matchId && entry.stage !== 'engine') {
+        if (!matches[matchId]) {
+          matches[matchId] = Object.assign(emptyBucket(), { startedAt: entry.at, updatedAt: entry.at, maxWind: roundWind ?? 0 });
+        }
+        applyEntry(matches[matchId], entry, 1);
+        matches[matchId].updatedAt = Math.max(matches[matchId].updatedAt || 0, entry.at);
+        if (roundWind !== null && roundWind > (matches[matchId].maxWind || 0)) matches[matchId].maxWind = roundWind;
+      }
+      await storage.set({ [key]: runs, [dailyKey]: cleanDailyMap(daily), [matchKeyStore]: cleanMatchMap(matches) });
     }); }
-    function clear() { generation++; return serial(async () => { if (storage?.set) await storage.set({ [key]: [], [dailyKey]: {} }); }); }
+    function clear() { generation++; return serial(async () => { if (storage?.set) await storage.set({ [key]: [], [dailyKey]: {}, [matchKeyStore]: {} }); }); }
     function list() { return serial(async () => {
       const saved = (await storage.get(key))?.[key];
       return (Array.isArray(saved) ? saved.slice(-100) : []).map(record => {
@@ -139,11 +173,35 @@
       });
     }); }
     function summary() { return serial(async () => {
-      const stored = await storage.get([key, dailyKey]);
+      const stored = await storage.get([key, dailyKey, matchKeyStore]);
       const savedDaily = stored?.[dailyKey];
       const daily = savedDaily && typeof savedDaily === 'object' && !Array.isArray(savedDaily) && Object.keys(savedDaily).length
         ? cleanDailyMap(savedDaily)
         : seedDailyFromRuns(stored?.[key]);
+      const matches = cleanMatchMap(stored?.[matchKeyStore]);
+      const recentMatches = Object.entries(matches)
+        .sort((a, b) => (a[1].updatedAt || 0) - (b[1].updatedAt || 0))
+        .slice(-12)
+        .map(([, m]) => {
+          const s = summarizeBucket(m);
+          const d = new Date(m.startedAt || m.updatedAt || Date.now());
+          const mmdd = localDateKey(d.getTime()).slice(5);
+          const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+          return {
+            startedAt: m.startedAt,
+            updatedAt: m.updatedAt,
+            date: mmdd,
+            time: hhmm,
+            matchType: m.maxWind >= 1 ? '南风场' : '东风场',
+            requests: s.requests,
+            inputTokens: s.inputTokens,
+            outputTokens: s.outputTokens,
+            cacheReadTokens: s.cacheReadTokens,
+            cacheHitRate: s.cacheHitRate,
+            costByCurrency: s.costByCurrency,
+            approxByCurrency: s.approxByCurrency
+          };
+        });
       const now = Date.now();
       const todayKey = localDateKey(now);
       const today = summarizeBucket(daily[todayKey]);
@@ -235,7 +293,7 @@
         for (const [cur, val] of Object.entries(b.costByCurrency || {})) totalRaw.costByCurrency[cur] = (totalRaw.costByCurrency[cur] || 0) + val;
         for (const [cur, val] of Object.entries(b.approxByCurrency || {})) totalRaw.approxByCurrency[cur] = (totalRaw.approxByCurrency[cur] || 0) + val;
       }
-      return { todayKey, today, total: summarizeBucket(totalRaw), days: dayKeys.length, recentDays, recent30Days, recent24Hours, recentRuns };
+      return { todayKey, today, total: summarizeBucket(totalRaw), days: dayKeys.length, recentDays, recent30Days, recent24Hours, recentRuns, recentMatches };
     }); }
     return { append, clear, list, summary, epoch: () => generation };
   }

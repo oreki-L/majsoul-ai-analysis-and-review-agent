@@ -251,8 +251,11 @@
           } finally {
             accounting = totals();
             if (controller.signal.aborted) status = 'cancelled';
-            await runStore.append({ id: runId, ...accounting, engineCalls: 0, status, mode: contextMode, lane }, epoch).catch(() => {});
-            if (controller.signal.aborted && status !== 'cancelled') await runStore.append({ id: runId, ...accounting, status: 'cancelled', mode: contextMode, lane }, epoch).catch(() => {});
+            const matchKey = typeof message.context?.identity?.matchId === 'string' && message.context.identity.matchId.trim() ? message.context.identity.matchId.trim().slice(0, 64) : null;
+            const roundWind = Number.isInteger(message.snapshot?.game?.round?.wind) ? message.snapshot.game.round.wind : null;
+            const matchMeta = { ...(matchKey ? { matchKey } : {}), ...(roundWind !== null ? { roundWind } : {}) };
+            await runStore.append({ id: runId, ...accounting, ...matchMeta, engineCalls: 0, status, mode: contextMode, lane }, epoch).catch(() => {});
+            if (controller.signal.aborted && status !== 'cancelled') await runStore.append({ id: runId, ...accounting, ...matchMeta, status: 'cancelled', mode: contextMode, lane }, epoch).catch(() => {});
             checkCancelled();
           }
           if (session) {
@@ -268,7 +271,9 @@
               }
             } catch (error) {
               await roundContexts.removeExchange(session, exchangeId).catch(() => {});
-              await runStore.append({ id: runId, ...accounting, status: controller.signal.aborted ? 'cancelled' : 'failed', mode: contextMode, lane }, epoch).catch(() => {});
+              const failMatchKey = typeof message.context?.identity?.matchId === 'string' && message.context.identity.matchId.trim() ? message.context.identity.matchId.trim().slice(0, 64) : null;
+              const failRoundWind = Number.isInteger(message.snapshot?.game?.round?.wind) ? message.snapshot.game.round.wind : null;
+              await runStore.append({ id: runId, ...accounting, ...(failMatchKey ? { matchKey: failMatchKey } : {}), ...(failRoundWind !== null ? { roundWind: failRoundWind } : {}), status: controller.signal.aborted ? 'cancelled' : 'failed', mode: contextMode, lane }, epoch).catch(() => {});
               throw error;
             }
           }
