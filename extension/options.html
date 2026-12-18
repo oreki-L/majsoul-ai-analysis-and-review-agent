@@ -21,12 +21,12 @@
 </section>
 <aside id="engineSetup" class="engine-setup" hidden aria-labelledby="engineSetupTitle">
 <section id="localManagerPanel" class="lm-panel">
-<div class="lm-header"><div class="lm-title-group"><h3 id="engineSetupTitle">本机模型管理</h3><span id="localManagerBadge" class="status-pill" data-active="false">未连接</span></div><span class="step-meta">仅四麻半庄</span></div>
+<div class="lm-header"><div class="lm-title-group"><h3 id="engineSetupTitle">本机模型管理</h3><span id="localManagerBadge" class="status-pill" data-active="false">未连接</span></div></div>
 <div id="localManagerConnectBox" class="lm-connect-box">
 <ol class="guide-steps">
 <li>
 <strong>下载 Windows 运行包</strong>
-<span>下载后完整解压到任意目录（已下载可跳过）。</span>
+<span>下载后完整<strong>解压</strong>到任意目录（已下载可跳过）。</span>
 <div class="actions compact guide-step-actions"><a id="runtimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">前往发布页查找 Windows 运行包</a></div>
 <div id="runtimeFindGuide" class="runtime-find-guide">
 <p class="runtime-find-head">在发布页展开 <strong>Assets</strong>，下载以下文件名格式的 ZIP：</p>
@@ -60,7 +60,7 @@
 <label class="switch-line engine-explain"><span class="switch-copy"><span>用大模型讲解引擎建议</span><span class="switch-sub">引擎定出牌，大模型只做解释</span></span><input id="engineExplain" type="checkbox"></label>
 <details id="legacyPairDetails" class="inline-details"><summary>切换本地模型</summary>
 <select id="engineProfile" aria-label="本地模型"></select>
-<p id="engineProfileSummary" class="hint engine-profile-summary"></p>
+<p class="hint engine-profile-summary"><span id="engineProfileSummary"></span><a id="engineProfileLink" class="text-link engine-profile-link" target="_blank" rel="noopener noreferrer" hidden></a></p>
 <div class="actions compact"><button type="button" id="connectRuntime" class="primary-secondary">切换并连接</button><button type="button" id="cancelRuntime" hidden>取消连接</button></div>
 <p id="enginePairStatus" class="feedback-line" role="status" aria-live="polite"></p></details>
 <details class="inline-details"><summary>更多说明与指南</summary>
@@ -83,7 +83,7 @@
 <p id="diagnosticStatus" class="feedback-line" role="status" aria-live="polite"></p>
 <details class="inline-details"><summary>每日预算与余额预警（选填）</summary><p class="hint">每日上限仅限制牌局内自动分析，超限后暂停自动调用（手动与追问不受限）；余额预警支持 DeepSeek / Kimi / 硅基流动 / OpenRouter，留空或填 0 表示不启用。</p>
 <div class="price-grid"><div><label id="labelBudgetDailyCost" for="budgetDailyCost">每日费用上限（元）</label><input id="budgetDailyCost" class="mono-input" type="number" min="0" step="any" placeholder="不限"></div><div><label for="budgetDailyTokensW">每日 Token 上限（万）</label><input id="budgetDailyTokensW" class="mono-input" type="number" min="0" step="any" placeholder="不限"></div><div><label id="labelBudgetLowBalanceAlert" for="budgetLowBalanceAlert">余额预警阈值（元）</label><input id="budgetLowBalanceAlert" class="mono-input" type="number" min="0" step="any" placeholder="不预警，如 5"></div></div></details>
-<details class="inline-details"><summary>费用估算（每百万 token 价格）</summary><div class="actions compact price-actions"><button type="button" id="fillRefPricing">填入参考价</button><span id="refPricingHint" class="hint">按每百万 token 填写，未知项留空。</span></div>
+<details class="inline-details"><summary>费用估算</summary><div class="actions compact price-actions"><button type="button" id="fillRefPricing">填入参考价</button><span id="refPricingHint" class="hint">按每百万 token 填写，未知项留空。</span></div>
 <div class="price-grid"><div><label for="priceCurrency">币种</label><select id="priceCurrency"><option value="CNY" selected>人民币（元 / CNY）</option><option value="USD">美元（USD）</option><option value="EUR">欧元（EUR）</option><option value="JPY">日元（JPY）</option><option value="HKD">港币（HKD）</option></select></div><div><label for="priceMultiplier">价格倍率（选填）</label><input id="priceMultiplier" class="mono-input" type="number" min="0" max="1000" step="any" placeholder="默认 1，如 0.5 为 5 折"></div></div><div class="price-grid"><div><label id="labelPriceInput" for="priceInput">未缓存输入（元 / 百万 token）</label><input id="priceInput" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label id="labelPriceOutput" for="priceOutput">输出含思考（元 / 百万 token）</label><input id="priceOutput" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label id="labelPriceCacheRead" for="priceCacheRead">缓存读取（元 / 百万 token）</label><input id="priceCacheRead" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div><div><label id="labelPriceCacheWrite" for="priceCacheWrite">缓存写入（元 / 百万 token）</label><input id="priceCacheWrite" class="mono-input" type="number" min="0" step="any" placeholder="未知"></div></div></details>
 <details class="inline-details"><summary>高级设置（思考与超时）</summary>
 <label class="switch-line compact-switch"><span>开启思考</span><input id="thinking" type="checkbox"></label><p id="thinkingHint" class="hint"></p>
@@ -103,11 +103,11 @@
 </div>
 <aside class="side-rail" aria-label="扩展工具与状态">
 <details class="lower-section onboarding-card" id="mortalGuideSection" open><summary>推荐：免费本地 Mortal 模型</summary><div class="section-body">
-<div class="guide-recommend"><span class="guide-tag">推荐</span><strong>Yuchen1457/mortal-582500</strong><p class="hint">社区 Mortal v4 权重（124.7 MiB），本机免费运行，不消耗 API 费用。</p></div>
+<div class="guide-recommend"><div class="guide-recommend-head"><span class="guide-recommend-name"><span class="guide-tag">推荐</span><strong>Yuchen1457/mortal-582500</strong></span><span class="guide-recommend-links"><a id="guideModelRepo" class="text-link" target="_blank" rel="noopener noreferrer">Hugging Face 模型主页 ↗</a><span class="guide-link-sep" aria-hidden="true">·</span><a id="guideMortalRepo" class="text-link" target="_blank" rel="noopener noreferrer">Mortal 开源项目 ↗</a></span></div><p class="hint">社区 Mortal v4 权重（124.7 MiB），本机免费运行，不消耗 API 费用。</p></div>
 <ol class="guide-steps">
 <li>
 <strong>下载 Windows 运行包</strong>
-<span>下载后完整解压到任意目录（已下载可跳过）。</span>
+<span>下载后完整<strong>解压</strong>到任意目录（已下载可跳过）。</span>
 <div class="actions compact guide-step-actions"><a id="guideRuntimeDownload" class="action-link" target="_blank" rel="noopener noreferrer">前往发布页查找 Windows 运行包</a></div>
 <div id="guideRuntimeFindGuide" class="runtime-find-guide">
 <p class="runtime-find-head">在发布页展开 <strong>Assets</strong>，下载以下文件名格式的 ZIP：</p>

@@ -98,11 +98,12 @@
       const card = el('div', null, 'pairing-card');
       const copy = el('div', null, 'pairing-copy');
       copy.append(el('strong', '扩展请求接管本机模型管理'));
-      copy.append(el('p', '来源 ' + req.origin + ' 请求在扩展设置页内直接安装、启停与切换本地模型。'));
-      copy.append(el('p', '确认后本次运行期间无需再次打开此页面（关闭 start.cmd 后自动失效）。', 'hint'));
+      const desc = el('p', '授权后可在扩展设置页直接管理本地模型（关闭 start.cmd 失效）。', 'hint');
+      desc.title = '来源：' + req.origin;
+      copy.append(desc);
       const approve = el('button', '允许扩展接管管理'); approve.type = 'button';
       approve.disabled = sending;
-      approve.onclick = () => mutate('/api/pair/manage/approve', { id: req.id }, '已授权扩展接管本机管理，现在可以关闭此标签页并返回扩展设置页。');
+      approve.onclick = () => mutate('/api/pair/manage/approve', { id: req.id }, '已授权扩展接管本机管理，可返回扩展设置页。');
       card.append(copy, approve);
       pairing.append(card);
     }
