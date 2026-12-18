@@ -105,6 +105,8 @@ test('header update button renders only when onCheckUpdate is provided and ignor
   assert.match(withBtn.shadow.innerHTML, /<button[^>]+data-autoscale-toggle[^>]*><svg[^>]*>/);
   assert.doesNotMatch(withBtn.shadow.innerHTML, /data-autoscale-toggle[^>]*>随窗</);
   assert.match(withBtn.shadow.innerHTML, /:host\(\[data-collapsed\]\) \.card>header button\[data-theme-toggle\]\{display:none\}/);
+  assert.match(withBtn.shadow.innerHTML, /\.card\{[^}]*height:auto;max-height:min\(68dvh, calc\(100dvh - 16px\)\)/);
+  assert.match(withBtn.shadow.innerHTML, /:host\(\[data-custom-height\]\) \.card\{height:100%;max-height:calc\(100dvh - 16px\)\}/);
   withBtn.nodes['[data-update-check]'].onclick({ isTrusted: false });
   assert.equal(clicks, 0);
   withBtn.nodes['[data-update-check]'].onclick({ isTrusted: true });
@@ -179,8 +181,10 @@ test('border and corner handles freely resize width and height, clamp bounds, pe
   }
 
   const f = interactiveFixture();
-  // Initial position: right-aligned 352px wide on 1200px viewport -> left=830, top=18.
+  // Initial position: right-aligned 352px wide on 1200px viewport -> left=830, top=18, auto height capped at 68dvh.
   assert.equal(f.host.style.left, '830px');
+  assert.equal(f.host.style.height, 'auto');
+  assert.equal(f.host.dataset.customHeight, undefined);
 
   // Drag left border ('w') leftward by 100px -> width increases to 452, left shifts to 730, height remains auto.
   f.handles.w.emit('pointerdown', { button: 0, isPrimary: true, pointerId: 1, clientX: 830, clientY: 100, preventDefault() {} });
@@ -188,7 +192,8 @@ test('border and corner handles freely resize width and height, clamp bounds, pe
   f.host.emit('pointerup', { pointerId: 1 });
   assert.equal(f.host.style.width, '452px');
   assert.equal(f.host.style.left, '730px');
-  assert.equal(f.host.style.height, '');
+  assert.equal(f.host.style.height, 'auto');
+  assert.equal(f.host.dataset.customHeight, undefined);
 
   // Drag bottom-right corner ('se') to grow width (+48 -> 500) and height (+120 -> 520), then clamp below MIN_WIDTH/MIN_HEIGHT.
   f.handles.se.emit('pointerdown', { button: 0, isPrimary: true, pointerId: 2, clientX: 1182, clientY: 418, preventDefault() {} });
@@ -196,6 +201,7 @@ test('border and corner handles freely resize width and height, clamp bounds, pe
   f.host.emit('pointerup', { pointerId: 2 });
   assert.equal(f.host.style.width, '460px');
   assert.equal(f.host.style.height, '520px');
+  assert.equal(f.host.dataset.customHeight, 'true');
 
   // Saved size survives reload.
   const savedSize = JSON.parse(f.store.get('r-pos-size'));
@@ -205,7 +211,8 @@ test('border and corner handles freely resize width and height, clamp bounds, pe
   // Double-clicking a resize handle restores default width and auto height.
   f.handles.se.emit('dblclick', { preventDefault() {} });
   assert.equal(f.host.style.width, 'min(352px, calc(100vw - 16px))');
-  assert.equal(f.host.style.height, '');
+  assert.equal(f.host.style.height, 'auto');
+  assert.equal(f.host.dataset.customHeight, undefined);
   f.panel.destroy();
 
   // Auto-scale toggle proportionally scales width, height, and edge alignment with viewport resize and restores cleanly.

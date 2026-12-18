@@ -68,8 +68,9 @@
       if (!host) return;
       if (collapsed) {
         host.dataset.collapsed = 'true';
+        delete host.dataset.customHeight;
         host.style.width = 'auto';
-        host.style.height = '';
+        host.style.height = 'auto';
         return;
       }
       delete host.dataset.collapsed;
@@ -80,10 +81,12 @@
         size.width = nextW;
         if (Number.isFinite(ratios.h)) {
           const nextH = clamp(Math.round(ratios.h * innerHeight), minH, maxH);
+          host.dataset.customHeight = 'true';
           host.style.height = nextH + 'px';
           size.height = nextH;
         } else {
-          host.style.height = '';
+          delete host.dataset.customHeight;
+          host.style.height = 'auto';
         }
         if (fromWindowResize && ready) {
           const rect = host.getBoundingClientRect();
@@ -102,9 +105,11 @@
       host.style.width = `min(${w}px, calc(100vw - ${MARGIN * 2}px))`;
       if (Number.isFinite(size.height)) {
         const h = clamp(Math.round(size.height), minH, maxH);
+        host.dataset.customHeight = 'true';
         host.style.height = `min(${h}px, calc(100dvh - ${MARGIN * 2}px))`;
       } else {
-        host.style.height = '';
+        delete host.dataset.customHeight;
+        host.style.height = 'auto';
       }
     }
     function place(value = position) {
@@ -163,12 +168,13 @@
           }
         }
       } catch (_) {}
-      Object.assign(host.style, { position: 'fixed', inset: 'auto', right: '18px', top: '18px', zIndex: '2147483646', margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible', visibility: 'hidden' });
+      Object.assign(host.style, { position: 'fixed', inset: 'auto', right: '18px', top: '18px', height: 'auto', minHeight: '0', zIndex: '2147483646', margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible', visibility: 'hidden' });
       applySize();
       shadow = host.attachShadow({ mode: 'open' });
       shadow.innerHTML = `<style>
         :host{all:initial;font:13px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:var(--mj-text, #ecf2f3)}:host::backdrop{background:transparent;pointer-events:none}
-        *{box-sizing:border-box}.card{display:flex;flex-direction:column;height:100%;max-height:calc(100dvh - 16px);background:var(--mj-bg, #151d21);border:1px solid var(--mj-border, #314149);border-radius:10px;box-shadow:var(--mj-shadow, 0 12px 32px rgba(0,0,0,.45));overflow:hidden}
+        *{box-sizing:border-box}.card{display:flex;flex-direction:column;height:auto;max-height:min(68dvh, calc(100dvh - 16px));background:var(--mj-bg, #151d21);border:1px solid var(--mj-border, #314149);border-radius:10px;box-shadow:var(--mj-shadow, 0 12px 32px rgba(0,0,0,.45));overflow:hidden}
+        :host([data-custom-height]) .card{height:100%;max-height:calc(100dvh - 16px)}
         .card>header{display:flex;flex:none;gap:6px;align-items:center;padding:9px 12px;background:var(--mj-surface, #1d272d);cursor:grab;touch-action:none;user-select:none;border-bottom:1px solid var(--mj-border, #314149)}
         :host([data-collapsed]) .card{height:auto;border-radius:999px}:host([data-collapsed]) .card>header{border-bottom:0;padding:7px 10px 7px 12px;gap:6px}
         :host([data-dragging]) .card>header{cursor:grabbing}
@@ -332,7 +338,7 @@
             nextTop = resizing.bottom - nextH;
           }
           if (hasH) { size.width = nextW; host.style.width = nextW + 'px'; }
-          if (hasV) { size.height = nextH; host.style.height = nextH + 'px'; }
+          if (hasV) { size.height = nextH; host.dataset.customHeight = 'true'; host.style.height = nextH + 'px'; }
           position = {
             left: Math.max(MARGIN, Math.min(nextLeft, innerWidth - (hasH ? nextW : resizing.width) - MARGIN)),
             top: Math.max(MARGIN, Math.min(nextTop, innerHeight - (hasV ? nextH : resizing.height) - MARGIN))

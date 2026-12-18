@@ -33,6 +33,8 @@ function panel(options = {}) {
       if (options.discussions && m.type === 'discussion:patch') return { ok: true, record: await discussions.patch(m.id, m.patch) };
       if (m.type === 'model:status') return options.status ? options.status() : { enabled: true, provider: options.provider || 'chat', preferences: options.preferences || { useModel: true, consent: true } };
       if (m.type === 'model:switch-mode' && options.switchMode) return options.switchMode(m);
+      if (m.type === 'model:switch-model' && options.switchModel) return options.switchModel(m);
+      if (m.type === 'model:list-models' && options.listModels) return options.listModels(m);
       if (m.type === 'model:prepare') return { ok: true, data: m.provider === 'mjai' ? m.engineRequest : A.prepare(m.snapshot, m.task).data };
       if (m.type === 'model:analyze') return new Promise(resolve => { resolveAnalysis = async value => { if (options.discussions && m.discussionId) await discussions.answer(m.discussionId, m.discussionToken, value); resolve(value); }; }); return { ok: true };
       })();
@@ -521,7 +523,7 @@ test('engine preview matches its input and configuration invalidation hides save
 
 test('known local engines manual analysis needs no repeated scope checkbox after the position changes', async () => {
   for (const engineProfile of ['voidshine-298k', 'yuchen-582500', 'akagi-v3-native']) {
-    const p = panel({ status: () => ({ enabled: true, provider: 'mjai', engineProfile, preferences: { useModel: true } }), engineRequest: () => ({ events: [] }), manualTimers: true });
+    const p = panel({ status: () => ({ enabled: true, provider: 'mjai', engineProfile, preferences: { useModel: true, automatic: false } }), engineRequest: () => ({ events: [] }), manualTimers: true });
     await flush();
     assert.doesNotMatch(p.html(), /mortal-hanchan|本次为四人半庄|每次重新确认/);
     p.state.turn = p.state.selfSeat; p.render();
@@ -1099,10 +1101,9 @@ test('model-settings surfaces runtime.id loss and failed background openOptionsP
   p.destroy();
 });
 
-test('model mode switcher follows useModel visibility, renders dynamic local label, preserves discussions, and auto-enables strategy for mjai', async () => {
+test('model mode switcher exposes all four explicit modes, defaults automatic on, preserves discussions, and auto-enables strategy for mjai', async () => {
   let activeProvider = 'chat';
   let activeWorkflow = 'llm';
-  let mjaiWorkflow = 'engine';
   const p = panel({
     discussions: true,
     manualTimers: true,
@@ -1111,15 +1112,17 @@ test('model mode switcher follows useModel visibility, renders dynamic local lab
       enabled: true,
       provider: activeProvider,
       workflow: activeWorkflow,
-      preferences: { automatic: true, useModel: false, danger: true, efficiency: true, strategy: false },
+      preferences: { useModel: false, danger: true, efficiency: true, strategy: false },
       modes: {
         chat: { ready: true },
-        mjai: { ready: true, workflow: mjaiWorkflow }
+        mjai: { ready: true, workflow: activeWorkflow === 'mortal-explain' ? 'mortal-explain' : 'engine' },
+        mjaiEngine: { ready: true, workflow: 'engine' },
+        mjaiExplain: { ready: true, workflow: 'mortal-explain' }
       }
     }),
     switchMode: message => {
       activeProvider = message.provider;
-      activeWorkflow = activeProvider === 'mjai' ? mjaiWorkflow : 'llm';
+      activeWorkflow = activeProvider === 'mjai' ? (message.workflow || 'engine') : 'llm';
       return {
         ok: true,
         enabled: true,
@@ -1127,16 +1130,21 @@ test('model mode switcher follows useModel visibility, renders dynamic local lab
         workflow: activeWorkflow,
         modes: {
           chat: { ready: true },
-          mjai: { ready: true, workflow: mjaiWorkflow }
+          mjai: { ready: true, workflow: activeWorkflow === 'mortal-explain' ? 'mortal-explain' : 'engine' },
+          mjaiEngine: { ready: true, workflow: 'engine' },
+          mjaiExplain: { ready: true, workflow: 'mortal-explain' }
         }
       };
     }
   });
   await flush();
 
-  // Defaults to local rules when useModel is off, and renders dynamic label "本地模型" when explain is off.
-  assert.match(p.html(), /<option value="local" selected>仅本地规则<\/option>/);
-  assert.match(p.html(), /<option value="mjai" >本地模型<\/option>/);
+  // Defaults to pure rules (useModel off) with automatic enabled by default, and renders all 4 explicit options.
+  assert.match(p.html(), /id="model-auto" type="checkbox" checked/);
+  assert.match(p.html(), /<option value="local" selected>纯规则（免配置）<\/option>/);
+  assert.match(p.html(), /<option value="chat" >纯 LLM<\/option>/);
+  assert.match(p.html(), /<option value="mjai-engine" >本地 Mortal<\/option>/);
+  assert.match(p.html(), /<option value="mjai-explain" >Mortal \+ LLM<\/option>/);
   assert.doesNotMatch(p.html(), /analysis-engine-bar/);
 
   // Selecting pure LLM enables useModel and exposes follow-up input.
@@ -1153,18 +1161,17 @@ test('model mode switcher follows useModel visibility, renders dynamic local lab
   await flush();
   assert.match(p.html(), /最新分析/);
 
-  // Update mjai workflow to mortal-explain (dynamic label becomes "本地+LLM"), then switch while automatic is on.
-  mjaiWorkflow = 'mortal-explain';
+  // Switch directly to Mortal + LLM while automatic is on.
   p.state.turn = p.state.selfSeat;
   p.state.lastStep++;
   p.render();
   assert.equal(p.timers.size, 1);
 
-  await p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'mjai' } });
+  await p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'mjai-explain' } });
   await flush();
-  assert.equal(p.messages.some(m => m.type === 'model:switch-mode' && m.provider === 'mjai'), true);
-  assert.match(p.html(), /<option value="mjai" selected>本地\+LLM<\/option>/);
-  assert.match(p.html(), /已自动开启「攻守建议」以配合本地模型/);
+  assert.equal(p.messages.some(m => m.type === 'model:switch-mode' && m.provider === 'mjai' && m.workflow === 'mortal-explain'), true);
+  assert.match(p.html(), /<option value="mjai-explain" selected>Mortal \+ LLM<\/option>/);
+  assert.match(p.html(), /已自动开启「攻守建议」以配合本地 Mortal/);
   assert.match(p.html(), /id="feature-strategy" type="checkbox" checked/);
   assert.match(p.html(), /id="model-auto" type="checkbox" checked/);
   assert.doesNotMatch(p.html(), /<label for="model-question">追问<\/label>/);
@@ -1172,6 +1179,13 @@ test('model mode switcher follows useModel visibility, renders dynamic local lab
   assert.match(p.html(), /上次分析/);
   // Automatic analysis remains scheduled under the new mode.
   assert.equal(p.timers.size, 1);
+
+  // Switch directly from Mortal + LLM to pure 本地 Mortal (same provider, different workflow).
+  await p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'mjai-engine' } });
+  await flush();
+  assert.equal(p.messages.some(m => m.type === 'model:switch-mode' && m.provider === 'mjai' && m.workflow === 'engine'), true);
+  assert.match(p.html(), /<option value="mjai-engine" selected>本地 Mortal<\/option>/);
+  assert.match(p.html(), /上次分析/);
 
   // Switching back to pure LLM restores the top follow-up box and preserves discussions.
   await p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'chat' } });
@@ -1191,28 +1205,30 @@ test('selecting an unconfigured mode shows targeted callout and opens the corres
       preferences: { useModel: true },
       modes: {
         chat: { ready: true },
-        mjai: { ready: false, workflow: 'engine', reason: '请先点这里配置本地麻将模型', settingsTab: 'mjai' }
+        mjai: { ready: false, workflow: 'engine', reason: '请先点这里配置本地 Mortal', settingsTab: 'mjai' },
+        mjaiEngine: { ready: false, workflow: 'engine', reason: '请先点这里配置本地 Mortal', settingsTab: 'mjai' },
+        mjaiExplain: { ready: false, workflow: 'mortal-explain', reason: '请先点这里配置本地 Mortal', settingsTab: 'mjai' }
       }
     }),
     switchMode: () => ({
       ok: false,
-      error: '请先点这里配置本地麻将模型',
+      error: '请先点这里配置本地 Mortal',
       settingsTab: 'mjai',
       modes: {
         chat: { ready: true },
-        mjai: { ready: false, workflow: 'engine', reason: '请先点这里配置本地麻将模型', settingsTab: 'mjai' }
+        mjai: { ready: false, workflow: 'engine', reason: '请先点这里配置本地 Mortal', settingsTab: 'mjai' }
       }
     })
   });
   await flush();
 
-  const target = { value: 'mjai' };
+  const target = { value: 'mjai-engine' };
   await p.element('model-mode-select').onchange({ isTrusted: true, target });
   await flush();
   assert.equal(target.value, 'chat');
   assert.match(p.html(), /<option value="chat" selected>纯 LLM<\/option>/);
   assert.match(p.html(), /analysis-model-callout/);
-  assert.match(p.html(), /请先点这里配置本地麻将模型/);
+  assert.match(p.html(), /请先点这里配置本地 Mortal/);
   assert.match(p.html(), /id="model-settings" class="analysis-model-config is-highlighted"/);
 
   p.element('model-settings').onclick({ isTrusted: true });
@@ -1240,7 +1256,7 @@ test('mjai failures and three-player games offer quick fallback to pure LLM, and
     }),
     switchMode: message => {
       activeProvider = message.provider;
-      activeWorkflow = activeProvider === 'mjai' ? 'mortal-explain' : 'llm';
+      activeWorkflow = activeProvider === 'mjai' ? (message.workflow || 'mortal-explain') : 'llm';
       return {
         ok: true,
         enabled: true,
@@ -1279,7 +1295,7 @@ test('mjai failures and three-player games offer quick fallback to pure LLM, and
   await new Promise(resolve => setTimeout(resolve, 520));
   p.modeSwitched();
   await flush();
-  assert.match(p.html(), /<option value="mjai" selected>本地\+LLM<\/option>/);
+  assert.match(p.html(), /<option value="mjai-explain" selected>Mortal \+ LLM<\/option>/);
   assert.match(p.html(), /最新分析/);
   p.destroy();
 });
@@ -1322,8 +1338,9 @@ test('decision card hides redundant metadata, folds secondary tools, and preserv
   const cardHead = card.slice(0, card.indexOf('<div class="analysis-decision">'));
   assert.match(cardHead, />最新分析 · 第3巡<\/strong>/);
   assert.doesNotMatch(cardHead, />[^<]*(?:东1局|0本场|deepseek-flash)[^<]*<\/strong>/);
-  // Advice preserves line breaks (<br>) and separates supporting points into list items with HTML escaped.
+  // Advice preserves line breaks (<br>) and separates supporting points into list items with HTML escaped, and shows model switcher on the decision header.
   const decisionBox = card.slice(card.indexOf('<div class="analysis-decision">'), card.indexOf('<div class="discussion-disclosures">'));
+  assert.match(decisionBox, /id="discussion-model-0" class="analysis-model-switcher"[\s\S]*<option value="deepseek-flash" selected>deepseek-flash<\/option>/);
   assert.match(decisionBox, /class="analysis-reason-lead">当前没有立直，优先以牌效率推进。<br>保留二向听并兼顾听口。<\/p>/);
   assert.match(decisionBox, /<ul class="analysis-reason-list"><li>1m 与 4z 同为二向听，进张上界并列。<\/li><li>保留高价值搭子，&lt;script&gt;bad&lt;\/script&gt; 不被解析。<\/li><\/ul>/);
   assert.doesNotMatch(decisionBox, /<script>/);
@@ -1581,5 +1598,60 @@ test('first-turn automatic analysis continues after player discards early and re
   assert.match(p.html(), /出牌后返回的建议/);
   assert.doesNotMatch(p.html(), /等待轮到你出牌|正在分析，可继续对局/);
   assert.equal(p.hints.at(-1), null);
+  p.destroy();
+});
+
+test('inline model switcher lists discovered models, supports fetching models, and switches active LLM without losing discussions', async () => {
+  let activeModel = 'deepseek-chat';
+  let discovered = [{ id: 'deepseek-chat' }, { id: 'deepseek-reasoner' }];
+  const p = panel({
+    discussions: true,
+    status: () => ({
+      enabled: true,
+      provider: 'chat',
+      workflow: 'llm',
+      model: activeModel,
+      chatModel: activeModel,
+      availableModels: discovered,
+      preferences: { useModel: true, automatic: true },
+      modes: { chat: { ready: true }, mjai: { ready: false } }
+    }),
+    listModels: () => {
+      discovered = [{ id: 'deepseek-chat' }, { id: 'deepseek-reasoner' }, { id: 'deepseek-v4-pro' }];
+      return { ok: true, models: discovered };
+    },
+    switchModel: m => {
+      activeModel = m.model;
+      return { ok: true, enabled: true, model: activeModel, chatModel: activeModel, provider: 'chat', workflow: 'llm', availableModels: discovered };
+    }
+  });
+  await flush();
+
+  // Before the first analysis, empty state exposes the inline model switcher with discovered models.
+  assert.match(p.html(), /id="empty-model-select" class="analysis-model-switcher"/);
+  assert.match(p.html(), /<option value="deepseek-chat" selected>deepseek-chat<\/option><option value="deepseek-reasoner" >deepseek-reasoner<\/option>/);
+
+  // Trigger manual analysis so a decision card renders with the inline switcher in .analysis-decision-head.
+  const run = p.element('model-run').onclick({ isTrusted: true });
+  await flush();
+  p.resolve({ ...modelResult(), model: 'deepseek-chat' });
+  await run;
+  await flush();
+  assert.match(p.html(), /id="discussion-model-0" class="analysis-model-switcher"/);
+
+  // Selecting "__refresh__" calls model:list-models and populates the newly fetched model.
+  const refreshTarget = { value: '__refresh__' };
+  await p.element('discussion-model-0').onchange({ isTrusted: true, target: refreshTarget });
+  await flush();
+  assert.equal(p.messages.some(m => m.type === 'model:list-models'), true);
+  assert.match(p.html(), /<option value="deepseek-v4-pro" >deepseek-v4-pro<\/option>/);
+
+  // Selecting another discovered model calls model:switch-model, updates selection, and retains the card.
+  const switchTarget = { value: 'deepseek-v4-pro' };
+  await p.element('discussion-model-0').onchange({ isTrusted: true, target: switchTarget });
+  await flush();
+  assert.equal(p.messages.some(m => m.type === 'model:switch-model' && m.model === 'deepseek-v4-pro'), true);
+  assert.match(p.html(), /<option value="deepseek-v4-pro" selected>deepseek-v4-pro<\/option>/);
+  assert.match(p.html(), /测试结论/);
   p.destroy();
 });

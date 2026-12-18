@@ -191,7 +191,127 @@
       options?.thinkingConfig?.includeThoughts === true
     );
   }
-  const api = { apiProtocol, resolveConfig, endpoint, requestUrl, modelsUrl, permissionOrigin, headers, supportsThinking, thinkingModeFor, usesMaxCompletionTokens, defaultMaxTokens, normalizeThinkingEffort, outputOptions, isThinkingEnabled };
+  const BALANCE_PROVIDERS = {
+    'api.deepseek.com': u => ({ provider: 'deepseek', label: 'DeepSeek', url: `${u.origin}/user/balance` }),
+    'api.moonshot.cn': u => ({ provider: 'moonshot', label: 'Kimi (Moonshot)', url: `${u.origin}/v1/users/me/balance` }),
+    'api.moonshot.ai': u => ({ provider: 'moonshot', label: 'Kimi (Moonshot)', url: `${u.origin}/v1/users/me/balance` }),
+    'api.siliconflow.cn': u => ({ provider: 'siliconflow', label: '硅基流动', url: `${u.origin}/v1/user/info` }),
+    'api.siliconflow.com': u => ({ provider: 'siliconflow', label: '硅基流动', url: `${u.origin}/v1/user/info` }),
+    'openrouter.ai': u => ({ provider: 'openrouter', label: 'OpenRouter', url: `${u.origin}/api/v1/key` }),
+  };
+  function balanceSpec(configOrAddress) {
+    const raw = typeof configOrAddress === 'string' ? configOrAddress : configOrAddress?.endpoint;
+    if (!raw || typeof raw !== 'string') return null;
+    let u;
+    try { u = parseBaseUrl(raw.trim()); } catch (_) { return null; }
+    const builder = BALANCE_PROVIDERS[u.hostname.toLowerCase()];
+    return builder ? builder(u) : null;
+  }
+  function parseNumber(value) {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim() !== '') {
+      const n = Number(value.trim());
+      if (Number.isFinite(n)) return n;
+    }
+    return null;
+  }
+  function parseBalanceResponse(provider, payload) {
+    if (!payload || typeof payload !== 'object') throw new Error('余额接口返回格式无效。');
+    if (provider === 'deepseek') {
+      const list = Array.isArray(payload.balance_infos) ? payload.balance_infos : [];
+      const balances = list
+        .map(item => ({
+          currency: typeof item?.currency === 'string' && item.currency.trim() ? item.currency.trim().toUpperCase() : 'CNY',
+          totalBalance: parseNumber(item?.total_balance),
+          grantedBalance: parseNumber(item?.granted_balance),
+          toppedUpBalance: parseNumber(item?.topped_up_balance),
+        }))
+        .filter(item => item.totalBalance !== null);
+      if (!balances.length && typeof payload.is_available !== 'boolean') {
+        throw new Error('DeepSeek 余额响应缺少 balance_infos 字段。');
+      }
+      const primary = balances.find(b => b.currency === 'CNY')
+        || balances.find(b => b.totalBalance > 0)
+        || balances[0]
+        || { currency: 'CNY', totalBalance: 0, grantedBalance: null, toppedUpBalance: null };
+      return {
+        provider: 'deepseek',
+        label: 'DeepSeek',
+        available: typeof payload.is_available === 'boolean' ? payload.is_available : primary.totalBalance > 0,
+        currency: primary.currency,
+        totalBalance: primary.totalBalance,
+        grantedBalance: primary.grantedBalance,
+        toppedUpBalance: primary.toppedUpBalance,
+        limit: null,
+        used: null,
+        balances,
+      };
+    }
+    if (provider === 'moonshot') {
+      const data = payload.data && typeof payload.data === 'object' ? payload.data : payload;
+      const totalBalance = parseNumber(data.available_balance);
+      if (totalBalance === null) throw new Error('Kimi 余额响应缺少 available_balance 字段。');
+      const toppedUpBalance = parseNumber(data.cash_balance);
+      const grantedBalance = parseNumber(data.voucher_balance);
+      return {
+        provider: 'moonshot',
+        label: 'Kimi (Moonshot)',
+        available: totalBalance > 0,
+        currency: 'CNY',
+        totalBalance,
+        grantedBalance,
+        toppedUpBalance,
+        limit: null,
+        used: null,
+        balances: [{ currency: 'CNY', totalBalance, grantedBalance, toppedUpBalance }],
+      };
+    }
+    if (provider === 'siliconflow') {
+      const data = payload.data && typeof payload.data === 'object' ? payload.data : payload;
+      const totalBalance = parseNumber(data.totalBalance ?? data.balance);
+      if (totalBalance === null) throw new Error('硅基流动余额响应缺少 totalBalance 字段。');
+      const grantedBalance = parseNumber(data.balance);
+      const toppedUpBalance = parseNumber(data.chargeBalance);
+      return {
+        provider: 'siliconflow',
+        label: '硅基流动',
+        available: typeof data.status === 'string' ? data.status.toLowerCase() === 'normal' : totalBalance > 0,
+        currency: 'CNY',
+        totalBalance,
+        grantedBalance,
+        toppedUpBalance,
+        limit: null,
+        used: null,
+        balances: [{ currency: 'CNY', totalBalance, grantedBalance, toppedUpBalance }],
+      };
+    }
+    if (provider === 'openrouter') {
+      const data = payload.data && typeof payload.data === 'object' ? payload.data : payload;
+      const limit = parseNumber(data.limit);
+      const limitRemaining = parseNumber(data.limit_remaining);
+      const used = parseNumber(data.usage);
+      if (limit === null && limitRemaining === null && used === null) {
+        throw new Error('OpenRouter 响应缺少额度字段。');
+      }
+      const computedRemaining = limitRemaining !== null ? limitRemaining : (limit !== null && used !== null ? Math.max(0, limit - used) : null);
+      return {
+        provider: 'openrouter',
+        label: 'OpenRouter',
+        available: computedRemaining === null ? true : computedRemaining > 0,
+        currency: 'USD',
+        totalBalance: computedRemaining,
+        grantedBalance: null,
+        toppedUpBalance: null,
+        limit,
+        used,
+        usageDaily: parseNumber(data.usage_daily),
+        usageMonthly: parseNumber(data.usage_monthly),
+        balances: computedRemaining !== null ? [{ currency: 'USD', totalBalance: computedRemaining, grantedBalance: null, toppedUpBalance: null }] : [],
+      };
+    }
+    throw new Error('不支持的余额查询供应商。');
+  }
+  const api = { apiProtocol, resolveConfig, endpoint, requestUrl, modelsUrl, permissionOrigin, headers, supportsThinking, thinkingModeFor, usesMaxCompletionTokens, defaultMaxTokens, normalizeThinkingEffort, outputOptions, isThinkingEnabled, balanceSpec, parseBalanceResponse };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MJModelEndpoint = api;
 })(globalThis);

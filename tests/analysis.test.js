@@ -431,25 +431,51 @@ test('model:status reports dual-mode readiness without secrets, model:switch-mod
   const status = await w.call({ type: 'model:status' });
   assert.equal(status.modes.chat.ready, true);
   assert.equal(status.modes.mjai.ready, true);
+  assert.equal(status.modes.mjaiEngine.ready, true);
+  assert.equal(status.modes.mjaiExplain.ready, true);
   assert.equal(status.modes.mjai.workflow, 'mortal-explain');
   assert.equal(JSON.stringify(status).includes('SECRET'), false);
   assert.equal(JSON.stringify(status).includes('LOCAL_TOKEN'), false);
   assert.equal(JSON.stringify(status).includes('127.0.0.1'), false);
 
-  const switched = await w.call({ type: 'model:switch-mode', provider: 'mjai' });
+  const switched = await w.call({ type: 'model:switch-mode', provider: 'mjai', workflow: 'engine' });
   assert.equal(switched.ok, true);
   assert.equal(switched.provider, 'mjai');
-  assert.equal(switched.workflow, 'mortal-explain');
+  assert.equal(switched.workflow, 'engine');
   assert.equal(w.storage.modelConfig.provider, 'mjai');
+  assert.equal(w.storage.modelConfig.workflow, 'engine');
   assert.equal(w.storage.modelConfig.enabled, true);
   assert.equal(w.storage.analysisProviders.chat.enabled, false);
   assert.ok(w.notifications.some(([, msg]) => msg.type === 'model:mode-switched'));
+
+  const switchedExplain = await w.call({ type: 'model:switch-mode', provider: 'mjai', workflow: 'mortal-explain' });
+  assert.equal(switchedExplain.ok, true);
+  assert.equal(switchedExplain.provider, 'mjai');
+  assert.equal(switchedExplain.workflow, 'mortal-explain');
+  assert.equal(w.storage.modelConfig.workflow, 'mortal-explain');
 
   const back = await w.call({ type: 'model:switch-mode', provider: 'chat' });
   assert.equal(back.ok, true);
   assert.equal(back.provider, 'chat');
   assert.equal(w.storage.modelConfig.provider, 'chat');
   assert.equal(w.storage.analysisProviders.mjai.enabled, false);
+
+  // Mortal configured without LLM rejects mortal-explain and routes user to chat tab, while allowing engine.
+  const mjaiOnly = worker({
+    storage: {
+      modelConfig: { provider: 'mjai', enabled: true, endpoint: 'http://127.0.0.1:17344/analyze', model: 'mjai', apiKey: 'LOCAL_TOKEN', workflow: 'engine' },
+      analysisProviders: {
+        mjai: { provider: 'mjai', enabled: true, endpoint: 'http://127.0.0.1:17344/analyze', model: 'mjai', apiKey: 'LOCAL_TOKEN', workflow: 'engine' }
+      }
+    }
+  });
+  const missingChat = await mjaiOnly.call({ type: 'model:switch-mode', provider: 'mjai', workflow: 'mortal-explain' });
+  assert.equal(missingChat.ok, false);
+  assert.equal(missingChat.settingsTab, 'chat');
+  assert.match(missingChat.error, /Mortal \+ LLM/);
+  const okEngine = await mjaiOnly.call({ type: 'model:switch-mode', provider: 'mjai', workflow: 'engine' });
+  assert.equal(okEngine.ok, true);
+  assert.equal(okEngine.workflow, 'engine');
 
   // Unconfigured mjai rejects without modifying storage and points to mjai tab.
   const unconfigured = worker();
@@ -463,4 +489,41 @@ test('model:status reports dual-mode readiness without secrets, model:switch-mod
   assert.equal(openRes.ok, true);
   assert.equal(unconfigured.storage.pendingOptionsAction.type, 'open-provider');
   assert.equal(unconfigured.storage.pendingOptionsAction.provider, 'mjai');
+});
+
+test('discovered models persist per endpoint, model:list-models refreshes from game, and model:switch-model updates model without clearing discussions', async () => {
+  const w = worker({
+    emitStorageChanges: true,
+    body: { data: [{ id: 'deepseek-chat' }, { id: 'deepseek-reasoner' }] },
+    storage: {
+      modelConfig: { provider: 'chat', enabled: true, endpoint: 'https://provider.example/v1/chat/completions', model: 'deepseek-chat', apiKey: 'CHAT_SECRET' },
+      analysisProviders: {
+        chat: { provider: 'chat', enabled: true, endpoint: 'https://provider.example/v1/chat/completions', model: 'deepseek-chat', apiKey: 'CHAT_SECRET' }
+      },
+      llmProfilesV1: {
+        activeId: 'p1',
+        profiles: [{ id: 'p1', name: 'Main', config: { provider: 'chat', endpoint: 'https://provider.example/v1/chat/completions', model: 'deepseek-chat', apiKey: 'CHAT_SECRET' } }]
+      }
+    }
+  });
+
+  // Fetch models from the game tab via model:list-models -> persisted for model:status.
+  const listed = await w.call({ type: 'model:list-models' });
+  assert.equal(listed.ok, true);
+  assert.deepEqual(listed.models, [{ id: 'deepseek-chat' }, { id: 'deepseek-reasoner' }]);
+
+  const status = await w.call({ type: 'model:status' });
+  assert.equal(status.chatModel, 'deepseek-chat');
+  assert.deepEqual(status.availableModels, [{ id: 'deepseek-chat' }, { id: 'deepseek-reasoner' }]);
+  assert.equal(JSON.stringify(status).includes('CHAT_SECRET'), false);
+
+  // Switch active LLM model -> updates modelConfig, analysisProviders.chat, active llmProfile, and broadcasts model:mode-switched.
+  const switched = await w.call({ type: 'model:switch-model', model: 'deepseek-reasoner' });
+  assert.equal(switched.ok, true);
+  assert.equal(switched.chatModel, 'deepseek-reasoner');
+  assert.equal(w.storage.modelConfig.model, 'deepseek-reasoner');
+  assert.equal(w.storage.analysisProviders.chat.model, 'deepseek-reasoner');
+  assert.equal(w.storage.llmProfilesV1.profiles[0].config.model, 'deepseek-reasoner');
+  assert.ok(w.notifications.some(([, msg]) => msg.type === 'model:mode-switched'));
+  assert.equal(w.notifications.some(([, msg]) => msg.type === 'model:config-changed'), false);
 });

@@ -3,7 +3,7 @@
   const ext = globalThis.MJBrowserApi?.get?.() || (globalThis.browser?.runtime ? globalThis.browser : globalThis.chrome);
   const available = !!ext?.runtime?.id;
   const selection = { game: true, rivers: 'all', hand: true };
-  const defaults = () => ({ danger: true, efficiency: true, strategy: true, automatic: false, useModel: false, modelFromTurn: 1, interval: 8, limit: 20 });
+  const defaults = () => ({ danger: true, efficiency: true, strategy: true, automatic: true, useModel: false, modelFromTurn: 1, interval: 8, limit: 20 });
   let previousDiscards = 0;
   let discussionRecords = [], currentDiscussionId = null, discussionLoaded = false, discussionBusy = null, discussionError = '';
   let latestCommittedId = 0;
@@ -12,6 +12,91 @@
   let reviewOpen = false, reviewKey = '', reviewError = '', settingsError = '', connectionError = '';
   let onboardingSeen = false, modelPromptNeeded = false, modelPromptMessage = '', modelPromptTab = null;
   let modeStatus = null, modeNotice = '', modeSwitchBusy = false, lastSelfModeSwitchAt = 0;
+  let activeModelName = '', chatModelName = '', availableModels = [], modelListBusy = false, balanceProvider = null;
+  const BALANCE_CLIENT_TTL_MS = 60000;
+  const emptyUsageBucket = () => ({
+    requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
+    reasoningTokens: 0, unknownUsageRequests: 0, costByCurrency: {}, approxCostByCurrency: {}, lastModel: ''
+  });
+  let sessionUsage = emptyUsageBucket(), roundUsage = emptyUsageBucket();
+  let balanceState = { status: 'idle', data: null, error: '', loading: false, fetchedAt: 0 };
+  let balanceRequestSeq = 0;
+  function resetBalanceState() {
+    balanceRequestSeq++;
+    balanceState = { status: 'idle', data: null, error: '', loading: false, fetchedAt: 0 };
+  }
+  function addUsageToBucket(bucket, response) {
+    if (!bucket || !response) return;
+    const u = response.usage;
+    if (!u || typeof u !== 'object') return;
+    const calls = Number.isFinite(response.calls) && response.calls > 0 ? Math.trunc(response.calls) : 1;
+    bucket.requests += calls;
+    if (typeof response.model === 'string' && response.model.trim()) bucket.lastModel = response.model.trim();
+    const hasNumbers = Number.isFinite(u.inputTokens) || Number.isFinite(u.outputTokens);
+    if (hasNumbers) {
+      if (Number.isFinite(u.inputTokens)) bucket.inputTokens += u.inputTokens;
+      if (Number.isFinite(u.outputTokens)) bucket.outputTokens += u.outputTokens;
+      if (Number.isFinite(u.cacheReadTokens)) bucket.cacheReadTokens += u.cacheReadTokens;
+      if (Number.isFinite(u.cacheWriteTokens)) bucket.cacheWriteTokens += u.cacheWriteTokens;
+      if (Number.isFinite(u.reasoningTokens)) bucket.reasoningTokens += u.reasoningTokens;
+    } else {
+      bucket.unknownUsageRequests += calls;
+    }
+    const cost = response.cost;
+    if (cost?.currency) {
+      if (Number.isFinite(cost.totalCost)) {
+        bucket.costByCurrency[cost.currency] = (bucket.costByCurrency[cost.currency] || 0) + cost.totalCost;
+      } else if (Number.isFinite(cost.approxTotalCost)) {
+        bucket.approxCostByCurrency[cost.currency] = (bucket.approxCostByCurrency[cost.currency] || 0) + cost.approxTotalCost;
+      }
+    }
+  }
+  function recordUsage(response) {
+    if (!response || response.actualProvider === 'local' || !response.usage) return;
+    addUsageToBucket(sessionUsage, response);
+    addUsageToBucket(roundUsage, response);
+  }
+  function formatCompactTokens(value) {
+    if (!Number.isFinite(value) || value <= 0) return '0';
+    if (value >= 1000000) return (value / 1000000).toFixed(value >= 10000000 ? 0 : 1).replace(/\.0$/, '') + 'M';
+    if (value >= 1000) return (value / 1000).toFixed(value >= 100000 ? 0 : 1).replace(/\.0$/, '') + 'k';
+    return String(Math.round(value));
+  }
+  function formatMoney(currency, amount) {
+    if (!Number.isFinite(amount)) return '未知';
+    const fixed = Math.abs(amount) >= 1 ? amount.toFixed(2) : Math.abs(amount) >= 0.01 ? amount.toFixed(4) : amount.toFixed(6);
+    return `${currency} ${fixed}`;
+  }
+  function formatBucketCost(bucket) {
+    const exact = Object.entries(bucket.costByCurrency || {});
+    if (exact.length) return exact.map(([c, v]) => formatMoney(c, v)).join(' + ');
+    const approx = Object.entries(bucket.approxCostByCurrency || {});
+    if (approx.length) return '≤ ' + approx.map(([c, v]) => formatMoney(c, v)).join(' + ');
+    return '';
+  }
+  async function requestBalance(force = false) {
+    if (!available || !balanceProvider) return;
+    if (balanceState.loading) return;
+    if (!force && balanceState.status === 'ready' && Date.now() - balanceState.fetchedAt < BALANCE_CLIENT_TTL_MS) return;
+    const generation = lifecycle, seq = ++balanceRequestSeq;
+    balanceState = { ...balanceState, loading: true, error: force ? '' : balanceState.error };
+    repaint?.();
+    try {
+      const response = await send({ type: 'model:balance', force });
+      if (generation !== lifecycle || seq !== balanceRequestSeq) return;
+      if (response?.supported === false) {
+        balanceState = { status: 'unsupported', data: null, error: '', loading: false, fetchedAt: Date.now() };
+      } else if (response?.ok) {
+        balanceState = { status: 'ready', data: response, error: '', loading: false, fetchedAt: response.fetchedAt || Date.now() };
+      } else {
+        balanceState = { status: 'error', data: balanceState.data, error: response?.error || '查询余额失败。', loading: false, fetchedAt: Date.now() };
+      }
+    } catch (error) {
+      if (generation !== lifecycle || seq !== balanceRequestSeq) return;
+      balanceState = { status: 'error', data: balanceState.data, error: isContextInvalidated(error) ? '扩展已重载，请刷新页面。' : '查询余额失败。', loading: false, fetchedAt: Date.now() };
+    }
+    repaint?.();
+  }
   function readOnboardingSeen() {
     try { return globalThis.localStorage?.getItem(ONBOARDING_KEY) === '1'; } catch (_) { return false; }
   }
@@ -83,6 +168,7 @@
       discussionDrafts.delete(record.id); repaint?.();
       const response = await send({ type: 'model:analyze', provider: 'chat', discussionId: record.id, discussionToken: token, question, selection: { ...selection } });
       if (generation !== lifecycle) return;
+      if (response?.ok) recordUsage(response);
       // The worker commits the answer even when this card was removed or the live position advanced.
       const loaded = await discussionCall({ type: 'discussion:list' });
       for (const saved of loaded.records || []) mergeDiscussion(saved);
@@ -97,6 +183,7 @@
       const response = await send({ type: 'model:analyze', provider: 'chat', discussionId: record.id, retryExplanation: true, selection: { ...selection } });
       if (generation !== lifecycle) return;
       if (!response?.ok) throw new Error(response?.error || '解释失败。');
+      recordUsage(response);
       if (response.discussionRecord) mergeDiscussion(response.discussionRecord);
       if (result?.discussionRecord?.id === record.id) result = { ...result, explanation: response.explanation };
     } catch (e) { if (generation === lifecycle) discussionError = e.message; }
@@ -241,10 +328,11 @@
       const titleHint = isStaleCard ? '局面已变化，暂无当前可用建议' : discussionLabel(record);
       const reasonsCollapsed = !!record.collapsed;
       const toggleLabel = reasonsCollapsed ? '展开解释' : '折叠解释';
+      const canSwitchModel = index === 0 && record === latest && !selectedDecisionId && isLlmModelSwitchable() && a.actualProvider !== 'local';
       const showEngineAction = !reasonsCollapsed || (a.engine?.action?.type && a.engine.action.type !== 'dahai');
       const showExplanation = !reasonsCollapsed || (a.explanation && a.explanation.status !== 'completed');
       return `<article class="decision-discussion${isStaleCard ? ' is-stale' : ''}" aria-label="${index === 0 && record === latest ? '最新决策讨论' : '保留的决策讨论'}"><header><div class="discussion-title"><strong${isStaleCard ? ' aria-label="暂无当前可用建议"' : ''} title="${escape(titleHint)}">${escape(compactTitle)}</strong>${showInlineNav ? inlineNavHtml : ''}</div>${record.panel ? `<div class="discussion-head-actions"><button type="button" id="discussion-remove-${index}" title="移出面板（仍保留在历史记录中）">移出</button></div>` : ''}</header>
-        ${selectedDecisionId === record.id ? `<p class="warn discussion-history-note">正在复盘历史决策（牌面提示已暂停）</p><div class="analysis-global-hand" aria-label="所选决策手牌">${(record.snapshot.selfHand || []).map(face).join('')}</div>` : ''}<div class="analysis-decision${reasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span>${decisionHeading(a)}</span>${a.result.decision.tile ? face(a.result.decision.tile) : ''}<button type="button" id="discussion-collapse-${index}" class="decision-reasons-toggle" aria-expanded="${!reasonsCollapsed}" title="${toggleLabel}" aria-label="${toggleLabel}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></div>${showEngineAction ? engineActionHtml(a) : ''}${reasonsCollapsed ? '' : reasonsBlockHtml(a.result.decision.reasons)}</div>
+        ${selectedDecisionId === record.id ? `<p class="warn discussion-history-note">正在复盘历史决策（牌面提示已暂停）</p><div class="analysis-global-hand" aria-label="所选决策手牌">${(record.snapshot.selfHand || []).map(face).join('')}</div>` : ''}<div class="analysis-decision${reasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(a)}</span>${a.result.decision.tile ? face(a.result.decision.tile) : ''}<span class="analysis-decision-head-end">${decisionModelControlHtml(a, { id: `discussion-model-${index}`, interactive: canSwitchModel })}<button type="button" id="discussion-collapse-${index}" class="decision-reasons-toggle" aria-expanded="${!reasonsCollapsed}" title="${toggleLabel}" aria-label="${toggleLabel}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${showEngineAction ? engineActionHtml(a) : ''}${reasonsCollapsed ? '' : reasonsBlockHtml(a.result.decision.reasons)}</div>
         ${showExplanation ? explanationHtml(a) : ''}${['mortal-explain','official-mortal-review'].includes(a.workflow) && ['not-requested','failed','interrupted'].includes(a.explanation?.status) ? `<button id="explanation-retry-${index}" ${busy || !enabled ? 'disabled' : ''}>${a.explanation?.status === 'not-requested' ? '解释此决策（仅 LLM）' : '重试解释（仅 LLM）'}</button>` : ''}
         <div class="discussion-disclosures">
         <details data-section="${escape(followupKey)}" class="discussion-followup" ${followupOpen ? 'open' : ''}><summary>追问该决策${record.chat.length ? `（${record.chat.length}）` : ''}</summary>
@@ -274,6 +362,7 @@
     const patch = async (r, value) => { try { await discussionCall({ type: 'discussion:patch', id: r.id, patch: value }); } catch (e) { discussionError = e.message; } render(); };
     cards.forEach((record, i) => {
       $('discussion-collapse-' + i).onclick = () => patch(record, { collapsed: !record.collapsed });
+      wireQuickModelSelect($('discussion-model-' + i));
       if (record.panel) $('discussion-remove-' + i).onclick = () => { if (record.id === currentDiscussionId) currentDiscussionId = null; if (record.id === selectedDecisionId) selectedDecisionId = null; return patch(record, { panel: false }); };
       if ($('explanation-retry-' + i)) $('explanation-retry-' + i).onclick = e => { if (e.isTrusted) return retryExplanation(record); };
       const qBox = $('discussion-question-' + i);
@@ -485,6 +574,7 @@
         focusTile = null; focusExpanded = false;
       }
       const completed = { ...response, actualProvider, seatLabels, positionPhase: data.phase, fingerprint: captured, time: new Date().toLocaleTimeString('zh-CN'), position: capturedPosition };
+      if (external) recordUsage(response);
       latestCommittedId = id;
       if (automatic) result = completed; else globalResult = completed;
       busy = false; pendingFingerprint = '';
@@ -549,26 +639,34 @@
       repaint?.();
     });
   }
-  async function switchModelMode(targetProvider, { enableUseModel = false } = {}) {
-    if (!available || modeSwitchBusy || !['chat', 'mjai'].includes(targetProvider) || (targetProvider === provider && !enableUseModel)) return;
+  async function switchModelMode(targetProvider, { workflow: targetWorkflow = null, enableUseModel = false } = {}) {
+    const currentMjaiWorkflow = workflow === 'mortal-explain' ? 'mortal-explain' : 'engine';
+    const unchanged = targetProvider === provider && (!targetWorkflow || targetWorkflow === currentMjaiWorkflow) && !enableUseModel;
+    if (!available || modeSwitchBusy || !['chat', 'mjai'].includes(targetProvider) || unchanged) return;
     const generation = lifecycle;
     modeSwitchBusy = true;
     modeNotice = '';
     connectionError = '';
     repaint?.();
     try {
-      const response = await send({ type: 'model:switch-mode', provider: targetProvider });
+      const response = await send({ type: 'model:switch-mode', provider: targetProvider, ...(targetWorkflow ? { workflow: targetWorkflow } : {}) });
       if (generation !== lifecycle) return;
       if (response?.modes) modeStatus = response.modes;
       if (!response?.ok) {
         modelPromptNeeded = true;
-        modelPromptMessage = response?.error || (targetProvider === 'mjai' ? '请先点这里配置本地麻将模型' : '请先点这里配置大模型 API');
+        modelPromptMessage = response?.error || (targetProvider === 'mjai'
+          ? (targetWorkflow === 'mortal-explain' ? '「Mortal + LLM」需先配置本地 Mortal 与大模型 API' : '请先点这里配置本地 Mortal')
+          : '请先点这里配置大模型 API');
         modelPromptTab = response?.settingsTab || targetProvider;
         return;
       }
       cancelWork();
       provider = response.provider === 'mjai' ? 'mjai' : 'chat';
       workflow = response.workflow || (provider === 'mjai' ? 'engine' : 'llm');
+      if (typeof response.model === 'string') activeModelName = response.model;
+      if (typeof response.chatModel === 'string' && response.chatModel) chatModelName = response.chatModel;
+      else if (provider === 'chat' && activeModelName) chatModelName = activeModelName;
+      if (Array.isArray(response.availableModels)) availableModels = response.availableModels;
       enabled = response.enabled !== false;
       result = null; globalResult = null; failure = ''; globalFailure = '';
       modelFailures = {}; modelFailureExpanded = {};
@@ -581,7 +679,7 @@
       if (enableUseModel && !preferences.useModel) prefPatch.useModel = true;
       if (provider === 'mjai' && !preferences.strategy) {
         prefPatch.strategy = true;
-        modeNotice = '已自动开启「攻守建议」以配合本地模型。';
+        modeNotice = '已自动开启「攻守建议」以配合本地 Mortal。';
       }
       if (Object.keys(prefPatch).length) {
         preferences = { ...preferences, ...prefPatch };
@@ -599,6 +697,130 @@
         repaint?.();
       }
     }
+  }
+  async function fetchAvailableModels() {
+    if (!available || modelListBusy) return;
+    const generation = lifecycle;
+    modelListBusy = true;
+    modeNotice = '';
+    connectionError = '';
+    repaint?.();
+    try {
+      const response = await send({ type: 'model:list-models' });
+      if (generation !== lifecycle) return;
+      if (!response?.ok) {
+        if (response?.settingsTab) {
+          modelPromptNeeded = true;
+          modelPromptMessage = response.error || '请先点这里配置大模型 API';
+          modelPromptTab = response.settingsTab;
+        } else {
+          modeNotice = response?.error || '获取模型列表失败，请检查模型配置。';
+        }
+        return;
+      }
+      availableModels = Array.isArray(response.models) ? response.models : [];
+      modeNotice = availableModels.length ? `已获取 ${availableModels.length} 个可用模型。` : '接口未返回可用模型列表。';
+    } catch (error) {
+      if (generation !== lifecycle) return;
+      connectionError = isContextInvalidated(error)
+        ? '扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。'
+        : '获取模型列表失败，请稍后重试。';
+    } finally {
+      if (generation === lifecycle) {
+        modelListBusy = false;
+        repaint?.();
+      }
+    }
+  }
+  async function switchChatModel(nextModel) {
+    const trimmed = String(nextModel || '').trim();
+    if (!available || modeSwitchBusy || !trimmed || trimmed === currentChatModelName()) return;
+    const generation = lifecycle;
+    modeSwitchBusy = true;
+    modeNotice = '';
+    connectionError = '';
+    repaint?.();
+    try {
+      const response = await send({ type: 'model:switch-model', model: trimmed });
+      if (generation !== lifecycle) return;
+      if (!response?.ok) {
+        if (response?.settingsTab) {
+          modelPromptNeeded = true;
+          modelPromptMessage = response.error || '请先点这里配置大模型 API';
+          modelPromptTab = response.settingsTab;
+        } else {
+          modeNotice = response?.error || '切换模型失败，请重试。';
+        }
+        return;
+      }
+      cancelWork();
+      chatModelName = response.chatModel || trimmed;
+      if (provider === 'chat') activeModelName = chatModelName;
+      if (Array.isArray(response.availableModels)) availableModels = response.availableModels;
+      result = null; globalResult = null; failure = ''; globalFailure = '';
+      modelFailures = {}; modelFailureExpanded = {};
+      preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
+      lastAutoKey = '';
+      lastSelfModeSwitchAt = Date.now();
+      hooks.onHints?.(null);
+    } catch (error) {
+      if (generation !== lifecycle) return;
+      connectionError = isContextInvalidated(error)
+        ? '扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。'
+        : '切换模型失败，请刷新游戏页面后重试。';
+    } finally {
+      if (generation === lifecycle) {
+        modeSwitchBusy = false;
+        repaint?.();
+      }
+    }
+  }
+  const currentChatModelName = (fallbackResponse = null) => {
+    const active = String(chatModelName || (provider === 'chat' ? activeModelName : '') || '').trim();
+    if (active) return active;
+    if (!fallbackResponse || fallbackResponse.actualProvider === 'local') return '';
+    return String(fallbackResponse.explanation?.model || fallbackResponse.model || '').trim();
+  };
+  const isLlmModelSwitchable = () => available && enabled && preferences.useModel && (provider === 'chat' || workflow === 'mortal-explain');
+  function decisionModelControlHtml(response, { id, interactive = false } = {}) {
+    const staticName = decisionModelName(response);
+    if (!interactive) {
+      return staticName ? `<span class="analysis-decision-model" title="${escape(staticName)}">${escape(staticName)}</span>` : '';
+    }
+    const selected = currentChatModelName(response);
+    const items = [];
+    const seen = new Set();
+    const pushItem = (value, label = '') => {
+      const v = String(value || '').trim();
+      if (!v || seen.has(v)) return;
+      seen.add(v);
+      items.push({ id: v, label: label && label !== v ? `${v} (${label})` : v });
+    };
+    const inList = availableModels.some(item => item?.id === selected);
+    if (selected && !inList) pushItem(selected);
+    for (const item of availableModels) pushItem(item?.id, item?.name);
+    if (!items.length && staticName) pushItem(staticName);
+    const tooltip = staticName && selected && staticName !== selected
+      ? `${staticName}（点击切换 LLM 模型）`
+      : `${selected || staticName || '模型'}（点击切换模型）`;
+    const refreshLabel = modelListBusy ? '正在获取模型…' : availableModels.length ? '↻ 刷新模型列表' : '↻ 获取可用模型';
+    return `<select id="${escape(id)}" class="analysis-model-switcher" aria-label="切换模型" title="${escape(tooltip)}" ${modeSwitchBusy || modelListBusy ? 'disabled' : ''}>${items.map(item => `<option value="${escape(item.id)}" ${item.id === selected ? 'selected' : ''}>${escape(item.id)}</option>`).join('')}<option value="__refresh__">${refreshLabel}</option></select>`;
+  }
+  function wireQuickModelSelect(select) {
+    if (!select) return;
+    const currentValue = select.value;
+    select.onchange = e => {
+      if (!e.isTrusted) return;
+      const next = e.target.value;
+      if (next === '__refresh__') {
+        e.target.value = currentValue;
+        return fetchAvailableModels();
+      }
+      if (next && next !== currentChatModelName()) {
+        e.target.value = currentValue;
+        return switchChatModel(next);
+      }
+    };
   }
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const canFallbackToChat = message => !!message && available && preferences.useModel && provider === 'mjai' && modeStatus?.chat?.ready === true;
@@ -648,6 +870,18 @@
   const riskNames = { safe: '对该家现物', low: '较低', medium: '中等', high: '较高', unknown: '未知' };
   const decisionLabel = response => response?.actualProvider === 'local' ? '本地分析' : response?.engine?.action?.type === 'hora' ? (response.engine.action.actor === response.engine.action.target ? '自摸' : '荣和') : ({ dahai: '弃牌', reach: '立直意向', none: '跳过响应', chi: '吃', pon: '碰', daiminkan: '大明杠', ankan: '暗杠', kakan: '加杠' })[response?.engine?.action?.type] || actionNames[response?.result?.decision?.action] || '暂无法判断';
   const decisionHeading = response => escape(decisionLabel(response)) + (response?.result?.decision?.tile ? ' · 建议打' : '');
+  const decisionModelName = response => {
+    if (!response) return '';
+    if (response.actualProvider === 'local' || response.model === '本地分析 · 未调用模型') return '纯规则';
+    const rawModel = String(response.model || '').trim();
+    const engineModel = String(response.engineIdentity?.model || '').trim();
+    const base = engineModel && engineModel !== 'mjai'
+      ? engineModel
+      : rawModel.replace(/^(?:mjai|官方报告)\s*·\s*/, '').trim();
+    const explainModel = String(response.explanation?.model || '').trim();
+    if (explainModel && base && explainModel !== base) return `${base} + ${explainModel}`;
+    return base || explainModel;
+  };
   function engineActionHtml(response) {
     const e = response?.engine, a = e?.action;
     if (!a) return '';
@@ -686,6 +920,97 @@
         : '未知（需接口返回用量并配置价格）';
     return `<details data-section="usage"><summary>用量与费用</summary><p class="muted">${response.contextMode === 'round' ? '小局上下文' : '当前快照'} · ${show(response.calls)} 次请求 · ${show(response.elapsedMs)} ms</p><p>输入 ${show(u.inputTokens)} · 缓存读取 ${show(u.cacheReadTokens)}${hitRate !== null ? `（命中 ${escape(hitRate)}%）` : ''} · 缓存写入 ${show(u.cacheWriteTokens)} · 输出 ${show(u.outputTokens)} · 思考 ${show(u.reasoningTokens)}</p><p>估算费用：${costText}</p></details>`;
   }
+  function usageRingHtml(currentModeValue) {
+    const totalTokens = sessionUsage.inputTokens + sessionUsage.outputTokens;
+    const roundTokens = roundUsage.inputTokens + roundUsage.outputTokens;
+    const cacheHit = sessionUsage.inputTokens > 0
+      ? Math.min(100, Math.round((sessionUsage.cacheReadTokens / sessionUsage.inputTokens) * 1000) / 10)
+      : null;
+    const sessionCost = formatBucketCost(sessionUsage);
+    const bal = balanceState.data;
+    const openRouterRatio = bal?.provider === 'openrouter' && Number.isFinite(bal.limit) && bal.limit > 0 && Number.isFinite(bal.used)
+      ? Math.min(100, Math.max(0, Math.round((bal.used / bal.limit) * 100)))
+      : null;
+    const autoLimitRatio = preferences.useModel && preferences.automatic && Number.isFinite(preferences.limit) && preferences.limit > 0
+      ? Math.min(100, Math.max(0, Math.round((autoCalls / preferences.limit) * 100)))
+      : null;
+    const tokenRatio = totalTokens > 0 ? Math.min(100, Math.max(4, Math.round((totalTokens / 128000) * 100))) : 0;
+    const pct = openRouterRatio !== null ? openRouterRatio : autoLimitRatio !== null ? autoLimitRatio : tokenRatio;
+    const isWarn = pct >= 80 || (balanceState.status === 'ready' && bal?.available === false);
+    const radius = 8.5;
+    const circumference = +(2 * Math.PI * radius).toFixed(2);
+    const offset = +(circumference * (1 - pct / 100)).toFixed(2);
+    const modeLabel = currentModeValue === 'local' ? '纯规则' : currentModeValue === 'mjai-engine' ? '本地 Mortal' : currentModeValue === 'mjai-explain' ? 'Mortal + LLM' : '纯 LLM';
+    const headerModel = sessionUsage.lastModel || activeModelName || modeLabel;
+    const headline = openRouterRatio !== null
+      ? `${openRouterRatio}% 已用（剩余 ${100 - openRouterRatio}%）`
+      : autoLimitRatio !== null && autoCalls > 0
+        ? `本局自动 ${autoCalls}/${preferences.limit} 次（${autoLimitRatio}%）`
+        : totalTokens > 0
+          ? `本会话已用 ${formatCompactTokens(totalTokens)} tokens`
+          : '本会话尚无模型调用';
+    const usageLines = [
+      totalTokens > 0
+        ? `本会话：输入 ${formatCompactTokens(sessionUsage.inputTokens)} · 输出 ${formatCompactTokens(sessionUsage.outputTokens)}${cacheHit !== null ? ` · 缓存 ${cacheHit}%` : ''}`
+        : '触发一次模型分析后将自动累计 token 与费用',
+      roundUsage.requests > 0
+        ? `本小局：${roundUsage.requests} 次请求 · ${formatCompactTokens(roundTokens)} tokens`
+        : (preferences.useModel && preferences.automatic ? `本小局自动上限：${autoCalls} / ${preferences.limit} 次` : ''),
+      sessionUsage.requests > 0 ? `估算费用：${sessionCost || '未配置模型单价'}` : ''
+    ].filter(Boolean);
+    let balanceHtml = '';
+    if (!available) {
+      balanceHtml = '<p class="analysis-usage-note">离线预览不查询远程余额。</p>';
+    } else if (!balanceProvider) {
+      balanceHtml = '<p class="analysis-usage-note">当前供应商不支持通过普通 API Key 查余额，仅展示本地用量统计。</p>';
+    } else if (balanceState.loading && !bal) {
+      balanceHtml = `<p class="analysis-usage-note">正在查询 ${escape(balanceProvider.label)} 剩余额度…</p>`;
+    } else if (balanceState.status === 'error' && !bal) {
+      balanceHtml = `<p class="analysis-usage-warn">${escape(balanceState.error || '查询余额失败。')}</p>`;
+    } else if (bal) {
+      if (bal.provider === 'openrouter') {
+        const primary = Number.isFinite(bal.totalBalance)
+          ? `${formatMoney(bal.currency || 'USD', bal.totalBalance)}${Number.isFinite(bal.limit) ? ` / ${formatMoney(bal.currency || 'USD', bal.limit)}` : ''}`
+          : (Number.isFinite(bal.used) ? `已用 ${formatMoney(bal.currency || 'USD', bal.used)}（未设上限）` : '未知');
+        balanceHtml = `<div class="analysis-usage-balance-main"><span>${escape(bal.label)} 剩余额度</span><strong${bal.available === false ? ' class="is-warn"' : ''}>${escape(primary)}</strong></div>`
+          + (Number.isFinite(bal.used) && Number.isFinite(bal.totalBalance) ? `<p class="analysis-usage-sub">Key 累计已用 ${escape(formatMoney(bal.currency || 'USD', bal.used))}</p>` : '');
+      } else {
+        const primary = Number.isFinite(bal.totalBalance) ? formatMoney(bal.currency || 'CNY', bal.totalBalance) : '未知';
+        const extras = [];
+        if (Number.isFinite(bal.toppedUpBalance)) extras.push(`充值 ${bal.toppedUpBalance.toFixed(2)}`);
+        if (Number.isFinite(bal.grantedBalance)) extras.push(`赠金 ${bal.grantedBalance.toFixed(2)}`);
+        const otherCurrencies = Array.isArray(bal.balances)
+          ? bal.balances.filter(item => item.currency !== bal.currency && Number.isFinite(item.totalBalance))
+          : [];
+        if (otherCurrencies.length) extras.push(...otherCurrencies.map(item => formatMoney(item.currency, item.totalBalance)));
+        balanceHtml = `<div class="analysis-usage-balance-main"><span>${escape(bal.label)} 剩余余额</span><strong${bal.available === false ? ' class="is-warn"' : ''}>${escape(primary)}${bal.available === false ? '（不可用）' : ''}</strong></div>`
+          + (extras.length ? `<p class="analysis-usage-sub">${escape(extras.join(' · '))}</p>` : '');
+      }
+      if (balanceState.error) balanceHtml += `<p class="analysis-usage-warn">${escape(balanceState.error)}</p>`;
+    } else {
+      balanceHtml = `<p class="analysis-usage-note">悬停或点击刷新查询 ${escape(balanceProvider.label)} 剩余额度</p>`;
+    }
+    const triggerLabel = `用量与剩余额度：${headline}`;
+    return `<span class="analysis-usage-wrap" id="model-usage-wrap">
+      <button type="button" id="model-usage-trigger" class="analysis-usage-trigger${isWarn ? ' is-warn' : ''}" aria-label="${escape(triggerLabel)}" aria-describedby="model-usage-popover">
+        <svg class="analysis-usage-ring" width="18" height="18" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
+          <circle class="analysis-usage-track" cx="11" cy="11" r="${radius}" fill="none" stroke-width="2.4"/>
+          <circle class="analysis-usage-arc" cx="11" cy="11" r="${radius}" fill="none" stroke-width="2.4" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" stroke-linecap="round" transform="rotate(-90 11 11)"/>
+        </svg>
+      </button>
+      <div class="analysis-usage-popover" id="model-usage-popover" role="tooltip">
+        <div class="analysis-usage-head">
+          <span class="analysis-usage-title">${escape(headerModel)}</span>
+          ${available && balanceProvider ? `<button type="button" id="model-balance-refresh" class="analysis-usage-refresh" ${balanceState.loading ? 'disabled' : ''}>${balanceState.loading ? '查询中…' : '刷新余额'}</button>` : ''}
+        </div>
+        <div class="analysis-usage-section">
+          <strong class="analysis-usage-headline">${escape(headline)}</strong>
+          ${usageLines.map(line => `<p class="analysis-usage-sub">${escape(line)}</p>`).join('')}
+        </div>
+        <div class="analysis-usage-section analysis-usage-balance">${balanceHtml}</div>
+      </div>
+    </span>`;
+  }
   function localHtml(local, phase) {
     const e = local?.efficiency;
     if (!e) return '';
@@ -721,7 +1046,13 @@
     try { const status = await send({ type: 'model:status' });
       if (generation !== lifecycle || id !== statusRequestId) return;
       workflow = status?.workflow || 'llm';
+      activeModelName = typeof status?.model === 'string' ? status.model : '';
       const nextProvider = status?.provider === 'mjai' ? 'mjai' : 'chat';
+      chatModelName = typeof status?.chatModel === 'string' ? status.chatModel : (nextProvider === 'chat' ? activeModelName : chatModelName);
+      if (Array.isArray(status?.availableModels)) availableModels = status.availableModels;
+      const nextBalanceProvider = status?.balanceProvider && typeof status.balanceProvider === 'object' ? status.balanceProvider : null;
+      if (nextBalanceProvider?.provider !== balanceProvider?.provider) resetBalanceState();
+      balanceProvider = nextBalanceProvider;
       if (enabled !== !!status?.enabled || provider !== nextProvider) { result = null; preparationKey = ''; preparation = null; }
       if (!preferencesLoaded) { preferences = { ...defaults(), ...status?.preferences }; preferencesLoaded = true; task = selectedTask(); }
       provider = nextProvider;
@@ -755,6 +1086,7 @@
       modelFailures = {}; modelFailureExpanded = {};
       settingsError = ''; connectionError = ''; modeNotice = '';
       modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null;
+      resetBalanceState();
       lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
       hooks.onHints?.(null);
       refresh(); repaint?.(); return;
@@ -765,6 +1097,7 @@
     lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
     officialReport = null; officialError = '';
     hooks.onHints?.(null); globalResult = null; discussionRecords = []; currentDiscussionId = null; selectedDecisionId = null; discussionLoaded = false;
+    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; resetBalanceState();
     // Block requests using the previous configuration while status is refreshed.
     enabled = false;
     refresh(); repaint?.();
@@ -791,6 +1124,7 @@
     connected = false; enabled = false; busy = false; result = null; failure = ''; settingsError = ''; connectionError = ''; preview = false; provider = 'chat'; workflow = 'llm'; interruptedRound = null;
     onboardingSeen = readOnboardingSeen(); modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null;
     modeStatus = null; modeNotice = ''; modeSwitchBusy = false; lastSelfModeSwitchAt = 0;
+    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; sessionUsage = emptyUsageBucket(); roundUsage = emptyUsageBucket(); resetBalanceState();
     globalResult = null; globalFailure = ''; pendingAutomatic = false; questionDraft = '';
     discussionRecords = []; currentDiscussionId = null; latestCommittedId = 0; discussionLoaded = false; discussionBusy = null; discussionError = ''; discussionDrafts.clear(); historyOpen = false; selectedDecisionId = null;
     reviewOpen = false; reviewKey = ''; reviewError = '';
@@ -904,23 +1238,23 @@
     const showModelPrompt = modelPromptNeeded && (!available || !enabled || !!modelPromptMessage);
     const showOnboarding = available && preferencesLoaded && !enabled && !onboardingSeen && !showModelPrompt;
     const modelPromptHtml = showModelPrompt ? `<div class="analysis-model-callout" role="status"><span>${escape(modelPromptMessage || '请先点这里配置模型')}</span><button type="button" id="model-use-dismiss" class="analysis-onboarding-close" aria-label="关闭提示" title="关闭">×</button></div>` : '';
-    const mjaiWorkflow = provider === 'mjai'
-      ? (workflow === 'mortal-explain' ? 'mortal-explain' : 'engine')
-      : (modeStatus?.mjai?.workflow === 'mortal-explain' ? 'mortal-explain' : 'engine');
-    const localEngineLabel = mjaiWorkflow === 'mortal-explain' ? '本地+LLM' : '本地模型';
-    const currentModeValue = preferences.useModel ? (provider === 'mjai' ? 'mjai' : 'chat') : 'local';
+    const currentModeValue = !preferences.useModel
+      ? 'local'
+      : provider === 'mjai'
+        ? (workflow === 'mortal-explain' ? 'mjai-explain' : 'mjai-engine')
+        : 'chat';
     const modeSelectTitle = currentModeValue === 'local'
-      ? '仅使用本地牌效率与安全规则，不调用模型'
+      ? '仅使用内置牌效率与安全规则，无需配置模型'
       : currentModeValue === 'chat'
         ? '直接由大模型分析局面并给出建议'
-        : mjaiWorkflow === 'mortal-explain'
-          ? '本地麻将引擎定出牌，大模型负责讲解'
-          : '仅本地麻将引擎定出牌，不消耗 LLM 费用；可在模型配置中开启大模型讲解';
+        : currentModeValue === 'mjai-explain'
+          ? '本地 Mortal 麻将引擎定出牌，大模型负责讲解'
+          : '仅由本地 Mortal 麻将引擎定出牌，不消耗 LLM 费用';
     const threePlayerMjaiWarning = preferences.useModel && provider === 'mjai' && (selectedSnapshot?.playerCount === 3 || current.seatLabels?.length === 3);
-    const modeNoticesHtml = `${threePlayerMjaiWarning ? `<p class="warn analysis-mode-notice" role="status">本地模型仅支持四麻半庄，当前为三麻对局。${modeStatus?.chat?.ready ? ` <button type="button" id="model-fallback-chat-sanma" class="analysis-inline-action" ${modeSwitchBusy ? 'disabled' : ''}>切回纯 LLM</button>` : ''}</p>` : ''}${modeNotice ? `<p class="muted analysis-mode-notice" role="status">${escape(modeNotice)}</p>` : ''}`;
+    const modeNoticesHtml = `${threePlayerMjaiWarning ? `<p class="warn analysis-mode-notice" role="status">本地 Mortal 仅支持四麻半庄，当前为三麻对局。${modeStatus?.chat?.ready ? ` <button type="button" id="model-fallback-chat-sanma" class="analysis-inline-action" ${modeSwitchBusy ? 'disabled' : ''}>切回纯 LLM</button>` : ''}</p>` : ''}${modeNotice ? `<p class="muted analysis-mode-notice" role="status">${escape(modeNotice)}</p>` : ''}`;
     const coachHtml = showOnboarding ? `<div class="analysis-coachmark is-point-up-right" role="dialog" aria-labelledby="analysis-onboarding-title">
       <div class="analysis-coachmark-head"><div><span class="analysis-onboarding-badge">首次使用</span><strong id="analysis-onboarding-title">点击上方「模型配置」开始使用</strong></div><button type="button" id="analysis-onboarding-close" class="analysis-onboarding-close" aria-label="关闭提示" title="关闭">×</button></div>
-      <p class="analysis-coachmark-desc">支持接入你自己的 API，或一键配置本地 Mortal。保存后选择「纯 LLM」或「本地模型」即可开始分析。</p>
+      <p class="analysis-coachmark-desc">支持接入你自己的 API，或一键配置本地 Mortal。保存后选择「纯 LLM」「本地 Mortal」或「Mortal + LLM」即可开始分析。</p>
       <div class="analysis-coachmark-actions"><button type="button" id="analysis-onboarding-settings" class="analysis-onboarding-primary">立即配置</button><button type="button" id="analysis-onboarding-skip" class="analysis-onboarding-skip">跳过</button></div>
     </div>` : '';
     const previewOutputHtml = preview
@@ -955,7 +1289,7 @@
       ${provider === 'chat' && preferences.useModel ? `<label for="model-question">追问</label><div class="analysis-question-box"><textarea id="model-question" maxlength="4000" rows="2" placeholder="例如：为什么刚才建议打这张牌？">${escape(questionDraft)}</textarea><button type="button" id="model-question-send" ${!canManualRun || !questionDraft.trim() ? 'disabled' : ''}>发送</button></div>` : ''}
       <div class="analysis-actions"><button id="model-run" ${!canManualRun ? 'disabled' : ''}>${replay ? '分析所选局面' : '分析当前局面'}</button>${globalBusy ? '<button id="model-cancel">取消</button>' : ''}</div>
       ${globalResult && !savedGlobal ? `<p class="analysis-meta muted">${escape(savedPosition)} · ${escape(globalResult.model)}</p><div class="analysis-global-result">
-        <div class="analysis-decision${globalReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span>${decisionHeading(globalResult)}</span>${globalResult.result.decision.tile ? face(globalResult.result.decision.tile) : ''}<button type="button" id="global-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!globalReasonsCollapsed}" title="${globalReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${globalReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></div>${!globalReasonsCollapsed || (globalResult.engine?.action?.type && globalResult.engine.action.type !== 'dahai') ? engineActionHtml(globalResult) : ''}${globalReasonsCollapsed ? '' : reasonsBlockHtml(globalResult.result.decision.reasons, '请展开分析依据。')}</div>
+        <div class="analysis-decision${globalReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(globalResult)}</span>${globalResult.result.decision.tile ? face(globalResult.result.decision.tile) : ''}<span class="analysis-decision-head-end">${decisionModelControlHtml(globalResult, { id: 'global-model-select', interactive: isLlmModelSwitchable() && globalResult.actualProvider !== 'local' })}<button type="button" id="global-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!globalReasonsCollapsed}" title="${globalReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${globalReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${!globalReasonsCollapsed || (globalResult.engine?.action?.type && globalResult.engine.action.type !== 'dahai') ? engineActionHtml(globalResult) : ''}${globalReasonsCollapsed ? '' : reasonsBlockHtml(globalResult.result.decision.reasons, '请展开分析依据。')}</div>
         ${disclosure('global-details', '分析依据', `${resultHtml(globalResult)}${globalResult.position.hand.length ? `<div class="analysis-global-hand" aria-label="分析时手牌">${globalResult.position.hand.map(face).join('')}</div>` : ''}${localHtml(globalResult.localAnalysis, globalResult.positionPhase)}`)}</div>` : ''}
       ${failureHtml(globalFailure, 'global')}
       </section>`;
@@ -979,7 +1313,7 @@
       <div class="analysis-main" role="status" aria-live="polite">
       ${stale && r ? `<p class="analysis-meta muted">上一份已完成建议 · ${escape(previousLabel)} · 旧结果，仅供回看；暂无当前可用建议。</p>` : ''}
       ${stale && !r && !activeDiscussion ? '<p class="warn analysis-stale">暂无当前可用建议</p>' : ''}
-      ${r ? `<div class="analysis-decision${decisionReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span>${decisionHeading(result)}</span>${r.decision.tile ? face(r.decision.tile) : ''}<button type="button" id="decision-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!decisionReasonsCollapsed}" title="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></div>${!decisionReasonsCollapsed || (result.engine?.action?.type && result.engine.action.type !== 'dahai') ? engineActionHtml(result) : ''}${decisionReasonsCollapsed ? '' : reasonsBlockHtml(r.decision.reasons, '请结合当前局面判断。')}</div>${!decisionReasonsCollapsed || (result.explanation && result.explanation.status !== 'completed') ? explanationHtml(result) : ''}${candidateHtml}` : busy || hasSavedCard ? '' : `<div class="analysis-empty"><strong>${!current.round ? '等待开局数据' : preferences.automatic ? '等待轮到你出牌' : '点击下方按钮开始分析'}</strong>${!current.round ? '<p class="muted">进入对局或打开牌谱后自动采集局面。</p>' : !hasFeatures() ? '<p class="muted">请在分析设置中开启至少一项维度。</p>' : preferences.useModel && !enabled ? '<p class="muted">请在模型设置中接入并开启模型。</p>' : ''}</div>`}
+      ${r ? `<div class="analysis-decision${decisionReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(result)}</span>${r.decision.tile ? face(r.decision.tile) : ''}<span class="analysis-decision-head-end">${decisionModelControlHtml(result, { id: 'decision-model-select', interactive: isLlmModelSwitchable() && result.actualProvider !== 'local' })}<button type="button" id="decision-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!decisionReasonsCollapsed}" title="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${!decisionReasonsCollapsed || (result.engine?.action?.type && result.engine.action.type !== 'dahai') ? engineActionHtml(result) : ''}${decisionReasonsCollapsed ? '' : reasonsBlockHtml(r.decision.reasons, '请结合当前局面判断。')}</div>${!decisionReasonsCollapsed || (result.explanation && result.explanation.status !== 'completed') ? explanationHtml(result) : ''}${candidateHtml}` : busy || hasSavedCard ? '' : `<div class="analysis-empty"><div class="analysis-empty-head"><strong>${!current.round ? '等待开局数据' : preferences.automatic ? '等待轮到你出牌' : '点击下方按钮开始分析'}</strong>${isLlmModelSwitchable() ? decisionModelControlHtml(null, { id: 'empty-model-select', interactive: true }) : ''}</div>${!current.round ? '<p class="muted">进入对局或打开牌谱后自动采集局面。</p>' : !hasFeatures() ? '<p class="muted">请在分析设置中开启至少一项维度。</p>' : preferences.useModel && !enabled ? '<p class="muted">请在模型设置中接入并开启模型。</p>' : ''}</div>`}
       ${!replay && (current.phase === 'ended' || context?.mode === 'history') ? '<p class="muted">历史或结算局面 · 仅作复盘</p>' : ''}
       ${failureHtml(failure, 'automatic')}
       </div>
@@ -987,7 +1321,8 @@
       ${globalHtml}
       <div class="analysis-switches" role="group" aria-label="快捷控制">
       <label class="analysis-auto-switch" title="轮到你出牌时自动分析"><input id="model-auto" type="checkbox" ${preferences.automatic ? 'checked' : ''}><span class="analysis-switch-track" aria-hidden="true"></span><span>自动</span></label>
-      <select id="model-mode-select" class="analysis-mode-select" aria-label="分析模式" title="${escape(modeSelectTitle)}" ${modeSwitchBusy ? 'disabled' : ''}><option value="local" ${currentModeValue === 'local' ? 'selected' : ''}>仅本地规则</option><option value="chat" ${currentModeValue === 'chat' ? 'selected' : ''}>纯 LLM</option><option value="mjai" ${currentModeValue === 'mjai' ? 'selected' : ''}>${escape(localEngineLabel)}</option></select>
+      <select id="model-mode-select" class="analysis-mode-select" aria-label="分析模式" title="${escape(modeSelectTitle)}" ${modeSwitchBusy ? 'disabled' : ''}><option value="local" ${currentModeValue === 'local' ? 'selected' : ''}>纯规则（免配置）</option><option value="chat" ${currentModeValue === 'chat' ? 'selected' : ''}>纯 LLM</option><option value="mjai-engine" ${currentModeValue === 'mjai-engine' ? 'selected' : ''}>本地 Mortal</option><option value="mjai-explain" ${currentModeValue === 'mjai-explain' ? 'selected' : ''}>Mortal + LLM</option></select>
+      ${usageRingHtml(currentModeValue)}
       <span class="analysis-model-config-wrap">${modelPromptHtml}<button type="button" id="model-settings" class="analysis-model-config${showOnboarding || showModelPrompt ? ' is-highlighted' : ''}" title="模型配置" aria-label="模型配置" ${!available ? 'disabled' : ''}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></span>
       </div>
       ${modeNoticesHtml}
@@ -1010,6 +1345,9 @@
     wireDiscussions($, render);
     if ($('decision-reasons-toggle')) $('decision-reasons-toggle').onclick = () => { decisionReasonsCollapsed = !decisionReasonsCollapsed; render(); };
     if ($('global-reasons-toggle')) $('global-reasons-toggle').onclick = () => { globalReasonsCollapsed = !globalReasonsCollapsed; render(); };
+    wireQuickModelSelect($('decision-model-select'));
+    wireQuickModelSelect($('global-model-select'));
+    wireQuickModelSelect($('empty-model-select'));
     if (inputState) { const input = $(inputState.id); input?.focus?.({ preventScroll: true }); input?.setSelectionRange?.(inputState.start, inputState.end); }
     for (const [scope, message] of [['automatic', failure], ['global', globalFailure]]) {
       if (message && modelFailures[scope]?.error === message) $('model-failure-' + scope).onclick = () => {
@@ -1057,6 +1395,17 @@
     if ($('analysis-onboarding-close')) $('analysis-onboarding-close').onclick = () => { markOnboardingSeen(); render(); };
     if ($('model-use-dismiss')) $('model-use-dismiss').onclick = () => { modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null; render(); };
     $('model-settings').onclick = event => { if (event.isTrusted) { event.currentTarget?.blur?.(); $('model-settings')?.blur?.(); const targetTab = modelPromptTab; const hadHint = showOnboarding || modelPromptNeeded || !!connectionError; modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null; if (showOnboarding) markOnboardingSeen(); openModelSettings(targetTab); if (hadHint) render(); } };
+    const usageWrap = $('model-usage-wrap');
+    if (usageWrap) {
+      const triggerBalanceFetch = () => {
+        if (available && balanceProvider && !balanceState.loading && (balanceState.status === 'idle' || Date.now() - balanceState.fetchedAt >= BALANCE_CLIENT_TTL_MS)) {
+          requestBalance(false);
+        }
+      };
+      usageWrap.onmouseenter = triggerBalanceFetch;
+      usageWrap.onfocusin = triggerBalanceFetch;
+    }
+    if ($('model-balance-refresh')) $('model-balance-refresh').onclick = event => { event?.stopPropagation?.(); requestBalance(true); };
     if (available) hooks.settingsActions?.($('model-refresh'), error => { settingsError = error; render(); });
     $('model-refresh').onclick = refresh;
     for (const key of ['danger', 'efficiency', 'strategy']) $('feature-' + key).onchange = e => { if (e.isTrusted) { modeNotice = ''; changePreferences({ [key]: e.target.checked }); } };
@@ -1074,7 +1423,9 @@
         else render();
         return;
       }
-      if (next !== 'chat' && next !== 'mjai') return;
+      if (!['chat', 'mjai-engine', 'mjai-explain'].includes(next)) return;
+      const targetProvider = next === 'chat' ? 'chat' : 'mjai';
+      const targetWorkflow = next === 'mjai-explain' ? 'mortal-explain' : next === 'mjai-engine' ? 'engine' : null;
       if (!available) {
         e.target.value = currentModeValue;
         modelPromptNeeded = true;
@@ -1083,12 +1434,14 @@
         render();
         return;
       }
-      if (next === provider) {
+      const currentMjaiWorkflow = workflow === 'mortal-explain' ? 'mortal-explain' : 'engine';
+      const sameProviderAndWorkflow = targetProvider === provider && (!targetWorkflow || targetWorkflow === currentMjaiWorkflow);
+      if (sameProviderAndWorkflow) {
         if (!enabled) {
           e.target.value = currentModeValue;
           modelPromptNeeded = true;
           modelPromptMessage = '';
-          modelPromptTab = null;
+          modelPromptTab = targetProvider;
           render();
           return;
         }
@@ -1099,7 +1452,7 @@
         return;
       }
       e.target.value = currentModeValue;
-      return switchModelMode(next, { enableUseModel: !preferences.useModel });
+      return switchModelMode(targetProvider, { workflow: targetWorkflow, enableUseModel: !preferences.useModel });
     };
     if (preferences.useModel && threePlayerMjaiWarning && modeStatus?.chat?.ready) {
       $('model-fallback-chat-sanma').onclick = event => { if (event?.isTrusted) return switchModelMode('chat'); };
@@ -1123,7 +1476,7 @@
     $('model-run').onclick = event => { if (event.isTrusted && preferencesLoaded) return runAnalysis(); };
     if (selectedSnapshot && context?.mode === 'live') {
       const nextRound = JSON.stringify([context?.contextIdentity, selectedSnapshot.game?.round, selectedSnapshot.game?.honba]);
-      if (nextRound !== roundKey || (selectedSnapshot.rivers?.find(r => r.seat === selectedSnapshot.selfSeat)?.discards.length || 0) < previousDiscards) { roundKey = nextRound; autoCalls = 0; lastAutoKey = ''; }
+      if (nextRound !== roundKey || (selectedSnapshot.rivers?.find(r => r.seat === selectedSnapshot.selfSeat)?.discards.length || 0) < previousDiscards) { roundKey = nextRound; autoCalls = 0; lastAutoKey = ''; roundUsage = emptyUsageBucket(); }
       previousDiscards = selectedSnapshot.rivers?.find(r => r.seat === selectedSnapshot.selfSeat)?.discards.length || 0;
     }
     try { scheduleAnalysis(selectedSnapshot); } catch (_) { /* Missing or invalid hands wait for a valid decision. */ }
