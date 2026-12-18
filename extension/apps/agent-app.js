@@ -105,6 +105,35 @@
           onMode: mode => controller.setMode(mode), onCursor: cursor => controller.setCursor(cursor),
           onRoundStart: () => controller.roundStart(), onSelfSeat: seat => controller.setSelfSeat(seat),
           onCollector: () => panel.open(), onHistory: () => panel.open({ history: true }),
+          matchHistory: {
+            matches: (view.historyMatches || []).map(m => ({
+              id: m.id,
+              source: m.source,
+              startedAt: m.startedAt,
+              updatedAt: m.updatedAt,
+              closed: !!m.closed,
+              droppedRounds: m.droppedRounds || 0,
+              rounds: (m.rounds || []).map(r => {
+                const snap = r.snapshot || {};
+                const count = snap.scores?.length === 3 ? 3 : 4;
+                return {
+                  key: r.key,
+                  recordedAt: r.recordedAt,
+                  round: snap.round || null,
+                  honba: snap.honba || 0,
+                  selfSeat: Number.isInteger(snap.selfSeat) ? snap.selfSeat : null,
+                  scores: Array.isArray(snap.scores) ? snap.scores.slice(0, count) : [],
+                  seatWinds: Array.from({ length: count }, (_, seat) => S.seatWind(snap, seat)),
+                  doras: Array.isArray(snap.doras) ? S.doraTiles(snap) : [],
+                  selfHand: Array.isArray(snap.selfHand) ? snap.selfHand.slice() : [],
+                  result: snap.result || null
+                };
+              })
+            })),
+            selectedId: view.historyMatchId || '',
+            warning: view.historyWarning || '',
+            onSelectMatch: id => controller.selectMatch(id)
+          },
           onCalibrateHints: () => { hints.startCalibration(); }
         };
         root.MJAnalysisPanel.mount(analysisSlot, analysisView, {

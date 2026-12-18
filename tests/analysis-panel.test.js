@@ -49,7 +49,7 @@ function panel(options = {}) {
     vm.runInNewContext(fs.readFileSync(require.resolve('../extension/chat/panel.js'), 'utf8'), context);
   }
   vm.runInNewContext(fs.readFileSync(require.resolve('../extension/analysis-panel.js'), 'utf8'), context);
-  const render = () => context.MJAnalysisPanel.mount(container, { snapshot: selection => C.snapshot(state, selection), analysisContext: options.analysisContext, engineRequest: options.engineRequest, importOfficialReport: options.importOfficialReport, seatLabels: state.players.map((_, seat) => S.seatWind(state, seat) + '家 · 座位 ' + seat), phase: state.phase, matchEnded: state.result?.gameEnded === true, round: state.round, honba: state.honba, selfSeat: state.selfSeat, hintsReady: options.hintsReady !== false, hintsCalibrated: !!options.hintsCalibrated, selfHand: state.selfHand, drawnTile: state.drawnTiles[state.selfSeat], riichiLabels: options.riichiLabels || [], recordCount: options.recordCount || 0,
+  const render = () => context.MJAnalysisPanel.mount(container, { snapshot: selection => C.snapshot(state, selection), analysisContext: options.analysisContext, engineRequest: options.engineRequest, importOfficialReport: options.importOfficialReport, matchHistory: options.matchHistory, seatLabels: state.players.map((_, seat) => S.seatWind(state, seat) + '家 · 座位 ' + seat), phase: state.phase, matchEnded: state.result?.gameEnded === true, round: state.round, honba: state.honba, selfSeat: state.selfSeat, hintsReady: options.hintsReady !== false, hintsCalibrated: !!options.hintsCalibrated, selfHand: state.selfHand, drawnTile: state.drawnTiles[state.selfSeat], riichiLabels: options.riichiLabels || [], recordCount: options.recordCount || 0,
     onMode: mode => { position.mode = mode; position.cursor = mode === 'replay' ? 1 : null; render(); },
     onCursor: cursor => { position.cursor = cursor; render(); }, onSelfSeat: seat => { state.selfSeat = seat; render(); }, onRoundStart: () => roundStartCalls++,
     onCollector: () => collectorCalls++, onHistory: () => historyCalls++, onCalibrateHints: () => calibrateCalls++ }, position, render, { onHints: value => hints.push(value), reviewActions: context.majsoulAddon?.reviewActions, settingsActions: options.settingsActions });
@@ -1075,9 +1075,11 @@ test('model-settings catches synchronous Extension context invalidated throws an
   await flush();
 
   const html = p.html();
-  const topBlock = html.slice(html.indexOf('<section class="analysis"'), html.indexOf('class="analysis-main-only"'));
+  const statusBlock = html.slice(html.indexOf('class="analysis-main-only"'), html.indexOf('class="analysis-main"'));
+  const toolsBlock = html.slice(html.indexOf('class="analysis-tools-only"'));
   const controlsBlock = html.slice(html.indexOf('data-section="controls"'));
-  assert.match(topBlock, /class="warn analysis-settings-error analysis-connection-error"[^>]*>扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。/);
+  assert.match(statusBlock, /class="warn analysis-settings-error analysis-connection-error"[^>]*>扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。/);
+  assert.doesNotMatch(toolsBlock, /扩展已重新加载/);
   assert.doesNotMatch(controlsBlock, /扩展已重新加载/);
   p.destroy();
 });
@@ -1096,18 +1098,18 @@ test('model-settings surfaces runtime.id loss and failed background openOptionsP
   p.element('model-settings').onclick({ isTrusted: true });
   await flush();
   let html = p.html();
-  let topBlock = html.slice(html.indexOf('<section class="analysis"'), html.indexOf('class="analysis-main-only"'));
-  assert.match(topBlock, /无法打开模型配置页，请前往浏览器扩展页打开。/);
+  let statusBlock = html.slice(html.indexOf('class="analysis-main-only"'), html.indexOf('class="analysis-main"'));
+  assert.match(statusBlock, /无法打开模型配置页，请前往浏览器扩展页打开。/);
 
-  // Dropping runtime.id also triggers visible reload guidance at the top without throwing.
+  // Dropping runtime.id also triggers visible reload guidance in the status area without throwing.
   delete p.chrome.runtime.id;
   assert.doesNotThrow(() => {
     p.element('model-settings').onclick({ isTrusted: true });
   });
   await flush();
   html = p.html();
-  topBlock = html.slice(html.indexOf('<section class="analysis"'), html.indexOf('class="analysis-main-only"'));
-  assert.match(topBlock, /扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。/);
+  statusBlock = html.slice(html.indexOf('class="analysis-main-only"'), html.indexOf('class="analysis-main"'));
+  assert.match(statusBlock, /扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。/);
   p.destroy();
 });
 
@@ -1841,4 +1843,96 @@ test('default interval is unlimited (debounce-only) and pure local Mortal is exe
   await flush();
   assert.match(mortal.html(), /已用 0 次/);
   mortal.destroy();
+});
+
+test('inline match history renders inside agent panel with standings, folded round details, and match switching without opening collector', async () => {
+  let selectedId = 'm1';
+  const matchHistory = {
+    matches: [
+      {
+        id: 'm1',
+        source: 'live',
+        startedAt: Date.UTC(2026, 11, 18, 5, 5),
+        updatedAt: Date.UTC(2026, 11, 18, 5, 25),
+        closed: true,
+        droppedRounds: 0,
+        rounds: [
+          {
+            key: '0:0:0',
+            round: { wind: 0, index: 0 },
+            honba: 0,
+            selfSeat: 1,
+            scores: [23000, 29000, 24000, 24000],
+            seatWinds: ['东', '南', '西', '北'],
+            doras: ['2m'],
+            selfHand: ['1m', '2m', '3m', '4p', '5p', '6p'],
+            result: {
+              kind: 'Hule',
+              scoresKnown: true,
+              scores: [23000, 29000, 24000, 24000],
+              deltas: [-2000, 4000, -1000, -1000],
+              winners: [{ seat: 1, tile: '5p', tsumo: true, han: 3, fu: 40 }]
+            }
+          },
+          {
+            key: '0:1:1',
+            round: { wind: 0, index: 1 },
+            honba: 1,
+            selfSeat: 1,
+            scores: [23000, 29000, 24000, 24000],
+            seatWinds: ['北', '东', '南', '西'],
+            doras: [],
+            selfHand: [],
+            result: { kind: 'NoTile', nagashi: false, scoresKnown: false, scores: [], deltas: [], winners: [] }
+          }
+        ]
+      },
+      {
+        id: 'm2',
+        source: 'replay',
+        startedAt: Date.UTC(2026, 11, 17, 12, 0),
+        updatedAt: Date.UTC(2026, 11, 17, 12, 30),
+        closed: false,
+        droppedRounds: 0,
+        rounds: [
+          {
+            key: '1:0:0',
+            round: { wind: 1, index: 0 },
+            honba: 0,
+            selfSeat: 0,
+            scores: [20000, 30000, 25000, 25000],
+            seatWinds: ['东', '南', '西', '北'],
+            doras: [],
+            selfHand: [],
+            result: { kind: 'LiuJu', scoresKnown: false, scores: [], deltas: [], winners: [] }
+          }
+        ]
+      }
+    ],
+    get selectedId() { return selectedId; },
+    warning: '',
+    onSelectMatch: id => { selectedId = id; p.render(); }
+  };
+
+  const p = panel({ matchHistory });
+  await flush();
+  assert.doesNotMatch(p.html(), /class="match-history-panel"/);
+
+  // Clicking "对局历史" opens inline match history without calling external collector onHistory.
+  p.element('analysis-history').onclick();
+  assert.deepEqual(p.calls(), [0, 0, 0]);
+  const html = p.html();
+  assert.match(html, /class="match-history-panel"/);
+  assert.match(html, /class="match-history-pill">已完局<\/span>/);
+  assert.match(html, /class="match-standing-chip is-self"[\s\S]*1位[\s\S]*自家[\s\S]*29000/);
+  // Redundant boilerplate is removed; rounds default to collapsed and omit "0本场".
+  assert.doesNotMatch(html, /本地保存最近20场|已收到整场结束标记|净变化包含本局立直扣点|0本场/);
+  assert.match(html, /<details class="match-round-item" data-section="mh-m1-0:0:0" ><summary><span class="match-round-name">东1局<\/span><span class="match-round-outcome">自家自摸 · 3番40符<\/span><span class="match-round-delta is-pos">\+4000<\/span><\/summary>/);
+  assert.match(html, /<details class="match-round-item" data-section="mh-m1-0:1:1" ><summary><span class="match-round-name">东2局 1本场<\/span><span class="match-round-outcome">荒牌流局<\/span><\/summary>/);
+  assert.match(html, /class="match-round-extra"><summary>终局手牌与宝牌<\/summary>/);
+
+  // Selecting another match updates the inline list.
+  p.element('match-history-select').onchange({ target: { value: 'm2' } });
+  assert.match(p.html(), /南1局[\s\S]*途中流局/);
+  p.destroy();
 });

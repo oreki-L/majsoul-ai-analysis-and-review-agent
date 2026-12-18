@@ -7,7 +7,7 @@
   let previousDiscards = 0;
   let discussionRecords = [], currentDiscussionId = null, discussionLoaded = false, discussionBusy = null, discussionError = '';
   let latestCommittedId = 0;
-  let historyOpen = false, historyFilter = '', historyAsked = false, selectedDecisionId = null;
+  let historyOpen = false, matchHistoryOpen = false, historyFilter = '', historyAsked = false, selectedDecisionId = null;
   const ONBOARDING_KEY = 'mj-agent-onboarding-seen-v1';
   let reviewOpen = false, reviewKey = '', reviewError = '', settingsError = '', connectionError = '';
   let onboardingSeen = false, modelPromptNeeded = false, modelPromptMessage = '', modelPromptTab = null;
@@ -482,10 +482,109 @@
     if (liveMatch) return `历史对局 · #${liveMatch[1]}`;
     return id.length > 20 ? `历史对局 · ${id.slice(0, 14)}…` : `历史对局 · ${id}`;
   }
+  function formatCompactDate(ts) {
+    if (!Number.isFinite(ts) || ts <= 0) return '';
+    const d = new Date(ts);
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  function formatDelta(n) {
+    if (!Number.isFinite(n)) return '—';
+    return n > 0 ? `+${n}` : String(n);
+  }
+  function matchHistoryHtml() {
+    const mh = current?.matchHistory;
+    if (!matchHistoryOpen || !mh) return '';
+    const matches = Array.isArray(mh.matches) ? mh.matches : [];
+    const warnHtml = mh.warning ? `<p class="warn match-history-warn">${escape(mh.warning)}</p>` : '';
+    if (!matches.length) {
+      return `<div class="match-history-panel">${warnHtml}<p class="muted tools-history-empty">暂无对局历史记录。</p></div>`;
+    }
+    const selected = matches.find(m => m.id === mh.selectedId) || matches[0];
+    const windText = (r, seat) => {
+      if (Number.isInteger(r.selfSeat) && seat === r.selfSeat) return '自家';
+      const w = r.seatWinds?.[seat];
+      return w && w !== '座风待定' ? `${w}家` : `座位${seat + 1}`;
+    };
+    const roundTitle = r => r.round ? `${['东', '南', '西', '北'][r.round.wind] || '东'}${r.round.index + 1}局${r.honba > 0 ? ` ${r.honba}本场` : ''}` : '未知局';
+    const latestScored = [...(selected.rounds || [])].reverse().find(r => r.result?.scoresKnown && r.result.scores?.length)
+      || [...(selected.rounds || [])].reverse().find(r => r.scores?.length);
+    const latestScores = latestScored?.result?.scoresKnown ? latestScored.result.scores : (latestScored?.scores || []);
+    const selfSeatLatest = Number.isInteger(latestScored?.selfSeat) ? latestScored.selfSeat : null;
+    const matchOptionLabel = m => {
+      const src = m.source === 'replay' ? '牌谱' : '实时';
+      const time = formatCompactDate(m.startedAt);
+      const countText = `${(m.rounds || []).length}局`;
+      const last = [...(m.rounds || [])].reverse().find(r => r.result?.scoresKnown && Number.isInteger(r.selfSeat) && Number.isFinite(r.result.scores?.[r.selfSeat]));
+      const scoreText = last ? `${last.result.scores[last.selfSeat]}点` : '';
+      return [src, time, countText, scoreText].filter(Boolean).join(' · ');
+    };
+    let summaryHtml = '';
+    if (latestScores.length) {
+      const ranked = latestScores.map((score, seat) => ({
+        seat,
+        score,
+        isSelf: seat === selfSeatLatest,
+        label: seat === selfSeatLatest ? '自家' : (latestScored.seatWinds?.[seat] || `位${seat + 1}`)
+      })).sort((a, b) => b.score - a.score || a.seat - b.seat);
+      summaryHtml = `<div class="match-history-standings" aria-label="对局点数">${ranked.map((item, idx) => `<span class="match-standing-chip${item.isSelf ? ' is-self' : ''}"><small>${idx + 1}位</small><b>${escape(item.label)}</b><span>${escape(item.score)}</span></span>`).join('')}</div>`;
+    }
+    const roundsHtml = (selected.rounds || []).length
+      ? `<div class="match-history-rounds">${selected.rounds.map(r => {
+        const res = r.result;
+        const winners = Array.isArray(res?.winners) ? res.winners : [];
+        let outcome = '未结算';
+        if (res?.kind === 'Hule') {
+          outcome = winners.map(w => {
+            const actor = windText(r, w.seat);
+            const method = w.tsumo ? '自摸' : '荣和';
+            const value = [w.han ? `${w.han}番` : '', w.fu ? `${w.fu}符` : ''].join('');
+            return `${actor}${method}${value ? ` · ${value}` : ''}`;
+          }).join(' / ') || '和牌';
+        } else if (res?.kind === 'NoTile') {
+          outcome = res.nagashi ? '流局满贯' : '荒牌流局';
+        } else if (res?.kind === 'LiuJu') {
+          outcome = '途中流局';
+        }
+        const selfDelta = res?.scoresKnown && Number.isInteger(r.selfSeat) && Number.isFinite(res.deltas?.[r.selfSeat])
+          ? res.deltas[r.selfSeat] : null;
+        const deltaClass = selfDelta === null ? '' : selfDelta > 0 ? ' is-pos' : selfDelta < 0 ? ' is-neg' : ' is-zero';
+        const deltaHtml = selfDelta !== null ? `<span class="match-round-delta${deltaClass}">${escape(formatDelta(selfDelta))}</span>` : '';
+        const winnerDetailHtml = winners.length
+          ? `<div class="match-round-winners">${winners.map(w => `<span class="match-round-winner"><strong>${escape(windText(r, w.seat))}${w.tsumo ? '自摸' : '荣和'}</strong>${w.tile && w.tile !== '?' ? face(w.tile) : ''}${w.han || w.fu ? `<span class="muted">${escape([w.han ? `${w.han}番` : '', w.fu ? `${w.fu}符` : ''].join(''))}</span>` : ''}</span>`).join('')}</div>`
+          : '';
+        const scoreRowsHtml = res?.scoresKnown && res.scores?.length
+          ? `<table class="match-round-scores"><thead><tr><th>座风</th><th>点数</th><th>净变化</th></tr></thead><tbody>${res.scores.map((score, seat) => {
+            const d = res.deltas?.[seat];
+            const dCls = !Number.isFinite(d) ? '' : d > 0 ? ' is-pos' : d < 0 ? ' is-neg' : '';
+            const isSelf = seat === r.selfSeat;
+            return `<tr${isSelf ? ' class="is-self"' : ''}><td>${escape(r.seatWinds?.[seat] || `位${seat + 1}`)}${isSelf ? ' · 自家' : ''}</td><td>${escape(score)}</td><td class="${dCls}">${escape(formatDelta(d))}</td></tr>`;
+          }).join('')}</tbody></table>`
+          : '<p class="muted match-round-pending">本局结算点数未记录。</p>';
+        const hasExtra = (r.selfHand && r.selfHand.length) || (r.doras && r.doras.length);
+        const extraHtml = hasExtra
+          ? `<details class="match-round-extra"><summary>终局手牌与宝牌</summary>${r.doras?.length ? `<div class="match-round-tiles"><span class="muted">宝牌</span>${r.doras.map(face).join('')}</div>` : ''}${r.selfHand?.length ? `<div class="match-round-tiles"><span class="muted">手牌</span>${r.selfHand.map(face).join('')}</div>` : ''}</details>`
+          : '';
+        const secKey = `mh-${selected.id}-${r.key}`;
+        return `<details class="match-round-item" data-section="${escape(secKey)}" ${detailsState[secKey] ? 'open' : ''}><summary><span class="match-round-name">${escape(roundTitle(r))}</span><span class="match-round-outcome">${escape(outcome)}</span>${deltaHtml}</summary><div class="match-round-detail">${winnerDetailHtml}${scoreRowsHtml}${extraHtml}</div></details>`;
+      }).join('')}</div>`
+      : '<p class="muted tools-history-empty">该场暂无已结算小局。</p>';
+    return `<div class="match-history-panel">
+      ${warnHtml}
+      <div class="match-history-head">
+        <select id="match-history-select" aria-label="选择历史对局">${matches.map(m => `<option value="${escape(m.id)}" ${m.id === selected.id ? 'selected' : ''}>${escape(matchOptionLabel(m))}</option>`).join('')}</select>
+        ${selected.closed ? '<span class="match-history-pill">已完局</span>' : ''}
+      </div>
+      ${selected.droppedRounds ? '<p class="warn match-history-warn">本场超过 100 局，仅保留最近 100 局。</p>' : ''}
+      ${summaryHtml}
+      ${roundsHtml}
+    </div>`;
+  }
   function toolsHistoryHtml() {
     const matches = discussionRecords.filter(r => (!historyAsked || r.chat.length) && discussionLabel(r, true).toLowerCase().includes(historyFilter.toLowerCase())).slice().reverse();
     const hasReview = reviewAvailable();
     const reviewBody = hasReview ? reviewHtml() : '';
+    const hasInlineMatchHistory = !!current?.matchHistory;
     let lastGroup = '';
     const historyItemsHtml = matches.length
       ? `<ul class="tools-history-list">${matches.map((r, i) => {
@@ -499,10 +598,11 @@
     return `<section class="tools-section tools-history-section" aria-label="历史与整理">
       <div class="tools-history-actions">
         <button type="button" id="discussion-history" aria-expanded="${historyOpen}">${historyOpen ? '收起决策历史' : '决策历史'}</button>
-        <button type="button" id="analysis-history" title="在牌局获取器中查看保存的历史对局与每小局记录">对局历史</button>
+        <button type="button" id="analysis-history" ${hasInlineMatchHistory ? `aria-expanded="${matchHistoryOpen}"` : ''} title="查看保存的历史对局与每小局结算记录">${hasInlineMatchHistory && matchHistoryOpen ? '收起对局历史' : '对局历史'}</button>
         ${hasReview ? `<button type="button" id="review-toggle" class="tools-review-btn" aria-expanded="${reviewOpen}">${reviewOpen ? '收起整盘整理' : '整盘整理'}</button>` : ''}
       </div>
       ${reviewBody}
+      ${matchHistoryHtml()}
       ${historyOpen ? `<div class="tools-history-panel">
         <div class="tools-history-toolbar">
           <input id="discussion-filter" type="text" aria-label="筛选对局、小局或巡目" value="${escape(historyFilter)}" placeholder="筛选小局或巡目，如 东1局">
@@ -552,7 +652,10 @@
       $('discussion-send-' + i).onclick = e => { if (e.isTrusted) return askDiscussion(record); };
     });
     wireDecisionNavigator($, render, latest);
-    $('discussion-history').onclick = () => { historyOpen = !historyOpen; render(); };
+    $('discussion-history').onclick = () => { historyOpen = !historyOpen; if (historyOpen) matchHistoryOpen = false; render(); };
+    if (matchHistoryOpen && $('match-history-select')) {
+      $('match-history-select').onchange = e => { current?.matchHistory?.onSelectMatch?.(e.target.value); };
+    }
     if (historyOpen) {
       $('discussion-filter').onchange = e => { historyFilter = e.target.value; render(); };
       $('discussion-asked').onchange = e => { historyAsked = e.target.checked; render(); };
@@ -647,7 +750,7 @@
   }
   function wireReview($, render) {
     if (!reviewAvailable() || !$('review-toggle')) return;
-    $('review-toggle').onclick = () => { reviewOpen = !reviewOpen; reviewError = ''; render(); };
+    $('review-toggle').onclick = () => { reviewOpen = !reviewOpen; if (reviewOpen) matchHistoryOpen = false; reviewError = ''; render(); };
     if (!reviewOpen) return;
     $('review-refresh').onclick = async () => {
       const generation = lifecycle;
@@ -1441,7 +1544,7 @@
     modeStatus = null; modeNotice = ''; modeSwitchBusy = false; lastSelfModeSwitchAt = 0;
     activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; budgetStatus = null; usageBudgetDirty = false; usageBudgetSaving = false; usageBudgetError = ''; usageBudgetSavedNote = ''; usageBudgetDraft = { dailyCost: '', dailyTokensW: '', lowBalanceAlert: '' }; sessionUsage = emptyUsageBucket(); roundUsage = emptyUsageBucket(); resetBalanceState();
     globalResult = null; globalFailure = ''; pendingAutomatic = false; questionDraft = '';
-    discussionRecords = []; currentDiscussionId = null; latestCommittedId = 0; discussionLoaded = false; discussionBusy = null; discussionError = ''; discussionDrafts.clear(); cardFocusTiles.clear(); historyOpen = false; selectedDecisionId = null;
+    discussionRecords = []; currentDiscussionId = null; latestCommittedId = 0; discussionLoaded = false; discussionBusy = null; discussionError = ''; discussionDrafts.clear(); cardFocusTiles.clear(); historyOpen = false; matchHistoryOpen = false; selectedDecisionId = null;
     reviewOpen = false; reviewKey = ''; reviewError = '';
     reviewLimits = {}; reviewPlan = null;
     reviewWasEnded = false;
@@ -1619,9 +1722,9 @@
       ? `<div class="analysis-balance-alert" id="model-balance-alert" role="alert"><span>${escape(lowBalanceAlert.text)}</span><button type="button" id="balance-alert-dismiss" class="analysis-balance-alert-btn" aria-label="解除余额预警">解除</button></div>`
       : '';
     const markup = `<section class="analysis" aria-label="模型分析">
-      ${connectionError ? `<p class="warn analysis-settings-error analysis-connection-error" role="alert">${escape(connectionError)}</p>` : ''}
       <div class="analysis-main-only">
       ${inLiveMatch ? '' : modeControls}
+      ${connectionError ? `<p class="warn analysis-settings-error analysis-connection-error" role="alert">${escape(connectionError)}</p>` : ''}
       ${balanceAlertHtml}
       ${showLiveWarning && !emptyWillShowWarning ? `<div class="analysis-sync-banner" role="status"><strong class="warn">${liveWarningTitle}</strong><p class="analysis-meta muted">${liveWarningDetail}</p></div>` : ''}
       ${context?.mode === 'live' && interruptedRound !== null && liveAnalysisReady() ? '<p class="analysis-meta muted" role="status">局面已重新确认。若游戏仍显示连接错误，请按游戏提示重连或刷新页面；插件无法关闭游戏弹窗。</p>' : ''}
@@ -1720,7 +1823,16 @@
     }
     $('analysis-calibrate').onclick = () => { if (current?.hintsReady) current.onCalibrateHints?.(); };
     $('analysis-collector').onclick = e => { e?.currentTarget?.blur?.(); current?.onCollector?.(); };
-    $('analysis-history').onclick = e => { e?.currentTarget?.blur?.(); current?.onHistory?.(); };
+    $('analysis-history').onclick = e => {
+      e?.currentTarget?.blur?.();
+      if (current?.matchHistory) {
+        matchHistoryOpen = !matchHistoryOpen;
+        if (matchHistoryOpen) { historyOpen = false; reviewOpen = false; }
+        render();
+        return;
+      }
+      current?.onHistory?.();
+    };
     if ($('analysis-open-tools')) $('analysis-open-tools').onclick = e => { e?.currentTarget?.blur?.(); switchPanelPage($('analysis-open-tools'), 'tools'); };
     if ($('analysis-onboarding-settings')) $('analysis-onboarding-settings').onclick = event => {
       if (!event?.isTrusted && event !== undefined && 'isTrusted' in event) return;
