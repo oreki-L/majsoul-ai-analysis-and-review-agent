@@ -112,6 +112,12 @@ function cancelPairing() {
 // This identity stays in page memory only: never persist or display credentials.
 let modelDirectoryIdentity = null;
 let discoveredModelsCache = [];
+let manualModelEntry = false;
+function syncModelInputVisibility() {
+  const showSelect = currentProvider === 'chat' && discoveredModelsCache.length > 0 && !manualModelEntry;
+  if ($('discoveredModelsRow')) $('discoveredModelsRow').hidden = !showSelect;
+  if ($('model')) $('model').hidden = showSelect;
+}
 let currentApiProtocol = 'openai-chat';
 const LLM_PROVIDER_PRESETS = [
   { id: 'deepseek', group: '热门服务商', name: 'DeepSeek（推荐）', endpoint: 'https://api.deepseek.com', aliases: ['https://api.deepseek.com/v1'], models: ['deepseek-flash', 'deepseek-v4-pro'] },
@@ -198,14 +204,18 @@ function renderModelSuggestions(preset) {
     for (const id of activePreset?.models || []) addOpt(id);
     listEl.replaceChildren(...opts);
   }
+  const currentModel = $('model')?.value?.trim() || '';
+  const selectEl = $('discoveredModels');
+  if (selectEl && discoveredModelsCache.length) {
+    selectEl.value = discoveredModelsCache.some(item => item.id === currentModel) ? currentModel : '';
+  }
   const chipsEl = $('presetModelChips');
   if (!chipsEl || typeof chipsEl.replaceChildren !== 'function') return;
-  if (currentProvider !== 'chat' || !activePreset?.models?.length) {
+  if (currentProvider !== 'chat' || discoveredModelsCache.length > 0 || !activePreset?.models?.length) {
     chipsEl.replaceChildren();
     chipsEl.hidden = true;
     return;
   }
-  const currentModel = $('model')?.value?.trim() || '';
   const items = [];
   const label = document.createElement('span');
   label.className = 'model-chips-label';
@@ -266,9 +276,10 @@ function syncModelDirectory() {
   if (modelDirectoryIdentity !== null && modelDirectoryIdentity === directoryIdentity()) return;
   modelDirectoryIdentity = null;
   discoveredModelsCache = [];
+  manualModelEntry = false;
   const select = $('discoveredModels'); select.replaceChildren(); select.disabled = true;
   const option = document.createElement('option'); option.value = ''; option.textContent = '点击「获取列表」拉取可用模型'; select.appendChild(option); select.value = '';
-  if ($('discoveredModelsRow')) $('discoveredModelsRow').hidden = true;
+  syncModelInputVisibility();
   renderModelSuggestions();
 }
 function cancelDiagnostic() {
@@ -775,7 +786,24 @@ $('deleteProfile').onclick = () => {
     drafts.chat = { ...defaults('chat'), ...MJModelProfiles.active(profiles).config, enabled: false }; renderProfiles(); show('chat'); syncHeaderState(true); status('删除尚未保存；保存后应用。');
   } catch (error) { status(error.message); }
 };
-$('discoveredModels').onchange = () => { if (modelDirectoryIdentity !== directoryIdentity()) { syncModelDirectory(); return; } if ($('discoveredModels').value) { $('model').value = $('discoveredModels').value; cancelDiagnostic(); configStore.invalidate(); updateThinking(); syncProviderPreset(); syncHeaderState(true); } };
+$('discoveredModels').onchange = () => {
+  if (modelDirectoryIdentity !== directoryIdentity()) { syncModelDirectory(); return; }
+  const val = $('discoveredModels').value;
+  if (val === '__manual__') {
+    manualModelEntry = true;
+    syncModelInputVisibility();
+    $('model').focus?.();
+    return;
+  }
+  if (val) {
+    $('model').value = val;
+    cancelDiagnostic();
+    configStore.invalidate();
+    updateThinking();
+    syncProviderPreset();
+    syncHeaderState(true);
+  }
+};
 async function modelOperation(action) {
   cancelDiagnostic();
   syncModelDirectory();
@@ -796,14 +824,19 @@ async function modelOperation(action) {
     if (action === 'models' || action === 'cc-switch-models') {
       modelDirectoryIdentity = requestIdentity;
       discoveredModelsCache = response.models;
+      manualModelEntry = false;
       const select = $('discoveredModels'); select.replaceChildren(); select.disabled = false;
-      const empty = document.createElement('option'); empty.value = ''; empty.textContent = '从已获取的 ' + response.models.length + ' 个模型中选择…'; select.appendChild(empty);
+      const currentVal = $('model')?.value?.trim() || '';
+      const hasCurrent = response.models.some(m => m.id === currentVal);
+      const empty = document.createElement('option'); empty.value = ''; empty.textContent = currentVal && !hasCurrent ? `${currentVal}（当前填写 · 点此切换）` : `选择可用模型（共 ${response.models.length} 个）`; select.appendChild(empty);
       for (const model of response.models) { const option = document.createElement('option'); option.value = model.id; option.textContent = model.name ? model.name + ' — ' + model.id : model.id; select.appendChild(option); }
-      if ($('discoveredModelsRow')) $('discoveredModelsRow').hidden = !response.models.length;
+      const manualOpt = document.createElement('option'); manualOpt.value = '__manual__'; manualOpt.textContent = '手动输入其他模型…'; select.appendChild(manualOpt);
+      select.value = hasCurrent ? currentVal : '';
+      syncModelInputVisibility();
       renderModelSuggestions();
       setDiag(action === 'cc-switch-models' && !response.models.length
         ? 'CC Switch 返回空目录；请检查 Codex 路由配置，也可直接手填模型名称。'
-        : '已加载 ' + response.models.length + ' 个模型，可在下拉框选择或在输入框内搜索。');
+        : '已加载 ' + response.models.length + ' 个可用模型。');
     } else setDiag(action === 'hello' ? '已识别 Magpie 网关。' : '连接测试通过：接口、工具调用与 JSON 返回正常。');
   } catch (error) {
     if (generation === diagnosticGeneration) setDiag(error?.message || '请求未完成，请检查服务地址、权限与网络。');
