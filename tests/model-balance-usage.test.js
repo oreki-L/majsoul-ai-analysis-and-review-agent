@@ -352,13 +352,18 @@ test('usage ring popover supports inline budget and low-balance alert editing sy
   });
   await flush();
 
-  // Clicking the ring pins the popover and opens inline budget/alert fields.
+  // Clicking the ring pins the popover and opens integrated rate-limit + budget/alert fields.
   p.element('model-usage-trigger').onclick({ stopPropagation() {} });
   await flush();
   assert.match(p.html(), /analysis-usage-wrap is-pinned/);
+  assert.match(p.html(), /id="usage-settings-editor">/);
+  assert.match(p.html(), /id="model-from-turn"/);
+  assert.match(p.html(), /id="model-interval"/);
+  assert.match(p.html(), /id="model-limit"/);
   assert.match(p.html(), /id="usage-budget-cost"/);
   assert.match(p.html(), /id="usage-budget-tokens"/);
   assert.match(p.html(), /id="usage-budget-alert"/);
+  assert.doesNotMatch(p.html(), /class="analysis-rate-card/);
 
   // Invalid negative input is rejected locally without sending message.
   p.element('usage-budget-alert').oninput({ target: { value: '-3' } });
@@ -381,9 +386,9 @@ test('usage ring popover supports inline budget and low-balance alert editing sy
   assert.match(p.html(), /余额预警：剩余余额已低于阈值 CNY 5\.00/);
   assert.match(p.html(), /class="analysis-usage-badge"/);
 
-  // Clicking close unpins and collapses editor.
+  // Clicking close unpins and hides editor.
   p.element('usage-budget-close').onclick({ stopPropagation() {} });
   assert.doesNotMatch(p.html(), /analysis-usage-wrap is-pinned/);
-  assert.doesNotMatch(p.html(), /id="usage-budget-cost"/);
+  assert.match(p.html(), /id="usage-settings-editor" hidden>/);
   p.destroy();
 });

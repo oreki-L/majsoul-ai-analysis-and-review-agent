@@ -130,7 +130,7 @@ test('panel cancellation discards delayed model results and synthetic clicks sen
 });
 
 test('configuration changes cancel pending global analysis', async () => {
-  for (const change of [p => p.configChanged(), p => p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'local' } })]) {
+  for (const change of [p => p.configChanged(), p => p.element('model-use-llm').onchange({ isTrusted: true, target: { checked: false } })]) {
     const p = panel(); await flush(); const pending = p.element('model-run').onclick({ isTrusted: true }); await flush();
     change(p); p.resolve({ ok: true, model: 'late', result: { danger: [], efficiency: [], decision: { action: 'unknown', tile: null, reasons: ['late-old-task'] }, limitations: [] } });
     await pending; assert.doesNotMatch(p.html(), /late-old-task/); assert.equal(p.messages.some(m => m.type === 'model:cancel'), true);
@@ -149,7 +149,8 @@ test('destroy cancels pending work and remount reloads configuration with defaul
   p.render(); await flush();
   assert.equal(p.messages.filter(m => m.type === 'model:status').length, statusCalls + 1);
   assert.doesNotMatch(p.html(), /destroyed-result/);
-  assert.match(p.html(), /id="model-mode-select"/);
+  assert.match(p.html(), /id="model-use-llm"/);
+  assert.match(p.html(), /id="model-use-mortal"/);
   assert.doesNotMatch(p.html(), /正在分析/);
 });
 
@@ -181,7 +182,8 @@ test('late status responses cannot overwrite configuration refreshed by a backgr
     else pending[0].resolve({ enabled: false });
     await flush();
     assert.doesNotMatch(p.html(), /请在模型设置中接入并开启模型/);
-    assert.match(p.html(), /<option value="chat" selected>纯 LLM<\/option>/);
+    assert.match(p.html(), /id="model-use-llm" type="checkbox" checked/);
+    assert.match(p.html(), /id="model-use-mortal" type="checkbox"  >/);
     assert.doesNotMatch(p.html(), /此前使用本地分析/);
     p.destroy();
   }
@@ -621,9 +623,9 @@ test('model threshold uses local analysis before the selected turn and model ana
 test('model off, replay and disabled features suppress automatic model calls', async () => {
   const p = panel({ manualTimers: true, preferences: { automatic: true, useModel: true, consent: true } }); await flush();
   p.state.turn = p.state.selfSeat; p.render();
-  p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'local' } }); p.fireTimer(); await flush();
+  p.element('model-use-llm').onchange({ isTrusted: true, target: { checked: false } }); p.fireTimer(); await flush();
   assert.equal(p.messages.some(m => m.type === 'model:analyze'), false);
-  p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'chat' } }); assert.equal(p.timers.size, 1);
+  p.element('model-use-llm').onchange({ isTrusted: true, target: { checked: true } }); assert.equal(p.timers.size, 1);
   p.element('analysis-mode-replay').onclick(); assert.equal(p.timers.size, 0);
   for (const key of ['danger', 'efficiency', 'strategy']) toggle(p, 'feature-' + key, false);
   assert.equal(p.timers.size, 0); assert.equal(p.messages.some(m => m.type === 'model:analyze'), false);
@@ -885,7 +887,9 @@ test('connection guidance distinguishes waiting, recovered collector and game-ow
   p.state.round = null;
   p.position.contextIdentity = { matchId: 'match', roundStartId: null };
   p.position.health = { state: 'recovering', revision: 2 }; p.render();
+  assert.match(p.html(), /正在同步局面/);
   assert.match(p.html(), /请等待游戏同步完成/);
+  assert.doesNotMatch(p.html(), /等待开局数据|进入对局或打开牌谱后自动采集局面/);
   assert.doesNotMatch(p.html(), /局面已重新确认/);
   p.state.round = round;
   p.position.contextIdentity = { matchId: 'match', roundStartId: 'rebuilt' };
@@ -1001,15 +1005,15 @@ test('follow-up box omits optional tag, adds inline send button, and supports IM
   p.destroy();
 });
 
-test('selecting a model mode without an enabled model reverts selector, guides user to settings, and allows enabling once configured', async () => {
+test('toggling LLM without an enabled model reverts toggle, guides user to settings, and allows enabling once configured', async () => {
   let enabled = false;
   const p = panel({ status: () => ({ enabled, preferences: { useModel: false } }) });
   await flush();
   p.element('analysis-onboarding-skip').onclick();
 
-  const selectTarget = { value: 'chat' };
-  p.element('model-mode-select').onchange({ isTrusted: true, target: selectTarget });
-  assert.equal(selectTarget.value, 'local');
+  const toggleTarget = { checked: true };
+  p.element('model-use-llm').onchange({ isTrusted: true, target: toggleTarget });
+  assert.equal(toggleTarget.checked, false);
   assert.equal(p.messages.some(m => m.type === 'model:preferences' && m.preferences?.useModel === true), false);
   assert.match(p.html(), /analysis-model-callout/);
   assert.match(p.html(), /请先点这里配置模型/);
@@ -1022,9 +1026,9 @@ test('selecting a model mode without an enabled model reverts selector, guides u
   enabled = true;
   p.configChanged();
   await flush();
-  const activeTarget = { value: 'chat' };
-  p.element('model-mode-select').onchange({ isTrusted: true, target: activeTarget });
-  assert.equal(activeTarget.value, 'chat');
+  const activeTarget = { checked: true };
+  p.element('model-use-llm').onchange({ isTrusted: true, target: activeTarget });
+  assert.equal(activeTarget.checked, true);
   assert.doesNotMatch(p.html(), /analysis-model-callout/);
   assert.ok(p.messages.some(m => m.type === 'model:preferences' && m.preferences?.useModel === true));
   p.destroy();
@@ -1101,7 +1105,7 @@ test('model-settings surfaces runtime.id loss and failed background openOptionsP
   p.destroy();
 });
 
-test('model mode switcher exposes all four explicit modes, defaults automatic on, preserves discussions, and auto-enables strategy for mjai', async () => {
+test('independent LLM and Mortal toggles cover all four modes, fall back to pure rules when both off, default automatic on, and preserve discussions', async () => {
   let activeProvider = 'chat';
   let activeWorkflow = 'llm';
   const p = panel({
@@ -1139,19 +1143,19 @@ test('model mode switcher exposes all four explicit modes, defaults automatic on
   });
   await flush();
 
-  // Defaults to pure rules (useModel off) with automatic enabled by default, and renders all 4 explicit options.
+  // Defaults: automatic ON, both 调用模型 and 本地模型(mortal) OFF (pure rules fallback).
   assert.match(p.html(), /id="model-auto" type="checkbox" checked/);
-  assert.match(p.html(), /<option value="local" selected>纯规则（免配置）<\/option>/);
-  assert.match(p.html(), /<option value="chat" >纯 LLM<\/option>/);
-  assert.match(p.html(), /<option value="mjai-engine" >本地 Mortal<\/option>/);
-  assert.match(p.html(), /<option value="mjai-explain" >Mortal \+ LLM<\/option>/);
-  assert.doesNotMatch(p.html(), /analysis-engine-bar/);
+  assert.match(p.html(), /id="model-use-llm" type="checkbox"  >[\s\S]*<span>调用模型<\/span>/);
+  assert.match(p.html(), /id="model-use-mortal" type="checkbox"  >[\s\S]*<span>本地模型\(mortal\)<\/span>/);
+  assert.doesNotMatch(p.html(), /id="model-quick-select"/);
 
-  // Selecting pure LLM enables useModel and exposes follow-up input.
-  p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'chat' } });
+  // Turning LLM ON enters pure LLM mode and exposes follow-up input + model bar.
+  p.element('model-use-llm').onchange({ isTrusted: true, target: { checked: true } });
   await flush();
-  assert.match(p.html(), /<option value="chat" selected>纯 LLM<\/option>/);
+  assert.match(p.html(), /id="model-use-llm" type="checkbox" checked/);
+  assert.match(p.html(), /id="model-use-mortal" type="checkbox"  >/);
   assert.match(p.html(), /<label for="model-question">追问<\/label>/);
+  assert.match(p.html(), /id="model-quick-select"/);
 
   // Create a recorded decision first so we can verify mode switch preserves discussion history.
   const run = p.element('model-run').onclick({ isTrusted: true });
@@ -1161,42 +1165,54 @@ test('model mode switcher exposes all four explicit modes, defaults automatic on
   await flush();
   assert.match(p.html(), /最新分析/);
 
-  // Switch directly to Mortal + LLM while automatic is on.
+  // Turning Mortal ON while LLM is ON enters Mortal + LLM (mortal-explain) mode.
   p.state.turn = p.state.selfSeat;
   p.state.lastStep++;
   p.render();
   assert.equal(p.timers.size, 1);
 
-  await p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'mjai-explain' } });
+  await p.element('model-use-mortal').onchange({ isTrusted: true, target: { checked: true } });
   await flush();
   assert.equal(p.messages.some(m => m.type === 'model:switch-mode' && m.provider === 'mjai' && m.workflow === 'mortal-explain'), true);
-  assert.match(p.html(), /<option value="mjai-explain" selected>Mortal \+ LLM<\/option>/);
+  assert.match(p.html(), /id="model-use-llm" type="checkbox" checked/);
+  assert.match(p.html(), /id="model-use-mortal" type="checkbox" checked/);
   assert.match(p.html(), /已自动开启「攻守建议」以配合本地 Mortal/);
   assert.match(p.html(), /id="feature-strategy" type="checkbox" checked/);
   assert.match(p.html(), /id="model-auto" type="checkbox" checked/);
+  assert.match(p.html(), /id="model-quick-select"/);
   assert.doesNotMatch(p.html(), /<label for="model-question">追问<\/label>/);
-  // Existing discussion record is preserved across mode switches.
   assert.match(p.html(), /上次分析/);
-  // Automatic analysis remains scheduled under the new mode.
   assert.equal(p.timers.size, 1);
 
-  // Switch directly from Mortal + LLM to pure 本地 Mortal (same provider, different workflow).
-  await p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'mjai-engine' } });
+  // Turning LLM OFF while Mortal is ON enters pure local Mortal (engine) mode and hides LLM model bar.
+  await p.element('model-use-llm').onchange({ isTrusted: true, target: { checked: false } });
   await flush();
   assert.equal(p.messages.some(m => m.type === 'model:switch-mode' && m.provider === 'mjai' && m.workflow === 'engine'), true);
-  assert.match(p.html(), /<option value="mjai-engine" selected>本地 Mortal<\/option>/);
+  assert.match(p.html(), /id="model-use-llm" type="checkbox"  >/);
+  assert.match(p.html(), /id="model-use-mortal" type="checkbox" checked/);
+  assert.doesNotMatch(p.html(), /id="model-quick-select"/);
   assert.match(p.html(), /上次分析/);
 
-  // Switching back to pure LLM restores the top follow-up box and preserves discussions.
-  await p.element('model-mode-select').onchange({ isTrusted: true, target: { value: 'chat' } });
+  // Turning LLM ON then Mortal OFF switches back to pure LLM and restores top follow-up box.
+  await p.element('model-use-llm').onchange({ isTrusted: true, target: { checked: true } });
   await flush();
-  assert.match(p.html(), /<option value="chat" selected>纯 LLM<\/option>/);
+  await p.element('model-use-mortal').onchange({ isTrusted: true, target: { checked: false } });
+  await flush();
+  assert.match(p.html(), /id="model-use-llm" type="checkbox" checked/);
+  assert.match(p.html(), /id="model-use-mortal" type="checkbox"  >/);
   assert.match(p.html(), /<label for="model-question">追问<\/label>/);
   assert.match(p.html(), /上次分析/);
+
+  // Turning LLM OFF leaves both OFF -> falls back to pure rules (useModel: false).
+  p.element('model-use-llm').onchange({ isTrusted: true, target: { checked: false } });
+  await flush();
+  assert.match(p.html(), /id="model-use-llm" type="checkbox"  >/);
+  assert.match(p.html(), /id="model-use-mortal" type="checkbox"  >/);
+  assert.ok(p.messages.some(m => m.type === 'model:preferences' && m.preferences?.useModel === false));
   p.destroy();
 });
 
-test('selecting an unconfigured mode shows targeted callout and opens the corresponding settings tab', async () => {
+test('toggling an unconfigured Mortal mode shows targeted callout and opens the corresponding settings tab', async () => {
   const p = panel({
     status: () => ({
       enabled: true,
@@ -1222,11 +1238,12 @@ test('selecting an unconfigured mode shows targeted callout and opens the corres
   });
   await flush();
 
-  const target = { value: 'mjai-engine' };
-  await p.element('model-mode-select').onchange({ isTrusted: true, target });
+  const target = { checked: true };
+  await p.element('model-use-mortal').onchange({ isTrusted: true, target });
   await flush();
-  assert.equal(target.value, 'chat');
-  assert.match(p.html(), /<option value="chat" selected>纯 LLM<\/option>/);
+  assert.equal(target.checked, false);
+  assert.match(p.html(), /id="model-use-llm" type="checkbox" checked/);
+  assert.match(p.html(), /id="model-use-mortal" type="checkbox"  >/);
   assert.match(p.html(), /analysis-model-callout/);
   assert.match(p.html(), /请先点这里配置本地 Mortal/);
   assert.match(p.html(), /id="model-settings" class="analysis-model-config is-highlighted"/);
@@ -1285,7 +1302,8 @@ test('mjai failures and three-player games offer quick fallback to pure LLM, and
 
   await p.element('model-fallback-chat-global').onclick({ isTrusted: true });
   await flush();
-  assert.match(p.html(), /<option value="chat" selected>纯 LLM<\/option>/);
+  assert.match(p.html(), /id="model-use-llm" type="checkbox" checked/);
+  assert.match(p.html(), /id="model-use-mortal" type="checkbox"  >/);
   assert.doesNotMatch(p.html(), /无法连接本地引擎服务/);
   assert.match(p.html(), /上次分析/);
 
@@ -1295,7 +1313,8 @@ test('mjai failures and three-player games offer quick fallback to pure LLM, and
   await new Promise(resolve => setTimeout(resolve, 520));
   p.modeSwitched();
   await flush();
-  assert.match(p.html(), /<option value="mjai-explain" selected>Mortal \+ LLM<\/option>/);
+  assert.match(p.html(), /id="model-use-llm" type="checkbox" checked/);
+  assert.match(p.html(), /id="model-use-mortal" type="checkbox" checked/);
   assert.match(p.html(), /最新分析/);
   p.destroy();
 });
@@ -1338,9 +1357,9 @@ test('decision card hides redundant metadata, folds secondary tools, and preserv
   const cardHead = card.slice(0, card.indexOf('<div class="analysis-decision">'));
   assert.match(cardHead, />最新分析 · 第3巡<\/strong>/);
   assert.doesNotMatch(cardHead, />[^<]*(?:东1局|0本场|deepseek-flash)[^<]*<\/strong>/);
-  // Advice preserves line breaks (<br>) and separates supporting points into list items with HTML escaped, and shows model switcher on the decision header.
+  // Advice preserves line breaks (<br>) and separates supporting points into list items with HTML escaped, and shows static model name on the decision header.
   const decisionBox = card.slice(card.indexOf('<div class="analysis-decision">'), card.indexOf('<div class="discussion-disclosures">'));
-  assert.match(decisionBox, /id="discussion-model-0" class="analysis-model-switcher"[\s\S]*<option value="deepseek-flash" selected>deepseek-flash<\/option>/);
+  assert.match(decisionBox, /class="analysis-decision-model" title="deepseek-flash">deepseek-flash<\/span>/);
   assert.match(decisionBox, /class="analysis-reason-lead">当前没有立直，优先以牌效率推进。<br>保留二向听并兼顾听口。<\/p>/);
   assert.match(decisionBox, /<ul class="analysis-reason-list"><li>1m 与 4z 同为二向听，进张上界并列。<\/li><li>保留高价值搭子，&lt;script&gt;bad&lt;\/script&gt; 不被解析。<\/li><\/ul>/);
   assert.doesNotMatch(decisionBox, /<script>/);
@@ -1369,7 +1388,7 @@ test('decision card hides redundant metadata, folds secondary tools, and preserv
   assert.doesNotMatch(multiHeader, />[^<]*(?:东1局|0本场)[^<]*<\/strong>/);
   assert.match(navSelect, /第3巡 \(1\) · 打1万[^]*第3巡 \(2\) · 打1万/);
   assert.doesNotMatch(navSelect, /事件|combined/);
-  assert.match(multiHeader, /id="decision-current" hidden>回到当前<\/button>/);
+  assert.match(multiHeader, /id="decision-current"[^>]*hidden>回到最新<\/button>/);
 
   // Collapse button lives inside .analysis-decision-head and folds only the explanation text below it.
   const multiDecisionBox = multiHtml.slice(multiHtml.indexOf('<div class="analysis-decision"'), multiHtml.indexOf('<div class="discussion-disclosures">'));
@@ -1390,7 +1409,7 @@ test('decision card hides redundant metadata, folds secondary tools, and preserv
   assert.match(p.html().slice(p.html().indexOf('<div class="analysis-decision'), p.html().indexOf('<div class="discussion-disclosures">')), /class="analysis-reasons"/);
 
   p.element('decision-position').onchange({ target: { value: '0' } });
-  assert.match(p.html(), /id="decision-current" >回到当前<\/button>/);
+  assert.match(p.html(), /id="decision-current"[^>]* >回到最新<\/button>/);
   p.destroy();
 });
 
@@ -1512,22 +1531,22 @@ test('latest analysis stays visible after discarding (even during async save) an
   assert.doesNotMatch(p.html(), /最新分析|非当前/);
   assert.match(p.html(), /第二份自动建议/);
   assert.doesNotMatch(p.html(), /等待轮到你出牌/);
-  assert.match(p.html(), /id="decision-prev"[^>]*>上一次<\/button>/);
-  assert.match(p.html(), /id="decision-current" hidden>回到当前<\/button>/);
+  assert.match(p.html(), /id="decision-prev"[^>]*>前一条<\/button>/);
+  assert.match(p.html(), /id="decision-current"[^>]*hidden>回到最新<\/button>/);
 
-  // Click "上一次" -> switches to first analysis and reveals "回到当前" (and hides "上一次" at oldest).
+  // Click "前一条" -> switches to first analysis and reveals "回到最新" (and hides "前一条" at oldest).
   p.element('decision-prev').onclick();
   assert.match(p.html(), /历史决策/);
   assert.match(p.html(), /第一份自动建议/);
   assert.doesNotMatch(p.html(), /id="decision-prev"/);
-  assert.match(p.html(), /id="decision-current" >回到当前<\/button>/);
+  assert.match(p.html(), /id="decision-current"[^>]* >回到最新<\/button>/);
 
-  // Click "回到当前" -> returns to last completed analysis and hides "回到当前".
+  // Click "回到最新" -> returns to last completed analysis and hides "回到最新".
   p.element('decision-current').onclick();
   assert.match(p.html(), /上次分析/);
   assert.match(p.html(), /第二份自动建议/);
-  assert.match(p.html(), /id="decision-prev"[^>]*>上一次<\/button>/);
-  assert.match(p.html(), /id="decision-current" hidden>回到当前<\/button>/);
+  assert.match(p.html(), /id="decision-prev"[^>]*>前一条<\/button>/);
+  assert.match(p.html(), /id="decision-current"[^>]*hidden>回到最新<\/button>/);
 
   // When a new analysis starts, the prominent busy banner appears ABOVE the discussion card.
   p.state.turn = p.state.selfSeat;
@@ -1601,7 +1620,7 @@ test('first-turn automatic analysis continues after player discards early and re
   p.destroy();
 });
 
-test('inline model switcher lists discovered models, supports fetching models, and switches active LLM without losing discussions', async () => {
+test('control bar model switcher lists discovered models, fetches models via refresh button, and switches active LLM without losing discussions', async () => {
   let activeModel = 'deepseek-chat';
   let discovered = [{ id: 'deepseek-chat' }, { id: 'deepseek-reasoner' }];
   const p = panel({
@@ -1627,31 +1646,80 @@ test('inline model switcher lists discovered models, supports fetching models, a
   });
   await flush();
 
-  // Before the first analysis, empty state exposes the inline model switcher with discovered models.
-  assert.match(p.html(), /id="empty-model-select" class="analysis-model-switcher"/);
+  // Control bar exposes the model switcher and refresh button right below the switches row.
+  assert.match(p.html(), /class="analysis-model-bar"[\s\S]*id="model-quick-select"[\s\S]*id="model-list-refresh"/);
   assert.match(p.html(), /<option value="deepseek-chat" selected>deepseek-chat<\/option><option value="deepseek-reasoner" >deepseek-reasoner<\/option>/);
 
-  // Trigger manual analysis so a decision card renders with the inline switcher in .analysis-decision-head.
+  // Trigger manual analysis so a decision card renders with the static model label while switcher stays in the control bar.
   const run = p.element('model-run').onclick({ isTrusted: true });
   await flush();
   p.resolve({ ...modelResult(), model: 'deepseek-chat' });
   await run;
   await flush();
-  assert.match(p.html(), /id="discussion-model-0" class="analysis-model-switcher"/);
+  assert.match(p.html(), /class="analysis-decision-model" title="deepseek-chat">deepseek-chat<\/span>/);
 
-  // Selecting "__refresh__" calls model:list-models and populates the newly fetched model.
-  const refreshTarget = { value: '__refresh__' };
-  await p.element('discussion-model-0').onchange({ isTrusted: true, target: refreshTarget });
+  // Clicking the refresh button calls model:list-models and populates the newly fetched model.
+  await p.element('model-list-refresh').onclick({ isTrusted: true });
   await flush();
   assert.equal(p.messages.some(m => m.type === 'model:list-models'), true);
   assert.match(p.html(), /<option value="deepseek-v4-pro" >deepseek-v4-pro<\/option>/);
 
   // Selecting another discovered model calls model:switch-model, updates selection, and retains the card.
   const switchTarget = { value: 'deepseek-v4-pro' };
-  await p.element('discussion-model-0').onchange({ isTrusted: true, target: switchTarget });
+  await p.element('model-quick-select').onchange({ isTrusted: true, target: switchTarget });
   await flush();
   assert.equal(p.messages.some(m => m.type === 'model:switch-model' && m.model === 'deepseek-v4-pro'), true);
   assert.match(p.html(), /<option value="deepseek-v4-pro" selected>deepseek-v4-pro<\/option>/);
   assert.match(p.html(), /测试结论/);
+  p.destroy();
+});
+
+test('detail evidence aggregates key candidates up to top 3, filters unknown noise, strips match UUID, and hides redundant reasons disclosure', async () => {
+  const p = panel({
+    discussions: true,
+    turnProgress: { status: 'known', source: 'events', bySeat: [7, 7, 7, 7], reason: null },
+    analysisContext: () => ({ identity: { matchId: 'live-b7a60696-0769-4979-9978-1718f70bf1fd', roundStartId: 'r2' } })
+  });
+  await flush();
+  const run = p.element('model-run').onclick({ isTrusted: true });
+  await flush();
+  p.resolve({
+    ok: true,
+    model: 'deepseek-flash',
+    result: {
+      task: 'combined',
+      danger: [
+        { tile: '4z', opponents: [{ seat: 0, level: 'unknown', reasons: ['下家牌河未出现此牌；无现物、筋或壁依据可比较。'] }, { seat: 2, level: 'unknown', reasons: ['对家牌河未出现此牌；无现物、筋或壁依据可比较。'] }] },
+        { tile: '7z', opponents: [{ seat: 0, level: 'unknown', reasons: ['下家牌河未出现此牌；无现物、筋或壁依据可比较。'] }] },
+        { tile: '9m', opponents: [{ seat: 0, level: 'safe', reasons: ['下家牌河已有9m，当前对下家是现物。'] }, { seat: 2, level: 'unknown', reasons: ['对家牌河未出现此牌；无充分风险比较依据。'] }] },
+        { tile: '5m', opponents: [{ seat: 2, level: 'safe', reasons: ['对家牌河已有5m。'] }, { seat: 3, level: 'unknown', reasons: ['上家仅有一条筋侧参考，不能据此确认安全。'] }] },
+        { tile: '6p', opponents: [{ seat: 0, level: 'unknown', reasons: ['下家牌河未出现此牌；无充分风险比较依据。'] }] }
+      ],
+      efficiency: [
+        { tile: '4z', reasons: ['弃牌后仍为4向听，有效牌未见总数上界68。'] }
+      ],
+      decision: { action: 'attack', tile: '4z', reasons: ['优先推进手牌。'] },
+      limitations: []
+    }
+  });
+  await run;
+  await flush();
+
+  const html = p.html();
+  // Redundant outer "详细分析" disclosure is hidden when saved card already provides "详细依据与局面".
+  assert.doesNotMatch(html, /data-section="reasons"/);
+  const detail = html.slice(html.indexOf('class="discussion-detail"'), html.indexOf('</article>'));
+  const keyPart = detail.slice(0, detail.indexOf('class="analysis-evidence-more"'));
+  // Internal match UUID and duplicate decision heading are removed from key view.
+  assert.doesNotMatch(keyPart, /live-b7a60696|<h4>建议<\/h4>/);
+  // Key section renders top 3 meaningful candidates (4z recommended, 9m safe, 5m safe+suji) and omits all-unknown 7z/6p.
+  assert.equal((keyPart.match(/class="analysis-evidence-card/g) || []).length, 3);
+  assert.match(keyPart, /4z\.svg[\s\S]*推荐[\s\S]*无现物\/高危依据[\s\S]*弃牌后仍为4向听/);
+  assert.match(keyPart, /9m\.svg[\s\S]*备选[\s\S]*✓ 东家现物/);
+  assert.match(keyPart, /5m\.svg[\s\S]*备选[\s\S]*✓ 西家现物[\s\S]*北家筋参考/);
+  assert.doesNotMatch(keyPart, /7z\.svg|6p\.svg|无现物、筋或壁依据可比较|无充分风险比较依据/);
+  // Secondary disclosure preserves full raw breakdown and raw snapshot JSON.
+  assert.match(detail, /查看全部 5 张候选与调试信息/);
+  assert.match(detail, /class="discussion-raw-snapshot"/);
   p.destroy();
 });

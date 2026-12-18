@@ -392,9 +392,12 @@
       const detailKey = 'discussion-detail-' + record.id;
       const followupKey = 'discussion-followup-' + record.id;
       const followupOpen = detailsState[followupKey] !== undefined ? !!detailsState[followupKey] : (record.chat.length > 0 || discussionBusy === record.id || !!(discussionDrafts.get(record.id) || '').trim());
-      const detailMeta = [a.model, a.time, discussionLabel(record, true)].filter(Boolean).join(' · ');
       const showInlineNav = index === 0 && record === latest && !!inlineNavHtml;
       const turn = turnNumber(record.snapshot);
+      const roundSnap = record.snapshot?.game?.round;
+      const roundMeta = roundSnap ? `${['东', '南', '西', '北'][roundSnap.wind] || '东'}${roundSnap.index + 1}局${record.snapshot.game?.honba ? ` ${record.snapshot.game.honba}本场` : ''}` : '';
+      const turnMeta = turn !== null ? `第${turn}巡` : '';
+      const detailMeta = [roundMeta, turnMeta, a.time].filter(Boolean).join(' · ');
       const compactTitle = record !== latest
         ? `保留讨论 · ${discussionLabel(record)}`
         : showInlineNav
@@ -403,18 +406,18 @@
       const titleHint = isStaleCard ? '局面已变化，暂无当前可用建议' : discussionLabel(record);
       const reasonsCollapsed = !!record.collapsed;
       const toggleLabel = reasonsCollapsed ? '展开解释' : '折叠解释';
-      const canSwitchModel = index === 0 && record === latest && !selectedDecisionId && isLlmModelSwitchable() && a.actualProvider !== 'local';
+      const modelName = decisionModelName(a);
       const showEngineAction = !reasonsCollapsed || (a.engine?.action?.type && a.engine.action.type !== 'dahai');
       const showExplanation = !reasonsCollapsed || (a.explanation && a.explanation.status !== 'completed');
       return `<article class="decision-discussion${isStaleCard ? ' is-stale' : ''}" aria-label="${index === 0 && record === latest ? '最新决策讨论' : '保留的决策讨论'}"><header><div class="discussion-title"><strong${isStaleCard ? ' aria-label="暂无当前可用建议"' : ''} title="${escape(titleHint)}">${escape(compactTitle)}</strong>${showInlineNav ? inlineNavHtml : ''}</div>${record.panel ? `<div class="discussion-head-actions"><button type="button" id="discussion-remove-${index}" title="移出面板（仍保留在历史记录中）">移出</button></div>` : ''}</header>
-        ${selectedDecisionId === record.id ? `<p class="warn discussion-history-note">正在复盘历史决策（牌面提示已暂停）</p><div class="analysis-global-hand" aria-label="所选决策手牌">${(record.snapshot.selfHand || []).map(face).join('')}</div>` : ''}<div class="analysis-decision${reasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(a)}</span>${a.result.decision.tile ? face(a.result.decision.tile) : ''}<span class="analysis-decision-head-end">${decisionModelControlHtml(a, { id: `discussion-model-${index}`, interactive: canSwitchModel })}<button type="button" id="discussion-collapse-${index}" class="decision-reasons-toggle" aria-expanded="${!reasonsCollapsed}" title="${toggleLabel}" aria-label="${toggleLabel}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${showEngineAction ? engineActionHtml(a) : ''}${reasonsCollapsed ? '' : reasonsBlockHtml(a.result.decision.reasons)}</div>
+        ${selectedDecisionId === record.id ? `<p class="warn discussion-history-note">正在复盘历史决策（牌面提示已暂停）</p><div class="analysis-global-hand" aria-label="所选决策手牌">${(record.snapshot.selfHand || []).map(face).join('')}</div>` : ''}<div class="analysis-decision${reasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(a)}</span>${a.result.decision.tile ? face(a.result.decision.tile) : ''}<span class="analysis-decision-head-end">${modelName ? `<span class="analysis-decision-model" title="${escape(modelName)}">${escape(modelName)}</span>` : ''}<button type="button" id="discussion-collapse-${index}" class="decision-reasons-toggle" aria-expanded="${!reasonsCollapsed}" title="${toggleLabel}" aria-label="${toggleLabel}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${showEngineAction ? engineActionHtml(a) : ''}${reasonsCollapsed ? '' : reasonsBlockHtml(a.result.decision.reasons)}</div>
         ${showExplanation ? explanationHtml(a) : ''}${['mortal-explain','official-mortal-review'].includes(a.workflow) && ['not-requested','failed','interrupted'].includes(a.explanation?.status) ? `<button id="explanation-retry-${index}" ${busy || !enabled ? 'disabled' : ''}>${a.explanation?.status === 'not-requested' ? '解释此决策（仅 LLM）' : '重试解释（仅 LLM）'}</button>` : ''}
         <div class="discussion-disclosures">
         <details data-section="${escape(followupKey)}" class="discussion-followup" ${followupOpen ? 'open' : ''}><summary>追问该决策${record.chat.length ? `（${record.chat.length}）` : ''}</summary>
         ${record.chat.length ? `<div class="discussion-chat">${record.chat.map(t => `<div class="discussion-turn"><p class="discussion-q"><strong>你：</strong>${escape(t.question)}</p><div class="discussion-a">${t.status === 'completed' ? resultHtml(t.response) : `<p class="muted">${escape(t.status === 'pending' ? '正在回答…' : t.error)}</p>`}</div></div>`).join('')}</div>` : ''}
         <textarea id="discussion-question-${index}" aria-label="追问该决策" maxlength="4000" rows="2" placeholder="针对该局面追问…">${escape(discussionDrafts.get(record.id) || '')}</textarea>
         <div class="discussion-compose-bar"><button id="discussion-send-${index}" ${discussionBusy || record.analysis.explanation?.status === 'pending' || !enabled || (provider !== 'chat' && workflow !== 'mortal-explain') ? 'disabled' : ''}>${discussionBusy === record.id ? '正在追问…' : '发送追问'}</button></div>${!enabled || (provider !== 'chat' && workflow !== 'mortal-explain') ? '<p class="muted">追问需在模型设置中开启 LLM 接口。</p>' : ''}</details>
-        <details data-section="${escape(detailKey)}" class="discussion-detail" ${detailsState[detailKey] ? 'open' : ''}><summary>详细依据与局面</summary><p class="analysis-meta muted">${escape(detailMeta)}</p>${resultHtml(a)}<details class="discussion-raw-snapshot"><summary>原始局面 JSON</summary><pre>${escape(JSON.stringify(record.snapshot, null, 2))}</pre></details></details>
+        <details data-section="${escape(detailKey)}" class="discussion-detail" ${detailsState[detailKey] ? 'open' : ''}><summary>详细依据与局面</summary>${detailMeta ? `<p class="analysis-meta muted">${escape(detailMeta)}</p>` : ''}${resultHtml(a, { includeDecision: false, includeExplanation: false, rawSnapshot: record.snapshot })}</details>
         </div></article>`;
     };
     const standaloneNav = hasNav && !latest ? decisionPositionControlsHtml(latest) : '';
@@ -437,7 +440,6 @@
     const patch = async (r, value) => { try { await discussionCall({ type: 'discussion:patch', id: r.id, patch: value }); } catch (e) { discussionError = e.message; } render(); };
     cards.forEach((record, i) => {
       $('discussion-collapse-' + i).onclick = () => patch(record, { collapsed: !record.collapsed });
-      wireQuickModelSelect($('discussion-model-' + i));
       if (record.panel) $('discussion-remove-' + i).onclick = () => { if (record.id === currentDiscussionId) currentDiscussionId = null; if (record.id === selectedDecisionId) selectedDecisionId = null; return patch(record, { panel: false }); };
       if ($('explanation-retry-' + i)) $('explanation-retry-' + i).onclick = e => { if (e.isTrusted) return retryExplanation(record); };
       const qBox = $('discussion-question-' + i);
@@ -857,12 +859,9 @@
     return String(fallbackResponse.explanation?.model || fallbackResponse.model || '').trim();
   };
   const isLlmModelSwitchable = () => available && enabled && preferences.useModel && (provider === 'chat' || workflow === 'mortal-explain');
-  function decisionModelControlHtml(response, { id, interactive = false } = {}) {
-    const staticName = decisionModelName(response);
-    if (!interactive) {
-      return staticName ? `<span class="analysis-decision-model" title="${escape(staticName)}">${escape(staticName)}</span>` : '';
-    }
-    const selected = currentChatModelName(response);
+  function modelBarHtml() {
+    if (!isLlmModelSwitchable()) return '';
+    const selected = currentChatModelName();
     const items = [];
     const seen = new Set();
     const pushItem = (value, label = '') => {
@@ -874,12 +873,8 @@
     const inList = availableModels.some(item => item?.id === selected);
     if (selected && !inList) pushItem(selected);
     for (const item of availableModels) pushItem(item?.id, item?.name);
-    if (!items.length && staticName) pushItem(staticName);
-    const tooltip = staticName && selected && staticName !== selected
-      ? `${staticName}（点击切换 LLM 模型）`
-      : `${selected || staticName || '模型'}（点击切换模型）`;
-    const refreshLabel = modelListBusy ? '正在获取模型…' : availableModels.length ? '↻ 刷新模型列表' : '↻ 获取可用模型';
-    return `<select id="${escape(id)}" class="analysis-model-switcher" aria-label="切换模型" title="${escape(tooltip)}" ${modeSwitchBusy || modelListBusy ? 'disabled' : ''}>${items.map(item => `<option value="${escape(item.id)}" ${item.id === selected ? 'selected' : ''}>${escape(item.id)}</option>`).join('')}<option value="__refresh__">${refreshLabel}</option></select>`;
+    const refreshTitle = modelListBusy ? '正在获取模型列表…' : availableModels.length ? '刷新可用模型列表' : '获取可用模型列表';
+    return `<div class="analysis-model-bar" role="group" aria-label="模型切换"><select id="model-quick-select" class="analysis-model-switcher" aria-label="切换模型" title="${escape(selected || '当前模型')}" ${modeSwitchBusy || modelListBusy ? 'disabled' : ''}>${items.length ? items.map(item => `<option value="${escape(item.id)}" ${item.id === selected ? 'selected' : ''}>${escape(item.id)}</option>`).join('') : '<option value="" selected>未设置模型</option>'}</select><button type="button" id="model-list-refresh" class="analysis-model-refresh${modelListBusy ? ' is-busy' : ''}" title="${refreshTitle}" aria-label="${refreshTitle}" ${modeSwitchBusy || modelListBusy ? 'disabled' : ''}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></button></div>`;
   }
   function wireQuickModelSelect(select) {
     if (!select) return;
@@ -887,10 +882,6 @@
     select.onchange = e => {
       if (!e.isTrusted) return;
       const next = e.target.value;
-      if (next === '__refresh__') {
-        e.target.value = currentValue;
-        return fetchAvailableModels();
-      }
       if (next && next !== currentChatModelName()) {
         e.target.value = currentValue;
         return switchChatModel(next);
@@ -973,15 +964,89 @@
     if (a.type === 'reach') details.push(e.followUp?.type === 'dahai' ? `已验证立直配套弃牌：${tile(e.followUp.pai)}` : '尚无已验证的立直配套弃牌，请勿据此选择弃牌。');
     return details.length ? `<div class="analysis-engine-action" aria-label="专业引擎动作详情">${details.map(detail => `<p class="muted">${detail}</p>`).join('')}</div>` : '';
   }
-  function resultHtml(response) {
+  function resultHtml(response, { includeDecision = true, includeExplanation = true, rawSnapshot = null } = {}) {
     const r = response.result;
     if (!r) return '';
-    return `${explanationHtml(response)}${r.danger.length ? '<h4>逐对手危险牌</h4>' + r.danger.map(d => `<div class="analysis-card">${face(d.tile)}${d.opponents.map(o => `<p>${escape(response.seatLabels?.[o.seat] || ('座位 ' + o.seat))} · ${escape(riskNames[o.level])}：${reasons(o.reasons)}</p>`).join('')}</div>`).join('') : ''}
-      ${r.efficiency.length ? '<h4>牌效率解释</h4>' + r.efficiency.map(e => `<div class="analysis-card">${face(e.tile)} ${reasons(e.reasons)}</div>`).join('') : ''}
-      <h4>建议</h4><div class="analysis-result-decision"><div class="analysis-result-decision-head"><strong>${decisionHeading(response)}</strong>${r.decision.tile ? face(r.decision.tile) : ''}</div>${reasonsBlockHtml(r.decision.reasons)}</div>${engineActionHtml(response)}
-      ${r.limitations.length ? `<p class="warn">${reasons(r.limitations)}</p>` : ''}
-      ${response.trace ? `<details data-section="trace"><summary>Agent 运行记录</summary><ol>${response.trace.events.map(event => `<li>${escape(event.tool)} · ${escape(event.status)} · ${escape(event.elapsedMs)} ms</li>`).join('')}</ol>${response.runtime ? `<p>${escape(response.runtime.name)} · ${escape(response.runtime.turns)} 次模型请求 · ${escape(response.runtime.toolCalls)} 次工具调用</p>` : ''}</details>` : ''}
-      ${response.usage ? usageHtml(response) : ''}`;
+    const shortSeat = seat => String(response.seatLabels?.[seat] || ('座位 ' + seat)).replace(/\s*·\s*座位\s*\d+$/, '').trim();
+    const isNegativeRef = text => /(?:无|没有|暂无|未见|无法)[^。；;]*(?:筋|壁|现物|依据)/.test(text);
+    const classifyOpponent = o => {
+      const seat = shortSeat(o.seat);
+      const joined = joinReasons(o.reasons);
+      if (o.level === 'high') return { kind: 'high', priority: 5, tag: `⚠ ${seat}高危`, detail: joined ? `${seat}高危：${joined}` : '' };
+      if (o.level === 'medium') return { kind: 'medium', priority: 4, tag: `⚠ ${seat}中危`, detail: joined ? `${seat}中危：${joined}` : '' };
+      if (o.level === 'safe') return { kind: 'safe', priority: 3, tag: `✓ ${seat}现物`, detail: '' };
+      if (o.level === 'low') return { kind: 'safe', priority: 2, tag: `${seat}低危`, detail: '' };
+      if (joined && !isNegativeRef(joined)) {
+        if (/筋/.test(joined)) return { kind: 'hint', priority: 1, tag: `${seat}筋参考`, detail: '' };
+        if (/壁/.test(joined)) return { kind: 'hint', priority: 1, tag: `${seat}壁参考`, detail: '' };
+      }
+      return null;
+    };
+    const effByTile = new Map();
+    for (const entry of r.efficiency || []) {
+      if (!entry?.tile) continue;
+      effByTile.set(entry.tile, [...(effByTile.get(entry.tile) || []), ...(entry.reasons || [])]);
+    }
+    const dangerByTile = new Map();
+    for (const entry of r.danger || []) {
+      if (entry?.tile && !dangerByTile.has(entry.tile)) dangerByTile.set(entry.tile, entry);
+    }
+    const orderedTiles = [...new Set([r.decision?.tile, ...(r.efficiency || []).map(e => e.tile), ...(r.danger || []).map(d => d.tile)].filter(Boolean))];
+    const candidates = orderedTiles.map((tile, order) => {
+      const isRecommended = tile === r.decision?.tile;
+      const effReasons = effByTile.get(tile) || [];
+      const dangerEntry = dangerByTile.get(tile);
+      const signals = (dangerEntry?.opponents || []).map(classifyOpponent).filter(Boolean).sort((a, b) => b.priority - a.priority);
+      const hasHigh = signals.some(s => s.kind === 'high' || s.kind === 'medium');
+      const hasSafe = signals.some(s => s.kind === 'safe');
+      const score = (isRecommended ? 1000 : 0) + (hasHigh ? 40 : 0) + (effReasons.length ? 30 : 0) + (hasSafe ? 25 : 0) + (signals.length ? 10 : 0);
+      return { tile, order, isRecommended, effReasons, dangerEntry, signals, score, meaningful: isRecommended || effReasons.length > 0 || signals.length > 0 };
+    });
+    const keyCandidates = candidates
+      .filter(item => item.meaningful)
+      .sort((a, b) => b.score - a.score || a.order - b.order)
+      .slice(0, 3);
+    const hiddenCount = Math.max(0, candidates.length - keyCandidates.length);
+    const hasFilteredOpponents = candidates.some(item => (item.dangerEntry?.opponents?.length || 0) > item.signals.length);
+    const candidateCardHtml = item => {
+      const roleTag = `<span class="analysis-evidence-role${item.isRecommended ? ' is-recommended' : ''}">${item.isRecommended ? '推荐' : '备选'}</span>`;
+      const badges = item.signals.length
+        ? item.signals.map(s => `<span class="analysis-risk-pill is-${s.kind}">${escape(s.tag)}</span>`).join('')
+        : (item.dangerEntry ? '<span class="analysis-risk-pill is-neutral">无现物/高危依据</span>' : '');
+      const notes = [
+        ...item.effReasons.map(text => `<p class="analysis-evidence-text">${reasons([text])}</p>`),
+        ...item.signals.filter(s => s.detail).map(s => `<p class="analysis-evidence-text is-risk">${escape(s.detail)}</p>`)
+      ].join('');
+      return `<div class="analysis-evidence-card${item.isRecommended ? ' is-recommended' : ''}"><div class="analysis-evidence-head">${face(item.tile)}${roleTag}<div class="analysis-evidence-tags">${badges}</div></div>${notes}</div>`;
+    };
+    const keySectionHtml = keyCandidates.length
+      ? `<div class="analysis-evidence-list" aria-label="关键候选依据">${keyCandidates.map(candidateCardHtml).join('')}</div>`
+      : '';
+    const fullDangerHtml = (r.danger || []).length
+      ? `<h4>全部逐对手明细</h4>${r.danger.map(d => `<div class="analysis-card">${face(d.tile)}${d.opponents.map(o => `<p>${escape(response.seatLabels?.[o.seat] || ('座位 ' + o.seat))} · ${escape(riskNames[o.level])}：${reasons(o.reasons)}</p>`).join('')}</div>`).join('')}`
+      : '';
+    const fullEffHtml = hiddenCount && (r.efficiency || []).length
+      ? `<h4>全部牌效率说明</h4>${r.efficiency.map(e => `<div class="analysis-card">${face(e.tile)} ${reasons(e.reasons)}</div>`).join('')}`
+      : '';
+    const traceHtml = response.trace
+      ? `<details data-section="trace"><summary>Agent 运行记录</summary><ol>${response.trace.events.map(event => `<li>${escape(event.tool)} · ${escape(event.status)} · ${escape(event.elapsedMs)} ms</li>`).join('')}</ol>${response.runtime ? `<p>${escape(response.runtime.name)} · ${escape(response.runtime.turns)} 次模型请求 · ${escape(response.runtime.toolCalls)} 次工具调用</p>` : ''}</details>`
+      : '';
+    const rawJsonHtml = rawSnapshot
+      ? `<details class="discussion-raw-snapshot"><summary>原始局面 JSON</summary><pre>${escape(JSON.stringify(rawSnapshot, null, 2))}</pre></details>`
+      : '';
+    const extraBlocks = `${hiddenCount || hasFilteredOpponents ? `${fullDangerHtml}${fullEffHtml}` : ''}${traceHtml}${rawJsonHtml}`;
+    const moreLabel = hiddenCount
+      ? `查看全部 ${candidates.length} 张候选与调试信息`
+      : '查看完整明细与调试信息';
+    const moreHtml = extraBlocks
+      ? `<details class="analysis-evidence-more"><summary>${moreLabel}</summary>${extraBlocks}</details>`
+      : '';
+    const decisionBlock = includeDecision
+      ? `<h4>建议</h4><div class="analysis-result-decision"><div class="analysis-result-decision-head"><strong>${decisionHeading(response)}</strong>${r.decision.tile ? face(r.decision.tile) : ''}</div>${reasonsBlockHtml(r.decision.reasons)}</div>${engineActionHtml(response)}`
+      : '';
+    return `${includeExplanation ? explanationHtml(response) : ''}${keySectionHtml}${decisionBlock}
+      ${r.limitations.length ? `<p class="warn analysis-evidence-limit">${reasons(r.limitations)}</p>` : ''}
+      ${response.usage ? usageHtml(response) : ''}${moreHtml}`;
   }
   function usageHtml(response) {
     const u = response.usage, show = v => Number.isFinite(v) ? escape(v) : '未知';
@@ -1099,19 +1164,31 @@
       balanceHtml = `<p class="analysis-usage-note">悬停或点击刷新查询 ${escape(balanceProvider.label)} 剩余额度${lowBalanceThreshold !== null ? `（预警阈值 ${escape(lowBalanceThreshold)}）` : ''}</p>`;
     }
     const triggerLabel = `用量与剩余额度：${headline}${isLowBalance ? ' · 余额预警' : ''}`;
-    const budgetFormHtml = available && usageBudgetEditing ? `<div class="analysis-usage-section analysis-usage-editor">
+    const rateControlsHtml = `<div class="analysis-usage-subhead"><strong>限制模型调用</strong>${!preferences.useModel ? '<span class="analysis-usage-note">未开启调用模型</span>' : ''}</div>
+        <div class="analysis-usage-form-grid${!preferences.useModel ? ' is-inactive' : ''}">
+          <label title="按自家出牌次数计巡，补牌不加巡；复盘仅手动分析。"><span>调用时机</span><select id="model-from-turn" ${!preferences.useModel ? 'disabled' : ''}><option value="1">每巡</option><option value="7">第 N 巡起</option></select></label>
+          ${preferences.modelFromTurn > 1 ? `<label><span>开始巡数</span><input id="model-turn-number" type="number" min="2" max="18" value="${preferences.modelFromTurn}" ${!preferences.useModel ? 'disabled' : ''}></label>` : ''}
+          <label><span>调用间隔（秒）</span><input id="model-interval" type="number" min="1" max="60" value="${preferences.interval}" ${!preferences.useModel ? 'disabled' : ''}></label>
+          <label class="${preferences.modelFromTurn > 1 ? '' : 'is-wide'}" title="仅限制自动调用，手动分析不受限。"><span>每局调用上限</span><span class="analysis-usage-limit-row"><input id="model-limit" type="number" min="1" max="100" value="${preferences.limit}" ${!preferences.useModel ? 'disabled' : ''}><span class="analysis-usage-note">已用 ${autoCalls} 次</span></span></label>
+        </div>
+        ${preferences.modelFromTurn > 1 ? '<p class="analysis-usage-note">未达指定巡数或巡目未知时，仅本地分析。</p>' : ''}`;
+    const budgetInputsHtml = available ? `<div class="analysis-usage-subhead analysis-usage-subhead-gap"><strong>每日预算与余额预警</strong></div>
         <div class="analysis-usage-form-grid">
           <label><span>每日费用上限${budgetCur ? ` (${escape(budgetCur)})` : ''}</span><input type="number" id="usage-budget-cost" min="0" step="any" placeholder="${budgetStatus?.pricingReady === false ? '需先配单价' : '不限'}" value="${escape(usageBudgetDraft.dailyCost)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
           <label><span>每日 Token（万）</span><input type="number" id="usage-budget-tokens" min="0" step="any" placeholder="不限" value="${escape(usageBudgetDraft.dailyTokensW)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
           <label class="is-wide"><span>余额预警阈值${balanceProvider ? ` (${escape(balanceProvider.label)})` : '（仅白名单供应商）'}</span><input type="number" id="usage-budget-alert" min="0" step="any" placeholder="不预警，如 5" value="${escape(usageBudgetDraft.lowBalanceAlert)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
         </div>
         ${usageBudgetError ? `<p class="analysis-usage-warn">${escape(usageBudgetError)}</p>` : ''}
-        ${usageBudgetSavedNote ? `<p class="analysis-usage-ok">${escape(usageBudgetSavedNote)}</p>` : ''}
-        <div class="analysis-usage-form-actions">
-          <button type="button" id="usage-budget-save" class="analysis-usage-save" ${usageBudgetSaving ? 'disabled' : ''}>${usageBudgetSaving ? '保存中…' : '保存'}</button>
+        ${usageBudgetSavedNote ? `<p class="analysis-usage-ok">${escape(usageBudgetSavedNote)}</p>` : ''}` : '';
+    const editorActionsHtml = `<div class="analysis-usage-form-actions">
+          ${available ? `<button type="button" id="usage-budget-save" class="analysis-usage-save" ${usageBudgetSaving ? 'disabled' : ''}>${usageBudgetSaving ? '保存中…' : '保存预算'}</button>` : ''}
           <button type="button" id="usage-budget-close" class="analysis-usage-refresh">收起</button>
-        </div>
-      </div>` : '';
+        </div>`;
+    const budgetFormHtml = `<div class="analysis-usage-section analysis-usage-editor" id="usage-settings-editor"${usageBudgetEditing ? '' : ' hidden'}>
+        ${rateControlsHtml}
+        ${budgetInputsHtml}
+        ${editorActionsHtml}
+      </div>`;
     return `<span class="analysis-usage-wrap${usagePopoverPinned ? ' is-pinned' : ''}" id="model-usage-wrap">
       <button type="button" id="model-usage-trigger" class="analysis-usage-trigger${isWarn ? ' is-warn' : ''}" aria-label="${escape(triggerLabel)}" aria-expanded="${usagePopoverPinned}" aria-describedby="model-usage-popover">
         <svg class="analysis-usage-ring" width="18" height="18" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
@@ -1120,12 +1197,12 @@
         </svg>
         ${hasAlertBadge ? '<span class="analysis-usage-badge" aria-hidden="true"></span>' : ''}
       </button>
-      <div class="analysis-usage-popover" id="model-usage-popover" role="${usagePopoverPinned ? 'dialog' : 'tooltip'}" aria-label="用量、预算与余额设置">
+      <div class="analysis-usage-popover" id="model-usage-popover" role="${usagePopoverPinned ? 'dialog' : 'tooltip'}" aria-label="用量、调用限制与余额设置">
         <div class="analysis-usage-head">
           <span class="analysis-usage-title">${escape(headerModel)}</span>
           <span class="analysis-usage-head-actions">
             ${available && balanceProvider ? `<button type="button" id="model-balance-refresh" class="analysis-usage-refresh" ${balanceState.loading ? 'disabled' : ''}>${balanceState.loading ? '查询中…' : '刷新余额'}</button>` : ''}
-            ${available ? `<button type="button" id="usage-budget-toggle" class="analysis-usage-refresh">${usageBudgetEditing ? '完成' : '设置预算'}</button>` : ''}
+            <button type="button" id="usage-budget-toggle" class="analysis-usage-refresh">${usageBudgetEditing ? '完成' : '设置'}</button>
           </span>
         </div>
         <div class="analysis-usage-section">
@@ -1369,23 +1446,18 @@
     const showModelPrompt = modelPromptNeeded && (!available || !enabled || !!modelPromptMessage);
     const showOnboarding = available && preferencesLoaded && !enabled && !onboardingSeen && !showModelPrompt;
     const modelPromptHtml = showModelPrompt ? `<div class="analysis-model-callout" role="status"><span>${escape(modelPromptMessage || '请先点这里配置模型')}</span><button type="button" id="model-use-dismiss" class="analysis-onboarding-close" aria-label="关闭提示" title="关闭">×</button></div>` : '';
+    const llmOn = preferences.useModel && (provider === 'chat' || workflow === 'mortal-explain');
+    const mortalOn = preferences.useModel && provider === 'mjai';
     const currentModeValue = !preferences.useModel
       ? 'local'
       : provider === 'mjai'
         ? (workflow === 'mortal-explain' ? 'mjai-explain' : 'mjai-engine')
         : 'chat';
-    const modeSelectTitle = currentModeValue === 'local'
-      ? '仅使用内置牌效率与安全规则，无需配置模型'
-      : currentModeValue === 'chat'
-        ? '直接由大模型分析局面并给出建议'
-        : currentModeValue === 'mjai-explain'
-          ? '本地 Mortal 麻将引擎定出牌，大模型负责讲解'
-          : '仅由本地 Mortal 麻将引擎定出牌，不消耗 LLM 费用';
     const threePlayerMjaiWarning = preferences.useModel && provider === 'mjai' && (selectedSnapshot?.playerCount === 3 || current.seatLabels?.length === 3);
     const modeNoticesHtml = `${threePlayerMjaiWarning ? `<p class="warn analysis-mode-notice" role="status">本地 Mortal 仅支持四麻半庄，当前为三麻对局。${modeStatus?.chat?.ready ? ` <button type="button" id="model-fallback-chat-sanma" class="analysis-inline-action" ${modeSwitchBusy ? 'disabled' : ''}>切回纯 LLM</button>` : ''}</p>` : ''}${modeNotice ? `<p class="muted analysis-mode-notice" role="status">${escape(modeNotice)}</p>` : ''}`;
     const coachHtml = showOnboarding ? `<div class="analysis-coachmark is-point-up-right" role="dialog" aria-labelledby="analysis-onboarding-title">
       <div class="analysis-coachmark-head"><div><span class="analysis-onboarding-badge">首次使用</span><strong id="analysis-onboarding-title">点击上方「模型配置」开始使用</strong></div><button type="button" id="analysis-onboarding-close" class="analysis-onboarding-close" aria-label="关闭提示" title="关闭">×</button></div>
-      <p class="analysis-coachmark-desc">支持接入你自己的 API，或一键配置本地 Mortal。保存后选择「纯 LLM」「本地 Mortal」或「Mortal + LLM」即可开始分析。</p>
+      <p class="analysis-coachmark-desc">支持接入你自己的 API，或一键配置本地模型。保存后开启「调用模型」或「本地模型(mortal)」即可开始分析（同时开启为本地定牌 + 大模型讲解）。</p>
       <div class="analysis-coachmark-actions"><button type="button" id="analysis-onboarding-settings" class="analysis-onboarding-primary">立即配置</button><button type="button" id="analysis-onboarding-skip" class="analysis-onboarding-skip">跳过</button></div>
     </div>` : '';
     const previewOutputHtml = preview
@@ -1397,16 +1469,6 @@
       ${[['danger', '危险牌提示'], ['efficiency', '手牌建议'], ['strategy', '攻守建议']].map(([key, label]) => `<label><input id="feature-${key}" type="checkbox" ${preferences[key] ? 'checked' : ''}> ${label}</label>`).join('')}
       </div>
       ${preferences.useModel && provider === 'mjai' ? '<p class="muted">本地 mjai：使用公开牌局、自家手牌和动作记录；仅接受四麻中可验证的局面与动作；不会自动打牌。</p>' : ''}
-      <section class="analysis-rate-card${!preferences.useModel ? ' is-inactive' : ''}" aria-label="限制模型调用">
-      <div class="analysis-rate-head"><strong>限制模型调用</strong>${!preferences.useModel ? '<span class="muted">未开启调用模型</span>' : ''}</div>
-      <div class="analysis-settings-grid">
-      <label title="按自家出牌次数计巡，补牌不加巡；复盘仅手动分析。"><span>调用时机</span><select id="model-from-turn" ${!preferences.useModel ? 'disabled' : ''}><option value="1">每巡</option><option value="7">第 N 巡起</option></select></label>
-      ${preferences.modelFromTurn > 1 ? `<label><span>开始巡数</span><input id="model-turn-number" type="number" min="2" max="18" value="${preferences.modelFromTurn}" ${!preferences.useModel ? 'disabled' : ''}></label>` : ''}
-      <label><span>调用间隔（秒）</span><input id="model-interval" type="number" min="1" max="60" value="${preferences.interval}" ${!preferences.useModel ? 'disabled' : ''}></label>
-      <label class="${preferences.modelFromTurn > 1 ? '' : 'is-wide'}" title="仅限制自动调用，手动分析不受限。"><span>每局调用上限</span><span class="limit-row"><input id="model-limit" type="number" min="1" max="100" value="${preferences.limit}" ${!preferences.useModel ? 'disabled' : ''}><span class="muted">已用 ${autoCalls} 次</span></span></label>
-      </div>
-      ${preferences.modelFromTurn > 1 ? '<p class="muted analysis-rate-note">未达指定巡数或巡目未知时，仅本地分析。</p>' : ''}
-      </section>
       <div class="analysis-tools-row"><div class="analysis-calibration"><button title="${current.hintsReady ? '首次使用需校准手牌位置，可随时重校。' : '进入游戏牌桌后可校准手牌提示。'}" id="analysis-calibrate" ${current.hintsReady ? '' : 'disabled'}>${current.hintsCalibrated ? '重新校准手牌提示' : '校准手牌提示'}</button></div><button id="model-preview">${preview ? '收起' : '查看'}分析数据</button></div>${previewOutputHtml}`;
     const globalBusy = busy && !pendingAutomatic && !discussionBusy;
     const savedRound = globalResult?.position.round;
@@ -1420,8 +1482,8 @@
       ${provider === 'chat' && preferences.useModel ? `<label for="model-question">追问</label><div class="analysis-question-box"><textarea id="model-question" maxlength="4000" rows="2" placeholder="例如：为什么刚才建议打这张牌？">${escape(questionDraft)}</textarea><button type="button" id="model-question-send" ${!canManualRun || !questionDraft.trim() ? 'disabled' : ''}>发送</button></div>` : ''}
       <div class="analysis-actions"><button id="model-run" ${!canManualRun ? 'disabled' : ''}>${replay ? '分析所选局面' : '分析当前局面'}</button>${globalBusy ? '<button id="model-cancel">取消</button>' : ''}</div>
       ${globalResult && !savedGlobal ? `<p class="analysis-meta muted">${escape(savedPosition)} · ${escape(globalResult.model)}</p><div class="analysis-global-result">
-        <div class="analysis-decision${globalReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(globalResult)}</span>${globalResult.result.decision.tile ? face(globalResult.result.decision.tile) : ''}<span class="analysis-decision-head-end">${decisionModelControlHtml(globalResult, { id: 'global-model-select', interactive: isLlmModelSwitchable() && globalResult.actualProvider !== 'local' })}<button type="button" id="global-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!globalReasonsCollapsed}" title="${globalReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${globalReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${!globalReasonsCollapsed || (globalResult.engine?.action?.type && globalResult.engine.action.type !== 'dahai') ? engineActionHtml(globalResult) : ''}${globalReasonsCollapsed ? '' : reasonsBlockHtml(globalResult.result.decision.reasons, '请展开分析依据。')}</div>
-        ${disclosure('global-details', '分析依据', `${resultHtml(globalResult)}${globalResult.position.hand.length ? `<div class="analysis-global-hand" aria-label="分析时手牌">${globalResult.position.hand.map(face).join('')}</div>` : ''}${localHtml(globalResult.localAnalysis, globalResult.positionPhase)}`)}</div>` : ''}
+        <div class="analysis-decision${globalReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(globalResult)}</span>${globalResult.result.decision.tile ? face(globalResult.result.decision.tile) : ''}<span class="analysis-decision-head-end">${decisionModelName(globalResult) ? `<span class="analysis-decision-model" title="${escape(decisionModelName(globalResult))}">${escape(decisionModelName(globalResult))}</span>` : ''}<button type="button" id="global-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!globalReasonsCollapsed}" title="${globalReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${globalReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${!globalReasonsCollapsed || (globalResult.engine?.action?.type && globalResult.engine.action.type !== 'dahai') ? engineActionHtml(globalResult) : ''}${globalReasonsCollapsed ? '' : reasonsBlockHtml(globalResult.result.decision.reasons, '请展开分析依据。')}</div>
+        ${disclosure('global-details', '分析依据', `${resultHtml(globalResult, { includeDecision: false, includeExplanation: false })}${globalResult.position.hand.length ? `<div class="analysis-global-hand" aria-label="分析时手牌">${globalResult.position.hand.map(face).join('')}</div>` : ''}${localHtml(globalResult.localAnalysis, globalResult.positionPhase)}`)}</div>` : ''}
       ${failureHtml(globalFailure, 'global')}
       </section>`;
     const showLiveWarning = context?.mode === 'live' && !liveAnalysisReady() && (Boolean(current.round) || ['uncertain', 'recovering'].includes(context?.health?.state));
@@ -1454,17 +1516,22 @@
       <div class="analysis-main" role="status" aria-live="polite">
       ${stale && r ? `<p class="analysis-meta muted">上一份已完成建议 · ${escape(previousLabel)} · 旧结果，仅供回看；暂无当前可用建议。</p>` : ''}
       ${stale && !r && !activeDiscussion ? '<p class="warn analysis-stale">暂无当前可用建议</p>' : ''}
-      ${r ? `<div class="analysis-decision${decisionReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(result)}</span>${r.decision.tile ? face(r.decision.tile) : ''}<span class="analysis-decision-head-end">${decisionModelControlHtml(result, { id: 'decision-model-select', interactive: isLlmModelSwitchable() && result.actualProvider !== 'local' })}<button type="button" id="decision-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!decisionReasonsCollapsed}" title="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${!decisionReasonsCollapsed || (result.engine?.action?.type && result.engine.action.type !== 'dahai') ? engineActionHtml(result) : ''}${decisionReasonsCollapsed ? '' : reasonsBlockHtml(r.decision.reasons, '请结合当前局面判断。')}</div>${!decisionReasonsCollapsed || (result.explanation && result.explanation.status !== 'completed') ? explanationHtml(result) : ''}${candidateHtml}` : busy || hasSavedCard ? '' : `<div class="analysis-empty${showLiveWarning ? ' is-warning' : ''}"><div class="analysis-empty-head"><strong${showLiveWarning ? ' class="warn"' : ''}>${emptyTitle}</strong>${isLlmModelSwitchable() ? decisionModelControlHtml(null, { id: 'empty-model-select', interactive: true }) : ''}</div>${emptyDesc ? `<p class="muted">${emptyDesc}</p>` : ''}</div>`}
+      ${r ? `<div class="analysis-decision${decisionReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(result)}</span>${r.decision.tile ? face(r.decision.tile) : ''}<span class="analysis-decision-head-end">${decisionModelName(result) ? `<span class="analysis-decision-model" title="${escape(decisionModelName(result))}">${escape(decisionModelName(result))}</span>` : ''}<button type="button" id="decision-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!decisionReasonsCollapsed}" title="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${!decisionReasonsCollapsed || (result.engine?.action?.type && result.engine.action.type !== 'dahai') ? engineActionHtml(result) : ''}${decisionReasonsCollapsed ? '' : reasonsBlockHtml(r.decision.reasons, '请结合当前局面判断。')}</div>${!decisionReasonsCollapsed || (result.explanation && result.explanation.status !== 'completed') ? explanationHtml(result) : ''}${candidateHtml}` : busy || hasSavedCard ? '' : `<div class="analysis-empty${showLiveWarning ? ' is-warning' : ''}"><div class="analysis-empty-head"><strong${showLiveWarning ? ' class="warn"' : ''}>${emptyTitle}</strong></div>${emptyDesc ? `<p class="muted">${emptyDesc}</p>` : ''}</div>`}
       ${!replay && (current.phase === 'ended' || context?.mode === 'history') ? '<p class="muted">历史或结算局面 · 仅作复盘</p>' : ''}
       ${failureHtml(failure, 'automatic')}
       </div>
-      ${disclosure('reasons', '详细分析', `${handSection}${r ? `${resultHtml(result)}${localHtml(result.localAnalysis, result.positionPhase)}<p class="analysis-meta muted">${escape(result.model)} · ${escape(result.time)}${stale ? ' · 旧结果' : ' · 对应分析时快照'}</p>` : hasSavedCard ? '' : '<p class="muted">尚未生成分析结果。</p>'}`)}
+      ${hasSavedCard && !r ? '' : disclosure('reasons', '详细分析', `${handSection}${r ? `${resultHtml(result, { includeDecision: false, includeExplanation: false })}${localHtml(result.localAnalysis, result.positionPhase)}<p class="analysis-meta muted">${escape(result.model)} · ${escape(result.time)}${stale ? ' · 旧结果' : ' · 对应分析时快照'}</p>` : '<p class="muted">尚未生成分析结果。</p>'}`)}
       ${globalHtml}
       <div class="analysis-switches" role="group" aria-label="快捷控制">
-      <label class="analysis-auto-switch" title="轮到你出牌时自动分析"><input id="model-auto" type="checkbox" ${preferences.automatic ? 'checked' : ''}><span class="analysis-switch-track" aria-hidden="true"></span><span>自动</span></label>
-      <select id="model-mode-select" class="analysis-mode-select" aria-label="分析模式" title="${escape(modeSelectTitle)}" ${modeSwitchBusy ? 'disabled' : ''}><option value="local" ${currentModeValue === 'local' ? 'selected' : ''}>纯规则（免配置）</option><option value="chat" ${currentModeValue === 'chat' ? 'selected' : ''}>纯 LLM</option><option value="mjai-engine" ${currentModeValue === 'mjai-engine' ? 'selected' : ''}>本地 Mortal</option><option value="mjai-explain" ${currentModeValue === 'mjai-explain' ? 'selected' : ''}>Mortal + LLM</option></select>
-      ${usageRingHtml(currentModeValue)}
-      <span class="analysis-model-config-wrap">${modelPromptHtml}<button type="button" id="model-settings" class="analysis-model-config${showOnboarding || showModelPrompt ? ' is-highlighted' : ''}" title="模型配置" aria-label="模型配置" ${!available ? 'disabled' : ''}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></span>
+      <div class="analysis-engine-switches">
+      <label class="analysis-toggle-switch${modeSwitchBusy ? ' is-disabled' : ''}" title="开启大模型分析；同时开启「本地模型」时为本地定牌 + 大模型讲解；都关闭时默认纯规则"><input id="model-use-llm" type="checkbox" ${llmOn ? 'checked' : ''} ${modeSwitchBusy ? 'disabled' : ''}><span class="analysis-switch-track" aria-hidden="true"></span><span>调用模型</span></label>
+      <label class="analysis-toggle-switch${modeSwitchBusy ? ' is-disabled' : ''}" title="开启本地麻将模型定牌（免费，仅四麻）；同时开启「调用模型」时附带大模型讲解；都关闭时默认纯规则"><input id="model-use-mortal" type="checkbox" ${mortalOn ? 'checked' : ''} ${modeSwitchBusy ? 'disabled' : ''}><span class="analysis-switch-track" aria-hidden="true"></span><span>本地模型(mortal)</span></label>
+      </div>
+      <div class="analysis-control-row">
+      <label class="analysis-toggle-switch analysis-auto-toggle" title="轮到你出牌时自动分析"><input id="model-auto" type="checkbox" ${preferences.automatic ? 'checked' : ''}><span class="analysis-switch-track" aria-hidden="true"></span><span>自动</span></label>
+      ${modelBarHtml()}
+      <span class="analysis-control-end">${usageRingHtml(currentModeValue)}<span class="analysis-model-config-wrap">${modelPromptHtml}<button type="button" id="model-settings" class="analysis-model-config${showOnboarding || showModelPrompt ? ' is-highlighted' : ''}" title="模型配置" aria-label="模型配置" ${!available ? 'disabled' : ''}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></span></span>
+      </div>
       </div>
       ${modeNoticesHtml}
       ${connectionError ? `<p class="warn analysis-settings-error analysis-connection-error" role="status">${escape(connectionError)}</p>` : ''}
@@ -1486,9 +1553,8 @@
     wireDiscussions($, render);
     if ($('decision-reasons-toggle')) $('decision-reasons-toggle').onclick = () => { decisionReasonsCollapsed = !decisionReasonsCollapsed; render(); };
     if ($('global-reasons-toggle')) $('global-reasons-toggle').onclick = () => { globalReasonsCollapsed = !globalReasonsCollapsed; render(); };
-    wireQuickModelSelect($('decision-model-select'));
-    wireQuickModelSelect($('global-model-select'));
-    wireQuickModelSelect($('empty-model-select'));
+    wireQuickModelSelect($('model-quick-select'));
+    if ($('model-list-refresh')) $('model-list-refresh').onclick = e => { if (e?.isTrusted !== false) return fetchAvailableModels(); };
     if (inputState) { const input = $(inputState.id); input?.focus?.({ preventScroll: true }); input?.setSelectionRange?.(inputState.start, inputState.end); }
     for (const [scope, message] of [['automatic', failure], ['global', globalFailure]]) {
       if (message && modelFailures[scope]?.error === message) $('model-failure-' + scope).onclick = () => {
@@ -1598,12 +1664,8 @@
     $('model-refresh').onclick = refresh;
     for (const key of ['danger', 'efficiency', 'strategy']) $('feature-' + key).onchange = e => { if (e.isTrusted) { modeNotice = ''; changePreferences({ [key]: e.target.checked }); } };
     $('model-auto').onchange = e => { if (e.isTrusted) changePreferences({ automatic: e.target.checked }); };
-    const modeSelect = $('model-mode-select');
-    modeSelect.value = currentModeValue;
-    modeSelect.onchange = e => {
-      if (!e.isTrusted) return;
-      const next = e.target.value;
-      if (next === 'local') {
+    const applyToggleMode = (nextLlm, nextMortal, inputEl, previousChecked) => {
+      if (!nextLlm && !nextMortal) {
         modelPromptNeeded = false;
         modelPromptMessage = '';
         modelPromptTab = null;
@@ -1611,11 +1673,10 @@
         else render();
         return;
       }
-      if (!['chat', 'mjai-engine', 'mjai-explain'].includes(next)) return;
-      const targetProvider = next === 'chat' ? 'chat' : 'mjai';
-      const targetWorkflow = next === 'mjai-explain' ? 'mortal-explain' : next === 'mjai-engine' ? 'engine' : null;
+      const targetProvider = nextMortal ? 'mjai' : 'chat';
+      const targetWorkflow = nextMortal ? (nextLlm ? 'mortal-explain' : 'engine') : null;
       if (!available) {
-        e.target.value = currentModeValue;
+        inputEl.checked = previousChecked;
         modelPromptNeeded = true;
         modelPromptMessage = '';
         modelPromptTab = null;
@@ -1626,7 +1687,7 @@
       const sameProviderAndWorkflow = targetProvider === provider && (!targetWorkflow || targetWorkflow === currentMjaiWorkflow);
       if (sameProviderAndWorkflow) {
         if (!enabled) {
-          e.target.value = currentModeValue;
+          inputEl.checked = previousChecked;
           modelPromptNeeded = true;
           modelPromptMessage = '';
           modelPromptTab = targetProvider;
@@ -1639,8 +1700,20 @@
         if (!preferences.useModel) changePreferences({ useModel: true });
         return;
       }
-      e.target.value = currentModeValue;
+      inputEl.checked = previousChecked;
       return switchModelMode(targetProvider, { workflow: targetWorkflow, enableUseModel: !preferences.useModel });
+    };
+    const llmToggle = $('model-use-llm');
+    llmToggle.checked = llmOn;
+    llmToggle.onchange = e => {
+      if (!e.isTrusted) return;
+      return applyToggleMode(!!e.target.checked, mortalOn, e.target, llmOn);
+    };
+    const mortalToggle = $('model-use-mortal');
+    mortalToggle.checked = mortalOn;
+    mortalToggle.onchange = e => {
+      if (!e.isTrusted) return;
+      return applyToggleMode(llmOn, !!e.target.checked, e.target, mortalOn);
     };
     if (preferences.useModel && threePlayerMjaiWarning && modeStatus?.chat?.ready) {
       $('model-fallback-chat-sanma').onclick = event => { if (event?.isTrusted) return switchModelMode('chat'); };
