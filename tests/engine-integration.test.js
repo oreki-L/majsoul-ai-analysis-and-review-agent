@@ -37,7 +37,8 @@ function worker(config, fetcher = fetch, permission = true, schedule = {}) {
 const configured = endpoint => ({ enabled: true, provider: 'mjai', model: 'mjai', endpoint, apiKey: 'test-engine-token' });
 
 const v4Identities = {
-  'voidshine-298k': { model: 'VoidShine-mortal-v4-298k', checkpoint: 'bfb3a6c072aa0bfd4171a9cdc77cb6c02ae42cde920843f9e5784394f23447d8', modelRevision: 'dbbea7e3d34f99ec43fc4834ab7f2aaaed70b6ee' },
+  'mortal-s42-onnx': { model: 'xzhe121-Mortal-S42-onnx', checkpoint: '30381bf21389e2d25d3edf48fed11bf772336ef3daeee67d1bdae7fb9dd30cb4', modelRevision: '2f7ad48bc29dadd9805b1897f3c5b97b76c0d41a' },
+  'mortal-s42': { model: 'haor-Mortal-S42', checkpoint: 'e5f6955b6f19007fd65315e53291b36994493046bc118b991b959e9dc596d660', modelRevision: '524981f21a929e3c3b269f65af79b84163bd02ca' },
   'yuchen-582500': { model: 'Yuchen1457-mortal-v4-582500', checkpoint: '738e0d6e3c0ce9671629554ad39abd147d2ffbac676e80b194c83f2acc0fea20', modelRevision: '7386c9f5c751a3ea75efea99737cef5a5ef950f1' }
 };
 test('both v4 profiles accept manual and live analysis without a per-request declaration', async () => {
@@ -87,7 +88,7 @@ test('verified native runtime accepts manual and live analysis with its fixed bi
 test('native runtime cannot masquerade as Mortal or publish an unverified action before explanation', async () => {
   for (const lane of ['manual-review', 'live']) for (const identity of [
     undefined,
-    { ...v4Identities['voidshine-298k'], sourceCommit: '0cff2b52982be5b1163aa9a62fb01f03ce91e0d2', runtime: 'test-v4' },
+    { ...v4Identities['mortal-s42'], sourceCommit: '0cff2b52982be5b1163aa9a62fb01f03ce91e0d2', runtime: 'test-v4' },
     { model: 'akagi-v3-native', checkpoint: '33c20aaba3f349ef689df73b726224804dc4aaff99922093d8f30cc38d709a1d', sourceCommit: '1fb16453ae0b7b0a820510ea1d3dbd01b6939082', runtime: 'unverified-native-binary' }
   ]) {
     const w = worker({ ...configured('http://127.0.0.1:17345/analyze'), engineProfile: 'akagi-v3-native', workflow: 'mortal-explain' }, async () => Response.json({
@@ -212,4 +213,65 @@ test('configuration changes during storage preflight cancel before permissions o
   const pending = w.call(input()); await entered.promise;
   w.changed({ modelConfig: { newValue: undefined } }, 'local'); release.resolve();
   assert.match((await pending).error, /取消/); assert.equal(permissionChecks, 0); assert.equal(w.requests.length, 0);
+});
+
+test('worker routes 3p analysis to enabled akagi-v3-native-3p profile and rejects 3p when only 4p profile is enabled', async () => {
+  const sanmaIdentity = require('../agent/akagi-native-local.cjs').identity('akagi-v3-native-3p');
+  const sanmaInput = {
+    type: 'model:analyze', provider: 'mjai', task: 'combined',
+    snapshot: {
+      format: 'mj-analysis-v1', playerCount: 3, source: 'live', complete: true, phase: 'playing', selfSeat: 0,
+      selfHand: ['1m', '9m', '2p', '3p', '4p', '5p', '6p', '7p', '2s', '3s', '4s', '5s', '4z', '7z'], selfDrawnTile: '7z',
+      game: { round: { wind: 0, index: 0 }, honba: 0, sticks: 0, remaining: 54, scores: [35000, 35000, 35000], doras: ['1m'], players: [0, 1, 2].map(seat => ({ seat, riichi: false, melds: [], norths: 0 })) },
+      rivers: [0, 1, 2].map(seat => ({ seat, discards: [] }))
+    },
+    engineRequest: {
+      format: 'majsoul-mjai-3p-v1', seat: 0,
+      events: [
+        { type: 'start_game', id: 0, names: ['Player 0', 'Player 1', 'Player 2'] },
+        { type: 'start_kyoku', bakaze: 'E', dora_marker: '1m', kyoku: 1, honba: 0, kyotaku: 0, oya: 0, scores: [35000, 35000, 35000],
+          tehais: [['1m', '9m', '2p', '3p', '4p', '5p', '6p', '7p', '2s', '3s', '4s', '5s', 'N'], Array(13).fill('?'), Array(13).fill('?')] },
+        { type: 'tsumo', actor: 0, pai: 'C' }
+      ]
+    }
+  };
+  const fourPConfig = { ...configured('http://127.0.0.1:17346/analyze'), engineProfile: 'mortal-s42-onnx' };
+  const wBlocked = worker(fourPConfig, () => { throw new Error('Should not call 4p endpoint for 3p'); });
+  const blocked = await wBlocked.call(sanmaInput);
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error, /三麻/);
+  assert.equal(wBlocked.requests.length, 0);
+
+  const wRouted = worker(fourPConfig, async () => new Response(JSON.stringify({ action: { type: 'nukidora', actor: 0, pai: 'N' }, identity: sanmaIdentity })), true, {
+    get: async () => ({
+      modelConfig: fourPConfig,
+      mjaiEngineProfilesV1: {
+        version: 1, activeId: 'mortal-s42-onnx',
+        profiles: [{ id: 'akagi-v3-native-3p', config: { provider: 'mjai', enabled: true, endpoint: 'http://127.0.0.1:17347/analyze', model: 'mjai', apiKey: 'SANMA_TOKEN', engineProfile: 'akagi-v3-native-3p' } }]
+      }
+    })
+  });
+  const routed = await wRouted.call(sanmaInput);
+  assert.equal(routed.ok, true, routed.error);
+  assert.equal(routed.engine.action.type, 'nukidora');
+  assert.equal(wRouted.requests.length, 1);
+  assert.equal(wRouted.requests[0][0], 'http://127.0.0.1:17347/analyze');
+
+  // Fair-Play Hard Gate: hakugin-v8-3p-replay must strictly refuse live matches and accept replay matches.
+  const hakuginIdentity = require('../agent/hakugin-local.cjs').identity();
+  const hakuginConfig = { ...configured('http://127.0.0.1:17348/analyze'), engineProfile: 'hakugin-v8-3p-replay' };
+  const wHakuginLive = worker(hakuginConfig, () => { throw new Error('Should never call Hakugin for live match'); });
+  const liveBlocked = await wHakuginLive.call(sanmaInput);
+  assert.equal(liveBlocked.ok, false);
+  assert.match(liveBlocked.error, /Fair-Play|牌谱复盘/);
+  assert.equal(wHakuginLive.requests.length, 0);
+
+  const replaySanmaInput = structuredClone(sanmaInput);
+  replaySanmaInput.snapshot.source = 'replay';
+  replaySanmaInput.engineRequest.mode = 'replay';
+  const wHakuginReplay = worker(hakuginConfig, async () => new Response(JSON.stringify({ action: { type: 'nukidora', actor: 0, pai: 'N' }, identity: hakuginIdentity })));
+  const replayOk = await wHakuginReplay.call(replaySanmaInput);
+  assert.equal(replayOk.ok, true, replayOk.error);
+  assert.equal(replayOk.engine.action.type, 'nukidora');
+  assert.equal(wHakuginReplay.requests.length, 1);
 });

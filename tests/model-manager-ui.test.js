@@ -113,7 +113,7 @@ test('reused port launch clears #reused=1, connects seamlessly when session exis
 
 test('native fourth card displays explicit source and asset role but never promotes a pending model', async () => {
   const state = { ...blank(), models: [
-    ...['akagi-v2', 'voidshine-298k', 'yuchen-582500'].map(id => ({ id, installed: false, installable: true })),
+    ...['mortal-s42-onnx', 'mortal-s42', 'yuchen-582500'].map(id => ({ id, installed: false, installable: true })),
     { id: 'akagi-v3-native', name: 'Akagi v3 Native', status: 'pending', installable: false, installed: false,
       runtimeKind: 'native', runtimeId: 'native-build', sourceUrl: 'https://github.com/shinkuan/Akagi',
       assets: [{ name: 'akagi4p.safetensors', role: 'weight' }, { name: 'NOTICE.txt', role: 'notice' }] }

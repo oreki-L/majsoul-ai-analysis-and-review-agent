@@ -47,7 +47,7 @@ function renderRuntimeDownload(latest) {
   for (const id of ['runtimeSearchLink', 'guideRuntimeSearchLink']) {
     if ($(id)) $(id).href = DEFAULT_RUNTIME_SEARCH_URL;
   }
-  if ($('guideModelRepo')) $('guideModelRepo').href = 'https://huggingface.co/Yuchen1457/mortal-582500';
+  if ($('guideModelRepo')) $('guideModelRepo').href = 'https://huggingface.co/xzhe121/Mortal-S42-onnx';
   if ($('guideMortalRepo')) $('guideMortalRepo').href = 'https://github.com/Equim-chan/Mortal';
 }
 renderRuntimeDownload();
@@ -367,7 +367,7 @@ function fields(provider) {
   const rawTimeout = $('timeoutSec')?.value?.trim() ?? '';
   const effort = $('thinkingEffort')?.value || 'medium';
   return { provider, enabled: currentEnabled, endpoint: endpointVal, model: provider === 'mjai' ? 'mjai' : $('model').value, apiKey: $('key').value.trim(),
-    ...(provider === 'mjai' ? { workflow: $('engineExplain').checked ? 'mortal-explain' : 'engine', engineProfile: engineProfiles?.activeId || 'yuchen-582500' } : {}),
+    ...(provider === 'mjai' ? { workflow: $('engineExplain').checked ? 'mortal-explain' : 'engine', engineProfile: engineProfiles?.activeId || 'mortal-s42-onnx' } : {}),
     ...(provider === 'chat' ? { ...(resolvedProto !== 'openai-chat' ? { apiProtocol: resolvedProto } : {}), endpointInput: endpointVal, thinking: thinkingOn,
       ...(thinkingOn && ['low', 'high'].includes(effort) ? { thinkingEffort: effort } : {}),
       ...(rawTimeout !== '' ? { timeoutSec: Number(rawTimeout) } : {}),
@@ -386,21 +386,25 @@ function updateThinking() {
     : '支持 DeepSeek / Claude / OpenAI 推理 / Gemini / Qwen / 智谱 / Kimi / 豆包；其他网关请在网关侧配置。';
 }
 const ENGINE_PROFILE_LINKS = {
+  'mortal-s42-onnx': { label: 'Hugging Face 模型主页 ↗', href: 'https://huggingface.co/xzhe121/Mortal-S42-onnx' },
+  'mortal-s42': { label: 'Hugging Face 模型主页 ↗', href: 'https://huggingface.co/haor/Mortal-S42' },
   'yuchen-582500': { label: 'Hugging Face 模型主页 ↗', href: 'https://huggingface.co/Yuchen1457/mortal-582500' },
-  'voidshine-298k': { label: 'Hugging Face 模型主页 ↗', href: 'https://huggingface.co/VoidShine/mortal-298k' },
   'akagi-v3-native': { label: 'Akagi 开源项目 ↗', href: 'https://github.com/shinkuan/Akagi' },
-  'akagi-v2': { label: 'Akagi 开源项目 ↗', href: 'https://github.com/shinkuan/Akagi' }
+  'akagi-v3-native-3p': { label: 'Akagi 开源项目 ↗', href: 'https://github.com/shinkuan/Akagi' },
+  'hakugin-v8-3p-replay': { label: 'Hakugin 开源项目 ↗', href: 'https://github.com/Nagarashima/sanma-mahjong-ai-hakugin' }
 };
 const ENGINE_PROFILE_SUMMARIES = {
-  'yuchen-582500': '推荐 · Mortal v4（192 通道 / 40 残差块 · 582.5k 步续训 · 124.7 MiB），首次会自动配置 Python 运行环境。',
-  'voidshine-298k': 'Mortal v4（192 通道 / 40 残差块 · 298k 步 · 124.7 MiB），同架构步数较少；原作者不推荐用于排位。',
-  'akagi-v3-native': '轻量免 Python · 行为克隆 CNN（64 通道 / 3 残差块 / FC 256 · 2.5 MiB），Rust 原生 CPU 推理，启动和响应最快。',
-  'akagi-v2': '旧版 Mortal 弱示例（4.9 MiB），仅适合起步体验与基础回归，不建议实战使用。',
+  'mortal-s42-onnx': '推荐 · 四麻 · Mortal v4（192 通道 / 40 残差块 · 雀魂高段位+天凤适配 · 41.6 MiB），轻量 ONNX Runtime 免装 PyTorch。',
+  'mortal-s42': '四麻 · Mortal v4（192 通道 / 40 残差块 · 雀魂高段位+天凤适配 · 41.6 MiB），PyTorch 原版权重，与 Yuchen 共享 Python 环境。',
+  'yuchen-582500': '四麻 · Mortal v4（192 通道 / 40 残差块 · 582.5k 步续训 · 124.7 MiB），纯天凤路线社区权重，首次会自动配置 Python 运行环境。',
+  'akagi-v3-native': '四麻 · 轻量免 Python · 行为克隆 CNN（64 通道 / 3 残差块 / FC 256 · 2.5 MiB），Rust 原生 CPU 推理，启动和响应最快。',
+  'akagi-v3-native-3p': '三麻专用 · 轻量免 Python · 行为克隆 CNN（64 通道 / 3 残差块 / FC 256 · 2.1 MiB），支持拔北，Rust 原生 CPU 推理。',
+  'hakugin-v8-3p-replay': '仅限三麻牌谱复盘 · 24.8M 27 牌同変架构（95.2 MiB · CC-BY-NC-SA 4.0），与 PyTorch 共享环境；遵循作者 Fair-Play 声明，扩展与本地进程双层硬禁止实时对局。',
   custom: '自备 mjai 服务：展开下方「手动连接自备服务」填写接口地址与 Token。',
   legacy: '已迁移的本机服务配置：可在下方「手动连接自备服务」核对地址与 Token。'
 };
 function orderedEngineProfiles(list = []) {
-  const order = MJModelConfigStore.engineProfileOrder || ['yuchen-582500', 'voidshine-298k', 'akagi-v3-native', 'akagi-v2', 'custom', 'legacy'];
+  const order = MJModelConfigStore.engineProfileOrder || ['mortal-s42-onnx', 'mortal-s42', 'yuchen-582500', 'akagi-v3-native', 'akagi-v3-native-3p', 'hakugin-v8-3p-replay', 'custom', 'legacy'];
   const rank = id => { const i = order.indexOf(id); return i === -1 ? order.length : i; };
   return [...list].sort((a, b) => rank(a.id) - rank(b.id));
 }
@@ -427,10 +431,10 @@ function show(provider) {
   const c = drafts[provider] || defaults(provider), engine = provider === 'mjai';
   currentProvider = provider;
   if ($('pageTitle')) $('pageTitle').textContent = engine ? '本地麻将模型' : '模型管理';
-  if ($('pageDescription')) $('pageDescription').textContent = engine ? '本机运行 Mortal / Akagi 四麻引擎。' : '连接自有大模型 API。';
+  if ($('pageDescription')) $('pageDescription').textContent = engine ? '本机运行 Mortal / Akagi 四麻与三麻引擎。' : '连接自有大模型 API。';
   if ($('privacyNoticeText')) {
     $('privacyNoticeText').textContent = engine
-      ? '开源免费 · 本地引擎仅在本机运行，不上传第三方且不产生 API 费用。兼容东风、半庄等四麻局面。'
+      ? '开源免费 · 本地引擎仅在本机运行，不上传第三方且不产生 API 费用。按所选模型支持四麻或三麻对局。'
       : '开启后公开牌局与自家手牌会发送至所选服务，可能产生费用。';
   }
   if (!$('modelSettings')?.hidden) {
@@ -443,7 +447,7 @@ function show(provider) {
   if ($('usageSection')) $('usageSection').hidden = engine;
   const engineSelect = $('engineProfile'); engineSelect.replaceChildren();
   for (const item of orderedEngineProfiles(engineProfiles?.profiles || [])) { const option = document.createElement('option'); option.value = item.id; option.textContent = engineProfileLabel(item); engineSelect.appendChild(option); }
-  const activeEngineId = engineProfiles?.activeId || 'yuchen-582500';
+  const activeEngineId = engineProfiles?.activeId || 'mortal-s42-onnx';
   engineSelect.value = activeEngineId;
   const isCustomEngine = engine && (activeEngineId === 'custom' || activeEngineId === 'legacy');
   if ($('manualConnection')) {
@@ -1392,13 +1396,13 @@ if ($('connectRuntime')) $('connectRuntime').onclick = () => startRuntimePairing
 });
 let quickEnableLocalModel = null;
 if ($('quickSelectBestMortal')) $('quickSelectBestMortal').onclick = () => {
-  if (!engineProfiles?.profiles?.some(p => p.id === 'yuchen-582500')) return;
-  selectEngineDraft('yuchen-582500');
+  if (!engineProfiles?.profiles?.some(p => p.id === 'mortal-s42-onnx')) return;
+  selectEngineDraft('mortal-s42-onnx');
   if (typeof quickEnableLocalModel === 'function') {
-    return quickEnableLocalModel('yuchen-582500', [$('guideStatus'), $('enginePairStatus')]);
+    return quickEnableLocalModel('mortal-s42-onnx', [$('guideStatus'), $('enginePairStatus')]);
   }
   return startRuntimePairing({
-    profile: 'yuchen-582500',
+    profile: 'mortal-s42-onnx',
     autoEnableAndSave: true,
     openManager: true,
     feedbackEls: [$('guideStatus'), $('enginePairStatus')]
@@ -1578,9 +1582,13 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
         chip.textContent = text;
         chips.appendChild(chip);
       };
-      if (model.id === 'yuchen-582500') addChip('推荐 · 社区 Mortal v4', true);
+      if (model.id === 'mortal-s42-onnx') addChip('推荐 · 雀魂适配 ONNX', true);
+      else if (model.id === 'mortal-s42') addChip('雀魂适配 · PyTorch');
+      else if (model.replayOnly || model.id === 'hakugin-v8-3p-replay') addChip('仅三麻牌谱复盘 · 禁实时', true);
+      else if (model.playerCount === 3 || model.id === 'akagi-v3-native-3p') addChip('三麻专用', true);
       addChip(formatMiB(model.weightBytes ?? model.bytes));
       if (model.runtimeKind === 'native') addChip('免 Python · 原生推理', true);
+      else if (model.runtimeKind === 'onnx') addChip('ONNX · 免 PyTorch', true);
       else if (model.runtimeKind === 'python') addChip('Python');
       if (model.scope) addChip(model.scope);
       card.appendChild(chips);

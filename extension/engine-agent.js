@@ -6,17 +6,35 @@
   const S = node ? require('./contracts/snapshot.js') : root.MJSnapshotContract;
   const R = node ? require('./contracts/engine-result.js') : root.MJEngineResult;
   const L = node ? require('./mahjong-analysis.js') : root.MJMahjongAnalysis;
-  function validateSnapshot(snapshot, request) {
-    if (!snapshot.complete || snapshot.phase !== 'playing' || snapshot.playerCount !== 4 ||
-        !snapshot.selfHand?.length || snapshot.selfHand.some(t => !/^(?:[1-9][mps]|0[mps]|[1-7]z)$/.test(t)) ||
-        snapshot.selfSeat !== request.seat || !snapshot.game) throw new Error('专业引擎需要完整四人对局、自家手牌和一致座位。');
+  const PROFILE_PLAYER_COUNT = {
+    'mortal-s42-onnx': 4,
+    'mortal-s42': 4,
+    'yuchen-582500': 4,
+    'akagi-v3-native': 4,
+    'akagi-v3-native-3p': 3,
+    'hakugin-v8-3p-replay': 3
+  };
+  const REPLAY_ONLY_PROFILES = new Set(['hakugin-v8-3p-replay']);
+  function validateSnapshot(snapshot, request, expectedProfile) {
+    const players = request.format === 'majsoul-mjai-3p-v1' ? 3 : 4;
+    if (REPLAY_ONLY_PROFILES.has(expectedProfile) && (snapshot.source !== 'replay' || request.mode !== 'replay')) {
+      throw new Error('Hakugin V8 遵循作者 Fair-Play 声明，仅限三麻牌谱复盘（replay），严禁用于实时对局；三麻实时对局请切换至 Akagi v3 Native 三麻引擎。');
+    }
+    if (Object.hasOwn(PROFILE_PLAYER_COUNT, expectedProfile) && PROFILE_PLAYER_COUNT[expectedProfile] !== players) {
+      throw new Error(players === 3
+        ? '当前为三人麻将（三麻），所选四麻本地引擎不支持三麻；请在设置页切换或启用三麻本地引擎。'
+        : '当前为四人麻将（四麻），所选三麻本地引擎不支持四麻；请在设置页切换回四麻本地引擎。');
+    }
+    if (!snapshot.complete || snapshot.phase !== 'playing' || snapshot.playerCount !== players ||
+        !snapshot.selfHand?.length || snapshot.selfHand.some(t => !/^(?:[1-9][mps]|0[mps]|[1-7]z)$/.test(t) || (players === 3 && /^(?:[2-8]m|0m)$/.test(t))) ||
+        snapshot.selfSeat !== request.seat || !snapshot.game) throw new Error(players === 3 ? '三麻专业引擎需要完整三人对局、自家手牌和一致座位。' : '专业引擎需要完整四人对局、自家手牌和一致座位。');
     let localAnalysis = L.analyze(snapshot);
     if (localAnalysis.efficiency.status !== 'available') throw new Error('当前自家手牌无法通过本地合法性校验。');
     // Opponent concealed tiles are counts only; never inspect their identities.
     const start = request.events[1], scores = start.scores.slice(), doras = [R.fromMjai(start.dora_marker)];
     let sticks = start.kyotaku;
-    const rivers = Array.from({ length: 4 }, (_, seat) => ({ seat, discards: [] }));
-    const melds = Array.from({ length: 4 }, () => []), sizes = [13, 13, 13, 13];
+    const rivers = Array.from({ length: players }, (_, seat) => ({ seat, discards: [] }));
+    const melds = Array.from({ length: players }, () => []), sizes = Array(players).fill(13), norths = Array(players).fill(0);
     let hand = null, drawn = null, nextActor = start.oya, pendingDiscard = null, lastDiscardActor = null;
     let lastDiscard = null, replacement = null, kanCount = 0, drawCount = 0, forbidden = [], phase = 'waiting', trigger = null;
     const kanActors = new Set();
@@ -58,12 +76,20 @@
           if (event.tsumogiri && R.fromMjai(event.pai) !== drawn) stop('摸切事件与摸牌不一致。');
           if (!event.tsumogiri && R.fromMjai(event.pai) === drawn && hand.filter(t => t === drawn).length === 1) stop('手切标记与唯一摸牌不一致。');
           remove(event.pai); drawn = null;
-          if (reached.has(actor) && !accepted.has(actor) && L.shanten(hand, melds[actor].length, 4, melds[actor].flatMap(m => m.tiles)) !== 0) stop('立直宣言弃牌后未听牌。');
+          if (reached.has(actor) && !accepted.has(actor) && L.shanten(hand, melds[actor].length, players, melds[actor].flatMap(m => m.tiles)) !== 0) stop('立直宣言弃牌后未听牌。');
         }
-        sizes[actor]--; pendingDiscard = null; nextActor = (actor + 1) % 4; lastDiscardActor = actor;
+        sizes[actor]--; pendingDiscard = null; nextActor = (actor + 1) % players; lastDiscardActor = actor;
         lastDiscard = event; forbidden = []; phase = 'response'; trigger = event;
         rivers[actor].discards.push({ tile: R.fromMjai(event.pai), tsumogiri: event.tsumogiri, riichi: reached.has(actor) && !accepted.has(actor), called: false });
+      } else if (event.type === 'nukidora') {
+        if (players !== 3 || actor !== pendingDiscard || phase !== 'draw' || norths[actor] >= 4) stop('拔北事件顺序或状态无效。');
+        if (actor === request.seat) {
+          if (reached.has(actor) && drawn !== '4z') stop('立直后仅可拔刚摸到的北风。');
+          remove('N'); drawn = null;
+        }
+        sizes[actor]--; norths[actor]++; pendingDiscard = null; replacement = actor; lastDiscard = null; lastDiscardActor = null; forbidden = []; phase = 'kan-response'; trigger = event;
       } else if (['chi', 'pon', 'daiminkan'].includes(event.type)) {
+        if (players === 3 && event.type === 'chi') stop('三麻不支持吃牌。');
         if (pendingDiscard !== null || replacement !== null || !lastDiscard || lastDiscard.actor !== event.target || lastDiscard.pai !== event.pai || reached.has(actor) || reached.size !== accepted.size) stop('副露缺少对应弃牌、违反立直或动作顺序。');
         const consumed = event.consumed.map(R.fromMjai);
         if (actor === request.seat) { event.consumed.forEach(remove); drawn = null; }
@@ -89,16 +115,17 @@
       if (kanCount > 4 || melds.some(ms => ms.length > 4) || sizes.some((n, seat) => n !== 13 - 3 * melds[seat].length + Number(pendingDiscard === seat))) stop('副露后手牌数量或杠数量不合法。');
       if (kanCount === 4 && kanActors.size > 1) stop('多人四杠后的流局时序尚不支持。');
     }
-    if (!Number.isInteger(snapshot.game.remaining) || snapshot.game.remaining < 0 || snapshot.game.remaining > 70 - drawCount) stop('当前剩余牌山与摸牌次数不一致。');
+    const maxWall = players === 3 ? 55 : 70;
+    if (!Number.isInteger(snapshot.game.remaining) || snapshot.game.remaining < 0 || snapshot.game.remaining > maxWall - drawCount) stop('当前剩余牌山与摸牌次数不一致。');
     if (!hand || JSON.stringify([...hand].sort()) !== JSON.stringify([...snapshot.selfHand].sort())) throw new Error('引擎事件与当前自家手牌不一致。');
     const normalizeMeld = m => ({ type: m.type, tiles: m.tiles.map((tile, i) => [tile, m.froms[i] ?? null]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) });
-    if (snapshot.game.players.some(p => p.riichi === null || p.riichi !== reached.has(p.seat) || p.norths !== 0 || !same(p.melds.map(normalizeMeld), melds[p.seat].map(normalizeMeld)))) throw new Error('引擎事件与当前副露或立直状态不一致。');
+    if (snapshot.game.players.some(p => p.riichi === null || p.riichi !== reached.has(p.seat) || p.norths !== norths[p.seat] || !same(p.melds.map(normalizeMeld), melds[p.seat].map(normalizeMeld)))) throw new Error('引擎事件与当前副露或立直状态不一致。');
     if (drawn !== snapshot.selfDrawnTile) throw new Error('引擎事件与当前摸牌不一致。');
     if (snapshot.game.round.wind !== ['E', 'S', 'W', 'N'].indexOf(start.bakaze) || snapshot.game.round.index !== start.kyoku - 1 ||
         snapshot.game.honba !== start.honba || snapshot.game.sticks !== sticks || !same(snapshot.game.scores, scores) || !same(snapshot.game.doras, doras)) {
       throw new Error('引擎事件与当前局数、点数或宝牌不一致。');
     }
-    if (!Array.isArray(snapshot.rivers) || snapshot.rivers.length !== 4 || rivers.some(r => {
+    if (!Array.isArray(snapshot.rivers) || snapshot.rivers.length !== players || rivers.some(r => {
       const actual = snapshot.rivers.find(x => x.seat === r.seat);
       return !actual || !same(actual.discards, r.discards);
     })) throw new Error('引擎事件与当前公开有序牌河不一致。');
@@ -108,11 +135,12 @@
     const tsumo = phase === 'draw' && trigger.actor === request.seat;
     const ron = phase === 'response' && trigger.actor !== request.seat;
     const winningTile = tsumo ? drawn : ron ? R.fromMjai(trigger.pai) : null;
-    const winningShape = !!winningTile && L.shanten(tsumo ? hand : [...hand, winningTile], ownMelds.length, 4, ownMeldTiles) === -1;
+    const winningShape = !!winningTile && L.shanten(tsumo ? hand : [...hand, winningTile], ownMelds.length, players, ownMeldTiles) === -1;
     const waits = [];
     if (ron) for (const suit of ['m', 'p', 's', 'z']) for (let n = 1; n <= (suit === 'z' ? 7 : 9); n++) {
+      if (players === 3 && suit === 'm' && n >= 2 && n <= 8) continue;
       const t = n + suit;
-      if (L.shanten([...hand, t], ownMelds.length, 4, ownMeldTiles) === -1) waits.push(t);
+      if (L.shanten([...hand, t], ownMelds.length, players, ownMeldTiles) === -1) waits.push(t);
     }
     const discardFuriten = ron && rivers[request.seat].discards.some(d => waits.includes(canon(d.tile)));
     return { ...localAnalysis, engineContext: { phase, trigger, forbidden, replacement, kanCount, kanActors: [...kanActors], doras: doras.length, winningShape, discardFuriten } };
@@ -124,7 +152,7 @@
     // Snapshot synchronously so edits during an asynchronous inference cannot change validation.
     const input = { snapshot: S.cleanSnapshot(snapshot), request: adapter.validateRequest(request) };
     const tools = {
-      'request.validate': value => ({ ...value, localAnalysis: validateSnapshot(value.snapshot, value.request) }),
+      'request.validate': value => ({ ...value, localAnalysis: validateSnapshot(value.snapshot, value.request, expectedProfile) }),
       'engine.infer': async (value, context) => {
         const payload = JSON.parse(JSON.stringify(value.request));
         return { ...value, response: await infer(payload, context) };

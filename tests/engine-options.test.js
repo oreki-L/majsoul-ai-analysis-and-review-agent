@@ -63,10 +63,10 @@ test('settings navigation keeps model management first and switches the local mo
   assert.equal(page.el('mortalGuideSection').hidden, true);
   assert.equal(page.el('usageSection').hidden, true);
   assert.equal(page.el('cancelRuntime').hidden, true);
-  assert.equal(page.el('engineProfile').value, 'yuchen-582500');
+  assert.equal(page.el('engineProfile').value, 'mortal-s42-onnx');
   assert.equal(page.el('manualConnection').hidden, true);
   assert.equal(page.el('connectRuntime').hidden, false);
-  assert.match(page.el('engineProfileSummary').textContent, /124\.7 MiB/);
+  assert.match(page.el('engineProfileSummary').textContent, /41\.6 MiB/);
   page.el('engineProfile').value = 'custom';
   page.el('engineProfile').onchange();
   assert.equal(page.el('manualConnection').hidden, false);
@@ -91,26 +91,26 @@ test('settings navigation keeps model management first and switches the local mo
   assert.equal(page.el('manualConnectionSummary').hidden, true);
 });
 
-test('v4, v2 and custom engine profiles keep separate tokens, disable on switch and clear all drafts', async () => {
+test('v4, onnx and custom engine profiles keep separate tokens, disable on switch and clear all drafts', async () => {
   const page = await settings(); page.select('mjai');
   const choose = id => { page.el('engineProfile').value = id; page.el('engineProfile').onchange(); };
-  choose('voidshine-298k');
+  choose('mortal-s42');
   assert.equal(page.el('stateBadge').dataset.active, 'false'); assert.equal(page.el('endpoint').value,'http://127.0.0.1:17342/analyze');
   page.el('key').value='V4_TOKEN'; await page.submit();
   assert.match(page.el('status').textContent, /已保存并启用.*调用模型/);
   assert.equal(page.el('stateBadge').dataset.active, 'true');
-  choose('akagi-v2'); assert.equal(page.el('stateBadge').dataset.active, 'false'); assert.equal(page.el('key').value,'');
-  page.el('key').value='V2_TOKEN'; await page.submit();
-  choose('voidshine-298k'); assert.equal(page.el('key').value,'V4_TOKEN'); assert.equal(page.el('stateBadge').dataset.active, 'false');
+  choose('mortal-s42-onnx'); assert.equal(page.el('stateBadge').dataset.active, 'false'); assert.equal(page.el('key').value,'');
+  page.el('key').value='ONNX_TOKEN'; await page.submit();
+  choose('mortal-s42'); assert.equal(page.el('key').value,'V4_TOKEN'); assert.equal(page.el('stateBadge').dataset.active, 'false');
   await page.submit();
   const saved = page.data.mjaiEngineProfilesV1;
-  assert.equal(saved.profiles.find(p=>p.id==='akagi-v2').config.apiKey,'V2_TOKEN');
-  assert.equal(page.data.modelConfig.engineProfile,'voidshine-298k');
+  assert.equal(saved.profiles.find(p=>p.id==='mortal-s42-onnx').config.apiKey,'ONNX_TOKEN');
+  assert.equal(page.data.modelConfig.engineProfile,'mortal-s42');
   assert.equal(page.data.modelConfig.enabled, true);
   await page.el('disable').onclick(); assert.ok(page.data.mjaiEngineProfilesV1.profiles.every(p=>!p.config.enabled));
   assert.equal(page.el('stateBadge').dataset.active, 'false');
   await page.el('clear').onclick(); assert.equal(page.data.mjaiEngineProfilesV1,undefined);
-  page.select('mjai'); choose('voidshine-298k'); assert.equal(page.el('key').value,'');
+  page.select('mjai'); choose('mortal-s42'); assert.equal(page.el('key').value,'');
 });
 test('unknown existing local service migrates as legacy without guessing model from port',async()=>{
   const config={provider:'mjai',enabled:true,endpoint:'http://127.0.0.1:17341/analyze',model:'mjai',apiKey:'OLD'};
@@ -121,17 +121,18 @@ test('unknown existing local service migrates as legacy without guessing model f
   assert.equal(page.data.mjaiEngineProfilesV1,undefined);
   await page.submit(); assert.equal(page.data.modelConfig.engineProfile,'legacy'); assert.equal(page.data.modelConfig.apiKey,'OLD');
 });
-test('Yuchen profile is added to saved v4/v2 profiles without replacing credentials or enabling analysis', async () => {
+test('retired saved profiles migrate safely to legacy while preserving credentials and adding current presets', async () => {
   const store = require('../extension/model-config-store.js');
   const saved = { version: 1, activeId: 'voidshine-298k', profiles: [{ id: 'voidshine-298k', name: 'Saved v4', config: { provider: 'mjai', apiKey: 'KEEP_TOKEN', endpoint: 'http://127.0.0.1:17342/analyze', enabled: true } }] };
   const migrated = store.engineProfiles({ mjaiEngineProfilesV1: saved });
-  assert.equal(migrated.activeId, 'voidshine-298k'); assert.equal(migrated.profiles[0].config.apiKey, 'KEEP_TOKEN');
+  assert.equal(migrated.activeId, 'legacy'); assert.equal(migrated.profiles.find(p => p.id === 'legacy').config.apiKey, 'KEEP_TOKEN');
   assert.equal(migrated.profiles.find(p => p.id === 'yuchen-582500').config.enabled, false);
+  assert.equal(migrated.profiles.find(p => p.id === 'mortal-s42-onnx').config.enabled, false);
   const page = await settings(); page.select('mjai');
   page.el('engineProfile').value = 'yuchen-582500'; page.el('engineProfile').onchange();
   assert.equal(page.el('endpoint').value, 'http://127.0.0.1:17344/analyze'); assert.equal(page.el('stateBadge').dataset.active, 'false');
   page.el('key').value = 'YUCHEN_TOKEN'; await page.submit();
-  page.el('engineProfile').value = 'voidshine-298k'; page.el('engineProfile').onchange();
+  page.el('engineProfile').value = 'mortal-s42'; page.el('engineProfile').onchange();
   assert.equal(page.el('key').value, '');
   page.el('engineProfile').value = 'yuchen-582500'; page.el('engineProfile').onchange();
   assert.equal(page.el('key').value, 'YUCHEN_TOKEN'); assert.equal(page.el('stateBadge').dataset.active, 'false');
@@ -157,7 +158,7 @@ test('settings default to disabled chat and old configurations remain chat only'
   assert.equal(legacy.el('engineGuide').href, 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/blob/main/docs/guides/MJAI.md');
   assert.equal(legacy.el('modelManager').href, 'http://127.0.0.1:17343/');
   assert.equal(legacy.el('stateBadge').dataset.active, 'false'); assert.equal(legacy.el('key').value, '');
-  assert.equal(legacy.el('endpoint').value, 'http://127.0.0.1:17344/analyze');
+  assert.equal(legacy.el('endpoint').value, 'http://127.0.0.1:17346/analyze');
   assert.equal(legacy.el('model').value, 'mjai'); assert.equal(legacy.el('model').readOnly, true);
   assert.match(legacy.el('providerHint').textContent, /手动启动/); assert.match(legacy.el('providerHint').textContent, /不捆绑权重/);
   legacy.el('key').value = 'ENGINE_SECRET'; legacy.select('chat');
@@ -312,7 +313,7 @@ test('chat context, tools and prices survive provider drafts, save and reload wh
   page.select('mjai');
   assert.equal(page.el('priceInput').disabled, true);
   page.el('key').value = 'ENGINE'; await page.submit();
-  assert.deepEqual(page.data.modelConfig, { provider: 'mjai', enabled: true, endpoint: 'http://127.0.0.1:17344/analyze', model: 'mjai', apiKey: 'ENGINE', workflow: 'engine', engineProfile: 'yuchen-582500' });
+  assert.deepEqual(page.data.modelConfig, { provider: 'mjai', enabled: true, endpoint: 'http://127.0.0.1:17346/analyze', model: 'mjai', apiKey: 'ENGINE', workflow: 'engine', engineProfile: 'mortal-s42-onnx' });
   const page2 = await settings(page.data); page2.select('chat');
   assert.equal(page2.el('priceInput').disabled, false); assert.equal(page2.el('priceInput').value, '2');
   await page2.submit();
@@ -578,7 +579,7 @@ test('runtime connection changes only selected v3 profile draft, leaves Chat and
   await p.submit(); assert.equal(p.data.modelConfig.enabled, true);
   assert.match(p.el('status').textContent, /已保存并启用.*调用模型/);
   assert.equal(p.data.analysisProviders.chat.apiKey, initial.modelConfig.apiKey);
-  assert.equal(p.data.mjaiEngineProfilesV1.profiles.find(x => x.id === 'akagi-v2').config.apiKey, '');
+  assert.equal(p.data.mjaiEngineProfilesV1.profiles.find(x => x.id === 'mortal-s42').config.apiKey, '');
 });
 
 for (const change of ['cancel', 'profile', 'provider', 'clear']) test('late runtime pairing cannot overwrite after ' + change, async () => {
@@ -587,7 +588,7 @@ for (const change of ['cancel', 'profile', 'provider', 'clear']) test('late runt
   p.select('mjai'); p.el('engineProfile').value = 'akagi-v3-native'; p.el('engineProfile').onchange();
   const connecting = p.el('connectRuntime').onclick(); await new Promise(r => setImmediate(r));
   if (change === 'cancel') p.el('cancelRuntime').onclick();
-  if (change === 'profile') { p.el('engineProfile').value = 'akagi-v2'; p.el('engineProfile').onchange(); }
+  if (change === 'profile') { p.el('engineProfile').value = 'mortal-s42'; p.el('engineProfile').onchange(); }
   if (change === 'provider') p.select('chat');
   if (change === 'clear') await p.el('clear').onclick();
   const before = p.el('key').value;
@@ -595,7 +596,7 @@ for (const change of ['cancel', 'profile', 'provider', 'clear']) test('late runt
   assert.equal(p.el('key').value, before); assert.notEqual(p.el('key').value, 'STALE_ANALYSIS_TOKEN');
 });
 
-test('one-click guide button takes over in-page manager, auto-installs/starts/enables Yuchen 582500, and falls back to legacy pairing on older runtime', async () => {
+test('one-click guide button takes over in-page manager, auto-installs/starts/enables Mortal-S42 ONNX, and falls back to legacy pairing on older runtime', async () => {
   const initial = savedChat();
   const helper = require('../extension/local-runtime-pairing.js');
   let installed = false, running = false;
@@ -603,11 +604,11 @@ test('one-click guide button takes over in-page manager, auto-installs/starts/en
   const snap = () => ({
     format: 'local-model-manager-v1',
     dataDir: 'C:\\managed',
-    models: [{ id: 'yuchen-582500', name: 'Yuchen 582500', installable: true, installed, state: running ? 'running' : installed ? 'installed' : 'not-installed' }],
+    models: [{ id: 'mortal-s42-onnx', name: 'Mortal-S42 ONNX', installable: true, installed, state: running ? 'running' : installed ? 'installed' : 'not-installed' }],
     runtimes: [],
-    operation: { state: 'succeeded', profile: 'yuchen-582500' },
+    operation: { state: 'succeeded', profile: 'mortal-s42-onnx' },
     bridge: running
-      ? { state: 'running', profile: 'yuchen-582500', url: 'http://127.0.0.1:17344/analyze', token: 'YUCHEN_INPAGE_TOKEN_12345' }
+      ? { state: 'running', profile: 'mortal-s42-onnx', url: 'http://127.0.0.1:17346/analyze', token: 'S42_ONNX_INPAGE_TOKEN_12345' }
       : { state: 'stopped', profile: null, url: null, token: null }
   });
   const p = await settings(initial, {
@@ -620,8 +621,8 @@ test('one-click guide button takes over in-page manager, auto-installs/starts/en
       },
       managerRequest: async (_token, path) => {
         actions.push(path);
-        if (path === '/api/models/yuchen-582500/install') installed = true;
-        if (path === '/api/models/yuchen-582500/start') running = true;
+        if (path === '/api/models/mortal-s42-onnx/install') installed = true;
+        if (path === '/api/models/mortal-s42-onnx/start') running = true;
         return snap();
       },
       disconnectManage: async () => ({ ok: true })
@@ -629,12 +630,12 @@ test('one-click guide button takes over in-page manager, auto-installs/starts/en
   });
   await p.el('quickSelectBestMortal').onclick();
   assert.equal(p.calls.some(c => c[0] === 'tab' && c[1].url === 'http://127.0.0.1:17343/'), true);
-  assert.deepEqual(actions.filter(x => x.startsWith('/api/models/')), ['/api/models/yuchen-582500/install', '/api/models/yuchen-582500/start']);
+  assert.deepEqual(actions.filter(x => x.startsWith('/api/models/')), ['/api/models/mortal-s42-onnx/install', '/api/models/mortal-s42-onnx/start']);
   assert.equal(p.el('localManagerWorkspace').hidden, false);
   assert.equal(p.data.modelConfig.provider, 'mjai');
-  assert.equal(p.data.modelConfig.engineProfile, 'yuchen-582500');
+  assert.equal(p.data.modelConfig.engineProfile, 'mortal-s42-onnx');
   assert.equal(p.data.modelConfig.enabled, true);
-  assert.equal(p.data.modelConfig.apiKey, 'YUCHEN_INPAGE_TOKEN_12345');
+  assert.equal(p.data.modelConfig.apiKey, 'S42_ONNX_INPAGE_TOKEN_12345');
   assert.equal(p.data.analysisProviders.chat.apiKey, initial.modelConfig.apiKey);
   assert.equal(p.el('stateBadge').dataset.active, 'true');
   assert.match(p.el('guideStatus').textContent, /已启动并启用/);
@@ -648,12 +649,12 @@ test('one-click guide button takes over in-page manager, auto-installs/starts/en
       connect: async (profile, { notify }) => {
         notify({ preparing: false, stage: null });
         notify({ preparing: true, stage: 'install' });
-        return { format: 'local-analysis-pair-v1', profile, endpoint: 'http://127.0.0.1:17344/analyze', apiKey: 'YUCHEN_AUTO_TOKEN' };
+        return { format: 'local-analysis-pair-v1', profile, endpoint: 'http://127.0.0.1:17346/analyze', apiKey: 'S42_ONNX_AUTO_TOKEN' };
       }
     }
   });
   await legacy.el('quickSelectBestMortal').onclick();
-  assert.equal(legacy.data.modelConfig.apiKey, 'YUCHEN_AUTO_TOKEN');
+  assert.equal(legacy.data.modelConfig.apiKey, 'S42_ONNX_AUTO_TOKEN');
   assert.equal(legacy.data.modelConfig.enabled, true);
   assert.match(legacy.el('guideStatus').textContent, /已完成连接并开启/);
 });
@@ -702,7 +703,7 @@ test('one-click guide button reports missing runtime cleanly without opening man
 });
 
 test('local engine dropdown and manager catalog always order models by capability even for legacy saved order', async () => {
-  const expected = ['yuchen-582500', 'voidshine-298k', 'akagi-v3-native', 'akagi-v2', 'custom'];
+  const expected = ['mortal-s42-onnx', 'mortal-s42', 'yuchen-582500', 'akagi-v3-native', 'akagi-v3-native-3p', 'hakugin-v8-3p-replay', 'custom'];
   const fresh = await settings();
   fresh.select('mjai');
   assert.deepEqual(fresh.el('engineProfile').children.map(o => o.value), expected);
@@ -719,10 +720,11 @@ test('local engine dropdown and manager catalog always order models by capabilit
   };
   const migrated = await settings(legacySaved);
   migrated.select('mjai');
-  assert.deepEqual(migrated.el('engineProfile').children.map(o => o.value), expected);
+  assert.deepEqual(migrated.el('engineProfile').children.map(o => o.value), [...expected, 'legacy']);
+  assert.equal(migrated.el('engineProfile').value, 'legacy');
   assert.equal(migrated.el('key').value, 'V4_KEEP');
   const catalog = require('../agent/mortal-catalog.json');
-  assert.deepEqual(catalog.models.map(m => m.id), expected.slice(0, 4));
+  assert.deepEqual(catalog.models.map(m => m.id), expected.slice(0, 6));
 });
 
 test('native local manager takeover opens confirmation once, renders catalog, auto-enables started model and disconnects cleanly', async () => {
@@ -1145,11 +1147,11 @@ test('in-page management token takeover skips external tab, clears secret input,
   const snap = () => ({
     format: 'local-model-manager-v1',
     dataDir: 'C:\\managed',
-    models: [{ id: 'yuchen-582500', name: 'Yuchen 582500', installable: true, installed: true, state: running ? 'running' : 'installed' }],
+    models: [{ id: 'mortal-s42-onnx', name: 'Mortal-S42 ONNX', installable: true, installed: true, state: running ? 'running' : 'installed' }],
     runtimes: [],
-    operation: { state: 'succeeded', profile: 'yuchen-582500' },
+    operation: { state: 'succeeded', profile: 'mortal-s42-onnx' },
     bridge: running
-      ? { state: 'running', profile: 'yuchen-582500', url: 'http://127.0.0.1:17344/analyze', token: 'TOKEN_EXCHANGED_ENGINE_KEY' }
+      ? { state: 'running', profile: 'mortal-s42-onnx', url: 'http://127.0.0.1:17346/analyze', token: 'TOKEN_EXCHANGED_ENGINE_KEY' }
       : { state: 'stopped', profile: null, url: null, token: null }
   });
   const p = await settings({}, {
@@ -1165,7 +1167,7 @@ test('in-page management token takeover skips external tab, clears secret input,
       },
       managerRequest: async (token, path) => {
         assert.equal(token, sessionToken);
-        if (path === '/api/models/yuchen-582500/start') running = true;
+        if (path === '/api/models/mortal-s42-onnx/start') running = true;
         return snap();
       },
       disconnectManage: async () => ({ ok: true })
@@ -1179,7 +1181,7 @@ test('in-page management token takeover skips external tab, clears secret input,
   assert.equal(p.el('localManagerWorkspace').hidden, true);
   assert.match(p.el('localManagerStatus').textContent, /管理 Token 无效/);
 
-  // Clicking quick button starts waiting, then pasting terminal token takes over without opening any tab and auto-enables Yuchen 582500
+  // Clicking quick button starts waiting, then pasting terminal token takes over without opening any tab and auto-enables Mortal-S42 ONNX
   const quickPromise = p.el('quickSelectBestMortal').onclick();
   await new Promise(resolve => setImmediate(resolve));
   p.el('managerManualToken').value = 'VALID_MANAGEMENT_TOKEN_1234567890';
@@ -1190,7 +1192,7 @@ test('in-page management token takeover skips external tab, clears secret input,
   assert.equal(p.el('managerManualToken').value, '');
   assert.equal(p.sessionData.localManagerSessionV1, sessionToken);
   assert.equal(p.el('localManagerWorkspace').hidden, false);
-  assert.equal(p.data.modelConfig.engineProfile, 'yuchen-582500');
+  assert.equal(p.data.modelConfig.engineProfile, 'mortal-s42-onnx');
   assert.equal(p.data.modelConfig.enabled, true);
   assert.equal(p.data.modelConfig.apiKey, 'TOKEN_EXCHANGED_ENGINE_KEY');
 

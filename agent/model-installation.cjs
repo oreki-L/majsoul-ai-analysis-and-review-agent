@@ -7,8 +7,13 @@ const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { killTree } = require('./mortal-process.cjs');
 const catalog = require('./mortal-catalog.json');
-const lock = require('./mortal-runtime-lock.json');
+const pytorchLock = require('./mortal-runtime-lock.json');
+const onnxLock = require('./mortal-onnx-runtime-lock.json');
 const fail = code => Object.assign(new Error(code), { code });
+function pythonRuntimeSpec(kind) {
+  if (kind === 'onnx') return { format: 'managed-onnx-runtime-v1', lock: onnxLock, lockArg: 'onnx' };
+  return { format: 'managed-runtime-v1', lock: pytorchLock, lockArg: 'pytorch' };
+}
 function downloadHeaders(accept) {
   if (accept === undefined) return undefined;
   if (!['application/vnd.github.raw+json', 'application/octet-stream'].includes(accept)) throw fail('DOWNLOAD_HEADER_REFUSED');
@@ -100,10 +105,11 @@ async function verifyOwned(root, dir, profile) {
   }
   return marker;
 }
-async function verifyRuntime(root, dir) {
+async function verifyRuntime(root, dir, runtimeKind = 'python') {
+  const spec = pythonRuntimeSpec(runtimeKind);
   await safeDirectory(root, dir);
   const marker = JSON.parse(await fs.readFile(path.join(dir, 'managed-runtime.json'), 'utf8'));
-  if (marker.format !== 'managed-runtime-v1' || JSON.stringify(marker.lock) !== JSON.stringify(lock)) throw fail('RUNTIME_LOCK_MISMATCH');
+  if (marker.format !== spec.format || JSON.stringify(marker.lock) !== JSON.stringify(spec.lock)) throw fail('RUNTIME_LOCK_MISMATCH');
   if (JSON.stringify((await inventory(dir)).filter(f => f.name !== 'managed-runtime.json')) !== JSON.stringify(marker.files)) throw fail('RUNTIME_INTEGRITY_FAILED');
 }
 function createInstallation({ root, toolkit, download } = {}) {
@@ -138,7 +144,7 @@ function createInstallation({ root, toolkit, download } = {}) {
     if (!runtime || runtime.id !== p.runtimeFamily || !runtime.buildId || !runtime.executable || !Array.isArray(runtime.files) || !runtime.files.length) throw fail('NATIVE_RUNTIME_NOT_READY');
     const names = new Set();
     for (const file of runtime.files) {
-      if (/(?:^|\/)weights(?:\/|$)|\.(?:pth|safetensors)$/i.test(file.name)) throw fail('NATIVE_RUNTIME_WEIGHT_REFUSED');
+      if (/(?:^|\/)weights(?:\/|$)|\.(?:pth|safetensors|onnx)$/i.test(file.name)) throw fail('NATIVE_RUNTIME_WEIGHT_REFUSED');
       if (!/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(file.name) || file.name.split('/').some(part => part === '..' || part === '.' || /[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part)) || names.has(file.name.toLowerCase()) || ['managed-runtime.json', '.runtime.zip', '.runtime-lock.json'].includes(file.name.toLowerCase()) || !/^[a-f0-9]{64}$/.test(file.sha256) || !Number.isSafeInteger(file.size) || file.size < 0) throw fail('NATIVE_RUNTIME_LOCK_INVALID');
       names.add(file.name.toLowerCase());
     }
@@ -183,12 +189,14 @@ function createInstallation({ root, toolkit, download } = {}) {
     } finally { await fs.rm(stage, { recursive: true, force: true }); }
   }
   async function ensureRuntime(p, signal) {
-    if (driverFor(p.id).runtimeKind === 'native') return ensureNativeRuntime(p, signal);
+    const kind = driverFor(p.id).runtimeKind;
+    if (kind === 'native') return ensureNativeRuntime(p, signal);
+    const spec = pythonRuntimeSpec(kind);
     const family = p.runtimeFamily, dir = path.join(root, 'runtimes', family);
     await safeDirectory(root, dir, true);
     try {
       await fs.access(dir);
-      await verifyRuntime(root, dir);
+      await verifyRuntime(root, dir, kind);
       return path.join(dir, 'python', 'python.exe');
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
     await fs.mkdir(path.join(root, 'runtimes'), { recursive: true });
@@ -198,10 +206,10 @@ function createInstallation({ root, toolkit, download } = {}) {
       await fs.mkdir(path.join(stage, 'wheels'));
       const archive = path.join(stage, 'python.zip');
       await fetchFile({ ...source.pythonArchive, name: 'python-3.11.9-embed-amd64.zip' }, archive, signal);
-      for (const wheel of lock.wheels) await fetchFile(wheel, path.join(stage, 'wheels', wheel.name), signal);
-      await run(process.execPath, [path.join(__dirname, '../scripts/prepare-mortal-runtime.cjs'), '--dir', stage, '--archive', archive, '--wheels', path.join(stage, 'wheels')], signal);
+      for (const wheel of spec.lock.wheels) await fetchFile(wheel, path.join(stage, 'wheels', wheel.name), signal);
+      await run(process.execPath, [path.join(__dirname, '../scripts/prepare-mortal-runtime.cjs'), '--dir', stage, '--archive', archive, '--wheels', path.join(stage, 'wheels'), '--lock', spec.lockArg], signal);
       await fs.rm(archive); await fs.rm(path.join(stage, 'wheels'), { recursive: true });
-      await fs.writeFile(path.join(stage, 'managed-runtime.json'), JSON.stringify({ format: 'managed-runtime-v1', lock, files: await inventory(stage) }));
+      await fs.writeFile(path.join(stage, 'managed-runtime.json'), JSON.stringify({ format: spec.format, lock: spec.lock, files: await inventory(stage) }));
       if (signal?.aborted) throw fail('ABORTED');
       await fs.rename(stage, dir);
       return path.join(dir, 'python', 'python.exe');
@@ -210,24 +218,26 @@ function createInstallation({ root, toolkit, download } = {}) {
   return {
     root, modelDir, profile, sourceFor,
     runtimeDir(id) { return path.join(root, 'runtimes', profile(id).runtimeFamily); },
-    pythonFor(id) { if (driverFor(id).runtimeKind !== 'python') throw fail('RUNTIME_KIND_MISMATCH'); return path.join(root, 'runtimes', profile(id).runtimeFamily, 'python', 'python.exe'); },
-    async verifyRuntime(id) { const p = profile(id), dir = this.runtimeDir(id); if (driverFor(id).runtimeKind === 'native') await verifyNativeRuntime(p, dir); else await verifyRuntime(root, dir); },
+    pythonFor(id) { if (!['python', 'onnx'].includes(driverFor(id).runtimeKind)) throw fail('RUNTIME_KIND_MISMATCH'); return path.join(root, 'runtimes', profile(id).runtimeFamily, 'python', 'python.exe'); },
+    async verifyRuntime(id) { const p = profile(id), dir = this.runtimeDir(id), kind = driverFor(id).runtimeKind; if (kind === 'native') await verifyNativeRuntime(p, dir); else await verifyRuntime(root, dir, kind); },
     async runtimeStatus(family) {
       const dir = path.join(root, 'runtimes', family);
       try {
         const p = catalog.models.find(p => p.runtimeFamily === family);
         if (!p) throw fail('UNKNOWN_PROFILE');
-        if (driverFor(p.id).runtimeKind === 'native') { await safeDirectory(root, dir); await verifyNativeRuntime(p, dir, false); return { installed: true, state: 'installed', error: null, integrityRecheckedOnStart: true }; }
+        const kind = driverFor(p.id).runtimeKind;
+        if (kind === 'native') { await safeDirectory(root, dir); await verifyNativeRuntime(p, dir, false); return { installed: true, state: 'installed', error: null, integrityRecheckedOnStart: true }; }
+        const spec = pythonRuntimeSpec(kind);
         await safeDirectory(root, dir);
         const marker = JSON.parse(await fs.readFile(path.join(dir, 'managed-runtime.json'), 'utf8'));
-        if (marker.format !== 'managed-runtime-v1' || JSON.stringify(marker.lock) !== JSON.stringify(lock)) throw fail('RUNTIME_LOCK_MISMATCH');
+        if (marker.format !== spec.format || JSON.stringify(marker.lock) !== JSON.stringify(spec.lock)) throw fail('RUNTIME_LOCK_MISMATCH');
         await fs.access(path.join(dir, 'python', 'python.exe'));
         return { installed: true, state: 'installed', error: null, integrityRecheckedOnStart: true };
       } catch (e) { return { installed: false, state: e.code === 'ENOENT' ? 'not-installed' : 'invalid', error: e.code === 'ENOENT' ? null : publicCode(e) }; }
     },
     async inspect(id) {
       profile(id);
-      try { const marker = await verifyOwned(root, modelDir(id), id); if (driverFor(id).runtimeKind === 'python') await fs.access(this.pythonFor(id)); else await verifyNativeRuntime(profile(id), this.runtimeDir(id), false); return { installed: true, state: 'installed', error: null, installedAt: marker.installedAt }; }
+      try { const marker = await verifyOwned(root, modelDir(id), id); if (['python', 'onnx'].includes(driverFor(id).runtimeKind)) await fs.access(this.pythonFor(id)); else await verifyNativeRuntime(profile(id), this.runtimeDir(id), false); return { installed: true, state: 'installed', error: null, installedAt: marker.installedAt }; }
       catch (e) { return { installed: false, state: e.code === 'ENOENT' ? 'not-installed' : 'invalid', error: e.code === 'ENOENT' ? null : (e.code || 'ASSET_INTEGRITY_FAILED') }; }
     },
     async install(id, { signal } = {}) {
@@ -235,21 +245,28 @@ function createInstallation({ root, toolkit, download } = {}) {
       const source = sourceFor(id);
       await fs.mkdir(root, { recursive: true }); await safeDirectory(root, modelDir(id), true);
       try { await fs.lstat(modelDir(id)); throw fail('MODEL_ALREADY_EXISTS'); } catch(e) { if (e.code !== 'ENOENT') throw e; }
-      // The native component is supplied only by the separately obtained toolkit.
-      if (source.native && !toolkit) throw fail('TOOLKIT_REQUIRED');
+      // The native component is supplied by the toolkit unless a locked release URL is configured.
+      if (source.native && !source.native.url && !toolkit) throw fail('TOOLKIT_REQUIRED');
       await fs.mkdir(path.join(root, 'models'), { recursive: true });
       const stage = await fs.mkdtemp(path.join(root, 'models', '.install-'));
       try {
         if (source.native) {
-          await fetchFile({ name: 'libriichi.pyd', sha256: source.native.sha256 }, path.join(stage, 'libriichi.pyd'), signal);
+          await fetchFile({ name: 'libriichi.pyd', profile: id, url: source.native.url, sha256: source.native.sha256, size: source.native.size }, path.join(stage, 'libriichi.pyd'), signal);
           let build;
-          for (const folder of ['native', 'model', '']) {
-            try { build = JSON.parse(await fs.readFile(path.join(toolkit, folder, 'libriichi-build.json'), 'utf8')); break; }
-            catch (e) { if (e.code !== 'ENOENT') throw e; }
+          if (source.native.buildUrl) {
+            const buildTarget = path.join(stage, 'libriichi-build.json');
+            await fetchFile({ name: 'libriichi-build.json', profile: id, url: source.native.buildUrl, sha256: source.native.buildSha256, size: source.native.buildSize }, buildTarget, signal);
+            build = JSON.parse(await fs.readFile(buildTarget, 'utf8'));
+            if (build.sha256 !== source.native.sha256 || build.sourceCommit !== source.sourceCommit || build.abi !== source.native.abi || JSON.stringify(build.features) !== JSON.stringify(source.native.features)) throw fail('NATIVE_BUILD_MISMATCH');
+          } else {
+            for (const folder of ['native', 'model', '']) {
+              try { build = JSON.parse(await fs.readFile(path.join(toolkit, folder, 'libriichi-build.json'), 'utf8')); break; }
+              catch (e) { if (e.code !== 'ENOENT') throw e; }
+            }
+            if (!build) throw fail('TOOLKIT_ASSET_REQUIRED');
+            if (build.sha256 !== source.native.sha256 || build.sourceCommit !== source.sourceCommit || build.abi !== source.native.abi) throw fail('NATIVE_BUILD_MISMATCH');
+            await fs.writeFile(path.join(stage, 'libriichi-build.json'), JSON.stringify(build));
           }
-          if (!build) throw fail('TOOLKIT_ASSET_REQUIRED');
-          if (build.sha256 !== source.native.sha256 || build.sourceCommit !== source.sourceCommit || build.abi !== source.native.abi) throw fail('NATIVE_BUILD_MISMATCH');
-          await fs.writeFile(path.join(stage, 'libriichi-build.json'), JSON.stringify(build));
         }
         await ensureRuntime(p, signal);
         for (const item of source.files) await fetchFile({ ...item, profile: id, url: item.url }, path.join(stage, item.name), signal);

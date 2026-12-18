@@ -84,6 +84,9 @@ function createAkagiNativeRunner({ command, args, identity: expected, timeoutMs 
     get ready() { return !!identity && !stopping; },
     async infer(raw, { signal } = {}) {
       const request = Mjai.validateRequest(raw);
+      const expectedPlayers = (expected?.model || identity?.model) === 'akagi-v3-native-3p' ? 3 : 4;
+      const requestPlayers = request.format === 'majsoul-mjai-3p-v1' ? 3 : 4;
+      if (requestPlayers !== expectedPlayers) throw fail('PLAYER_COUNT_MISMATCH');
       if (signal?.aborted) throw fail('ABORTED');
       if (!identity || stopping || closed) throw fail('UNAVAILABLE');
       if (pending) throw fail('BUSY');

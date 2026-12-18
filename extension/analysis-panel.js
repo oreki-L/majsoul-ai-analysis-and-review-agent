@@ -1154,20 +1154,21 @@
   }
   const actionNames = { attack: '进攻', defend: '防守', fold: '弃和', unknown: '暂无法判断' };
   const riskNames = { safe: '对该家现物', low: '较低', medium: '中等', high: '较高', unknown: '未知' };
-  const decisionLabel = response => response?.actualProvider === 'local' ? '本地分析' : response?.engine?.action?.type === 'hora' ? (response.engine.action.actor === response.engine.action.target ? '自摸' : '荣和') : ({ dahai: '弃牌', reach: '立直意向', none: '跳过响应', chi: '吃', pon: '碰', daiminkan: '大明杠', ankan: '暗杠', kakan: '加杠' })[response?.engine?.action?.type] || actionNames[response?.result?.decision?.action] || '暂无法判断';
+  const decisionLabel = response => response?.actualProvider === 'local' ? '本地分析' : response?.engine?.action?.type === 'hora' ? (response.engine.action.actor === response.engine.action.target ? '自摸' : '荣和') : ({ dahai: '弃牌', reach: '立直意向', none: '跳过响应', chi: '吃', pon: '碰', daiminkan: '大明杠', ankan: '暗杠', kakan: '加杠', nukidora: '拔北' })[response?.engine?.action?.type] || actionNames[response?.result?.decision?.action] || '暂无法判断';
   const decisionHeading = response => escape(decisionLabel(response)) + (response?.result?.decision?.tile ? ' · 建议打' : '');
   function engineActionHtml(response) {
     const e = response?.engine, a = e?.action;
     if (!a) return '';
     const tile = value => face((/^5[mps]r$/.test(value) ? '0' + value[1] : ({ E: '1z', S: '2z', W: '3z', N: '4z', P: '5z', F: '6z', C: '7z' })[value]) || value);
     const seat = value => escape(response.seatLabels?.[value] || ('座位 ' + value));
-    const phase = { draw: '摸牌后决策', response: '他家弃牌响应', 'post-call-discard': '鸣牌后弃牌', 'reach-discard': '立直宣言弃牌', 'kan-response': '抢杠响应' }[e.phase];
+    const phase = { draw: '摸牌后决策', response: '他家弃牌响应', 'post-call-discard': '鸣牌后弃牌', 'reach-discard': '立直宣言弃牌', 'kan-response': '抢杠/抢北响应' }[e.phase];
     const details = [];
     if (phase) details.push(escape(phase));
     if (['chi', 'pon', 'daiminkan'].includes(a.type)) details.push(`鸣牌来源：${seat(a.target)}；鸣牌：${tile(a.pai)}`);
     if (a.type === 'kakan') details.push(`加杠牌：${tile(a.pai)}`);
     if (a.consumed?.length) details.push(`手牌用牌：${a.consumed.map(tile).join(' ')}`);
     if (a.type === 'hora') details.push(`${a.actor === a.target ? '自摸和牌' : '荣和来源：' + seat(a.target)}；和牌张：${tile(a.pai)}`);
+    if (a.type === 'nukidora') details.push('拔北后等待岭上补牌；此动作不是弃牌建议。');
     if (['daiminkan', 'ankan', 'kakan'].includes(a.type)) details.push('杠后等待补牌；此动作不是弃牌建议。');
     if (a.type === 'reach') details.push(e.followUp?.type === 'dahai' ? `已验证立直配套弃牌：${tile(e.followUp.pai)}` : '尚无已验证的立直配套弃牌，请勿据此选择弃牌。');
     return details.length ? `<div class="analysis-engine-action" aria-label="专业引擎动作详情">${details.map(detail => `<p class="muted">${detail}</p>`).join('')}</div>` : '';

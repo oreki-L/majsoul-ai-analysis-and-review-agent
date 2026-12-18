@@ -35,3 +35,65 @@ fn request(seat:u8,events:Vec<Value>)->Value{json!({"protocol":PROTOCOL,"request
 #[test] fn temporary_furiten_is_consumed_once_and_riichi_persists(){for riichi in [false,true] {let mut e=engine();e.set_rule(GameRule::default_mjsoul());let mut p=prefix(0);if riichi{p.extend([json!({"type":"reach","actor":0}),json!({"type":"reach_accepted","actor":0})]);}p.extend([json!({"type":"tsumo","actor":3,"pai":"?"}),json!({"type":"dahai","actor":3,"pai":"5s","tsumogiri":true})]);feed(&mut e,&p,true);assert_eq!(e.snapshot().unwrap().1[79],1);feed(&mut e,&[json!({"type":"tsumo","actor":0,"pai":"C"}),json!({"type":"dahai","actor":0,"pai":"C","tsumogiri":true}),json!({"type":"tsumo","actor":1,"pai":"?"}),json!({"type":"dahai","actor":1,"pai":"5s","tsumogiri":true})],true);assert_eq!(e.snapshot().unwrap().1[79],if riichi{0}else{1});}}
 #[test] fn kan_supplement_ron_context_and_call_cancels_first_turn(){let mut e=engine();e.set_rule(GameRule::default_mjsoul());let mut p=prefix(0);p[1]["tehais"][0]=json!(["1m","1m","1m","2m","3m","4p","5p","6p","7s","8s","9s","E","E"]);p.extend([json!({"type":"tsumo","actor":3,"pai":"?"}),json!({"type":"dahai","actor":3,"pai":"1m","tsumogiri":true}),json!({"type":"daiminkan","actor":0,"target":3,"pai":"1m","consumed":["1m","1m","1m"]}),json!({"type":"dora","dora_marker":"2s"}),json!({"type":"tsumo","actor":0,"pai":"4m"})]);feed(&mut e,&p,true);assert_eq!(e.snapshot().unwrap().1[79],1,"rinshan is the only yaku");}
 #[test] fn no_yaku_shape_causes_same_turn_furiten(){let mut e=engine();let mut p=prefix(0);p[1]["tehais"][0]=json!(["1m","2m","3m","7p","8p","9p","7s","8s","9s","2p","3p","E","E"]);p.extend([json!({"type":"tsumo","actor":1,"pai":"?"}),json!({"type":"dahai","actor":1,"pai":"4p","tsumogiri":true})]);feed(&mut e,&p,true);assert_eq!(e.snapshot().unwrap().1[79],0);feed(&mut e,&[json!({"type":"tsumo","actor":2,"pai":"?"}),json!({"type":"dahai","actor":2,"pai":"1p","tsumogiri":true})],true);assert_eq!(e.snapshot().unwrap().1[79],0,"passed no-yaku shape makes next chanta ron furiten");}
+
+fn engine_3p()->Option<Engine> {
+    let path = std::env::var("AKAGI_3P_WEIGHTS_PATH").ok()?;
+    Some(Engine::new(fs::read(path).unwrap(), 3, 0).unwrap())
+}
+fn hand_3p()->Value {json!(["1m","9m","2p","3p","4p","5p","6p","7p","2s","3s","4s","5s","5s"])}
+fn prefix_3p(seat:u8)->Vec<Value>{
+    let mut hands=vec![json!(vec!["?";13]);3];
+    hands[seat as usize]=hand_3p();
+    vec![
+        json!({"type":"start_game","id":seat,"names":["Player 0","Player 1","Player 2"]}),
+        json!({"type":"start_kyoku","bakaze":"E","kyoku":1,"honba":0,"kyotaku":0,"oya":0,"scores":[35000,35000,35000],"dora_marker":"1m","tehais":hands})
+    ]
+}
+#[test] fn external_official_pytorch_parity_3p(){
+    let Ok(path) = std::env::var("AKAGI_3P_WEIGHTS_PATH") else { return; };
+    let json:Value=serde_json::from_str(include_str!("../vendor/native_bot/tests/fixtures/parity_3p.json")).unwrap();
+    let model=native_bot::model::Model::from_safetensors(fs::read(path).unwrap(),3).unwrap();
+    let input:Vec<f32>=serde_json::from_value(json["input"].clone()).unwrap();
+    let reference:Vec<f32>=serde_json::from_value(json["logits"].clone()).unwrap();
+    let got=model.forward_logits(&input).unwrap();
+    let diff=got.iter().zip(&reference).map(|(a,b)|(a-b).abs()).fold(0f32,f32::max);
+    assert!(diff<2e-3,"{diff}");
+    let arg=got.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1)).unwrap().0;
+    assert_eq!(arg,json["argmax"].as_u64().unwrap() as usize);
+    eprintln!("official PyTorch 3p max abs diff={diff}");
+}
+#[test] fn three_seats_a_b_a_and_sanma_nukidora_guards(){
+    let Some(mut e) = engine_3p() else { return; };
+    for seat in 0..3 {
+        let mut a=prefix_3p(seat);
+        a.push(json!({"type":"tsumo","actor":seat,"pai":"C"}));
+        let req_a=request(seat,a);
+        let first=replay(&mut e,&req_a,true).unwrap();
+        let mut b=prefix_3p((seat+1)%3);
+        b.push(json!({"type":"tsumo","actor":(seat+1)%3,"pai":"E"}));
+        replay(&mut e,&request((seat+1)%3,b),true).unwrap();
+        assert_eq!(first,replay(&mut e,&req_a,true).unwrap());
+        assert_eq!(first["action"]["actor"],seat);
+    }
+    // Own nukidora followed by replacement draw produces a legal discard or kita.
+    let mut nuki=prefix_3p(0);
+    nuki.extend([
+        json!({"type":"tsumo","actor":0,"pai":"N"}),
+        json!({"type":"nukidora","actor":0,"pai":"N"}),
+        json!({"type":"tsumo","actor":0,"pai":"C"})
+    ]);
+    let res=replay(&mut e,&request(0,nuki),false).unwrap();
+    assert_eq!(res["action"]["actor"],0);
+    assert!(["dahai","nukidora","reach","hora"].contains(&res["action"]["type"].as_str().unwrap()));
+    // Reject chi and forbidden 2m-8m tiles in 3p mode.
+    let mut bad_tile=prefix_3p(0);
+    bad_tile.push(json!({"type":"tsumo","actor":0,"pai":"5m"}));
+    assert_eq!(replay(&mut e,&request(0,bad_tile),false).unwrap_err().to_string(),"INVALID_TILE");
+    let mut bad_chi=prefix_3p(0);
+    bad_chi.extend([
+        json!({"type":"tsumo","actor":2,"pai":"?"}),
+        json!({"type":"dahai","actor":2,"pai":"3p","tsumogiri":true}),
+        json!({"type":"chi","actor":0,"target":2,"pai":"3p","consumed":["2p","4p"]})
+    ]);
+    assert_eq!(replay(&mut e,&request(0,bad_chi),false).unwrap_err().to_string(),"UNSUPPORTED_EVENT");
+}

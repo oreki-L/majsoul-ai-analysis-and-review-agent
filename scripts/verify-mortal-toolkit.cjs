@@ -4,11 +4,11 @@ const nodeLock=require('./node-runtime-lock.json');
 const {verifyRuntime}=require('./prepare-node-runtime.cjs');
 function isBootstrapModelAsset(name){
   const target=/(?:^|\/)target(?:\/|$)/i.test(name)&&!name.startsWith('sources/vendor/');
-  return target||/(?:^|\/)weights(?:\/|$)|\.(?:pth|safetensors)$/i.test(name)||/(?:^|\/)akagi-native\.exe$/i.test(name)||/(?:^|\/)akagi.*(?:source|runtime).*\.zip$/i.test(name);
+  return target||/(?:^|\/)weights(?:\/|$)|\.(?:pth|safetensors|onnx)$/i.test(name)||/(?:^|\/)akagi-native\.exe$/i.test(name)||/(?:^|\/)akagi.*(?:source|runtime).*\.zip$/i.test(name);
 }
 async function verify(root,{strict=false}={}){
   root=await fs.realpath(root);const manifest=JSON.parse(await fs.readFile(path.join(root,'TOOLKIT-SHA256.json'),'utf8'));
-  if(manifest.format!=='mortal-toolkit-sha256-v1'||!['bootstrap','voidshine-298k','yuchen-582500'].includes(manifest.profile)||!Array.isArray(manifest.files))throw new Error('INVALID_TOOLKIT_MANIFEST');
+  if(manifest.format!=='mortal-toolkit-sha256-v1'||!['bootstrap','mortal-s42','mortal-s42-onnx','yuchen-582500'].includes(manifest.profile)||!Array.isArray(manifest.files))throw new Error('INVALID_TOOLKIT_MANIFEST');
   if(manifest.nodeRuntime?.version!==nodeLock.version||manifest.nodeRuntime?.archiveSha256!==nodeLock.archive.sha256)throw new Error('NODE_RUNTIME_LOCK_MISMATCH');
   await verifyRuntime(path.join(root,'runtime'));
   const seen=new Set();

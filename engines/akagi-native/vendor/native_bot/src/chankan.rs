@@ -170,6 +170,27 @@ pub fn open_on_kakan_3p(state: &mut GameState3P, kan_actor: u8, pai: &str, seat:
     true
 }
 
+/// Local MJSoul rule patch (3-player): closed-kan robbing is kokushi-only.
+pub fn open_on_ankan_3p(state: &mut GameState3P, actor: u8, pai: &str, seat: u8) -> bool {
+    if !state.rule.allows_ron_on_ankan_for_kokushi_musou || actor == seat || seat >= 3 { return false; }
+    let Some(tile) = mjai_to_tid(pai) else { return false; };
+    let us = &state.players[seat as usize];
+    let calc = HandEvaluator3P::new(us.hand.clone(), us.melds.clone());
+    let waits = calc.get_waits_u8();
+    if us.missed_agari_doujun || us.missed_agari_riichi ||
+        us.discards.iter().any(|&d| waits.contains(&(d / 4))) { return false; }
+    let cond = Conditions { tsumo: false, chankan: true,
+        player_wind: Wind::from((seat + 3 - state.oya) % 3),
+        round_wind: Wind::from(state.round_wind), is_sanma: true, num_players: 3, ..Default::default() };
+    let res = calc.calc(tile, state.wall.dora_indicators.clone(), vec![], Some(cond));
+    if !res.is_win || !(res.yaku.contains(&42) || res.yaku.contains(&49)) { return false; }
+    state.current_claims.insert(seat, vec![Action::new(ActionType::Ron, Some(tile), vec![], Some(seat))]);
+    state.phase = Phase::WaitResponse;
+    state.active_players = vec![seat];
+    state.last_discard = Some((actor, tile));
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

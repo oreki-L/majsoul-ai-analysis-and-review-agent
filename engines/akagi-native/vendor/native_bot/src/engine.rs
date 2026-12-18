@@ -170,7 +170,11 @@ impl Engine {
                 let logits = model.forward_logits(&obs)?;
                 Ok((obs, crate::action_codec::legal_mask(&legal, 4), logits))
             }
-            _ => anyhow::bail!("UNSUPPORTED_PLAYERS"),
+            Backend::Three { state, model } => {
+                let (obs, legal) = obs_and_legal_3p(state, self.seat);
+                let logits = model.forward_logits(&obs)?;
+                Ok((obs, crate::action_codec::legal_mask(&legal, 3), logits))
+            }
         }
     }
 
@@ -216,6 +220,45 @@ impl Engine {
             if matches!(&ev, MjaiEvent::Tsumo { actor, .. } | MjaiEvent::Chi {actor,..} | MjaiEvent::Pon {actor,..} | MjaiEvent::Kan {actor,..} if *actor == self.seat as usize) {
                 state.players[self.seat as usize].missed_agari_doujun = false;
             }
+        } else if let Backend::Three { state, .. } = &mut self.backend {
+            match &ev {
+                MjaiEvent::Tsumo {actor,..} => {
+                    state.is_rinshan_flag = self.replay_kan_draw.take() == Some(*actor as u8);
+                    state.is_after_kan = state.is_rinshan_flag;
+                    state.players[*actor].missed_agari_doujun = false;
+                }
+                MjaiEvent::Pon {actor,..} | MjaiEvent::Kan {actor,..}
+                | MjaiEvent::Ankan {actor,..} | MjaiEvent::Kakan {actor,..} | MjaiEvent::Kita {actor} => {
+                    state.is_first_turn = false;
+                    for p in &mut state.players {p.ippatsu_cycle=false;}
+                    state.players[*actor].missed_agari_doujun=false;
+                    if matches!(&ev,MjaiEvent::Kan{..}|MjaiEvent::Ankan{..}|MjaiEvent::Kakan{..}|MjaiEvent::Kita{..}) {
+                        self.replay_kan_draw=Some(*actor as u8);
+                    }
+                }
+                MjaiEvent::Dahai {actor,..} => {
+                    state.is_rinshan_flag=false; state.is_after_kan=false;
+                    state.players[*actor].ippatsu_cycle=false;
+                    state.players[*actor].missed_agari_doujun=false;
+                    if state.players[*actor].riichi_stage && state.is_first_turn {
+                        state.players[*actor].double_riichi_declared=true;
+                    }
+                }
+                MjaiEvent::ReachAccepted {actor} => {state.players[*actor].ippatsu_cycle=true;}
+                _=>{}
+            }
+            let advances = matches!(&ev, MjaiEvent::Tsumo {..} | MjaiEvent::Dahai {..}
+                | MjaiEvent::Pon {..} | MjaiEvent::Kan {..}
+                | MjaiEvent::Kakan {..} | MjaiEvent::Ankan {..} | MjaiEvent::Kita {..});
+            if advances && self.replay_claim_pending {
+                let p = &mut state.players[self.seat as usize];
+                p.missed_agari_doujun = true;
+                if p.riichi_declared { p.missed_agari_riichi = true; }
+            }
+            if advances { self.replay_claim_pending = false; }
+            if matches!(&ev, MjaiEvent::Tsumo { actor, .. } | MjaiEvent::Pon {actor,..} | MjaiEvent::Kan {actor,..} | MjaiEvent::Kita {actor} if *actor == self.seat as usize) {
+                state.players[self.seat as usize].missed_agari_doujun = false;
+            }
         }
         let ankan = match &ev {
             MjaiEvent::Ankan { actor, consumed } if *actor != self.seat as usize =>
@@ -240,6 +283,21 @@ impl Engine {
                 && state.phase == riichienv_core::action::Phase::WaitResponse {
                 self.replay_claim_pending = true;
             }
+        } else if let Backend::Three { state, .. } = &mut self.backend {
+            if let Some((actor, pai)) = ankan {
+                crate::chankan::open_on_ankan_3p(state, actor, &pai, self.seat);
+            }
+            if state.players.iter().map(|p|p.discards.len()).sum::<usize>()>=3 {state.is_first_turn=false;}
+            if let Some((actor,pai)) = discarded {
+                use riichienv_core::state_3p::legal_actions::GameState3PLegalActions;
+                if let Some(tile) = riichienv_core::parser::mjai_to_tid(&pai) {
+                    let (claims, missed_shape) = state._get_claim_actions_for_player(self.seat,actor,tile);
+                    self.replay_claim_pending = missed_shape || claims.iter().any(|a|a.action_type==ActionType::Ron);
+                }
+            } else if state.current_claims.get(&self.seat).map_or(false,|xs|xs.iter().any(|a|a.action_type==ActionType::Ron))
+                && state.phase == riichienv_core::action::Phase::WaitResponse {
+                self.replay_claim_pending = true;
+            }
         }
     }
 
@@ -249,12 +307,17 @@ impl Engine {
             Backend::Four {state,..} => state.players[self.seat as usize].melds.iter()
                 .find(|m|m.meld_type==riichienv_core::types::MeldType::Pon && m.tiles[0]/4==tid/4)
                 .map(|m|m.tiles.iter().map(|&t|tid_to_mjai(t)).collect()),
-            _=>None
+            Backend::Three {state,..} => state.players[self.seat as usize].melds.iter()
+                .find(|m|m.meld_type==riichienv_core::types::MeldType::Pon && m.tiles[0]/4==tid/4)
+                .map(|m|m.tiles.iter().map(|&t|tid_to_mjai(t)).collect()),
         }
     }
 
     pub fn drawn_tile_mjai(&self) -> Option<String> {
-        match &self.backend { Backend::Four {state,..} => state.drawn_tile.map(tid_to_mjai), _=>None }
+        match &self.backend {
+            Backend::Four {state,..} => state.drawn_tile.map(tid_to_mjai),
+            Backend::Three {state,..} => state.drawn_tile.map(tid_to_mjai),
+        }
     }
 
     pub fn seat(&self) -> u8 {

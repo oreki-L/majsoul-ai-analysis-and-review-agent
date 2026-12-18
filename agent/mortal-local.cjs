@@ -11,8 +11,9 @@ const { createEngineServer } = require('./engine-server.cjs');
 const { sampleRequest } = require('./mortal-sample.cjs');
 const hash = data => crypto.createHash('sha256').update(data).digest('hex');
 function runtimeConfig({ dir, python, profile = source.profile }) {
-  sourceForProfile(profile);
-  return { command: python || path.resolve(dir, 'python/python.exe'), args: ['-B', '-I', path.join(__dirname, 'mortal-worker.py'), '--dir', path.resolve(dir), '--profile', profile], profile };
+  const selected = sourceForProfile(profile);
+  const worker = selected.runtimeBackend === 'onnxruntime' ? 'mortal-onnx-worker.py' : 'mortal-worker.py';
+  return { command: python || path.resolve(dir, 'python/python.exe'), args: ['-B', '-I', path.join(__dirname, worker), '--dir', path.resolve(dir), '--profile', profile], profile };
 }
 async function verifyFiles(dir, profile = source.profile) {
   const source = sourceForProfile(profile);
@@ -80,9 +81,9 @@ async function check(options, keep = false) {
   if (!keep) await runner.close();
 }
 async function main(argv) {
-  const args = [...argv], mode = args.shift(), options = { port: 17342, profile: 'voidshine-298k' };
+  const args = [...argv], mode = args.shift(), options = { port: 17342, profile: 'mortal-s42' };
   if (!mode || mode === '--help') {
-    console.log('Usage: npm run engine:mortal -- catalog\n       npm run engine:mortal -- setup|check|serve --profile voidshine-298k|yuchen-582500 --dir DIR [--python PYTHON_EXE] [--port 17342]\nInstall/remove management: npm run engine:manager -- --toolkit DIR --root INSTALL_ROOT\nExplicit opt-in only. No model/environment downloads during install/build/test. serve prints a local bearer token.'); return;
+    console.log('Usage: npm run engine:mortal -- catalog\n       npm run engine:mortal -- setup|check|serve --profile mortal-s42-onnx|mortal-s42|yuchen-582500 --dir DIR [--python PYTHON_EXE] [--port 17342]\nInstall/remove management: npm run engine:manager -- --toolkit DIR --root INSTALL_ROOT\nExplicit opt-in only. No model/environment downloads during install/build/test. serve prints a local bearer token.'); return;
   }
   if (mode === 'catalog') { console.log(JSON.stringify(catalog)); return; }
   if (!['setup', 'check', 'serve'].includes(mode)) throw new Error('INVALID_COMMAND');

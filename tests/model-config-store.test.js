@@ -44,7 +44,7 @@ test('store destructive operations cancel queued saves and overwrite writes alre
 });
 
 
-test('fourth preset augments saved profiles without rewriting active credentials, custom fields or historical identity', async () => {
+test('preset catalog migrates saved profiles, retires akagi-v2/voidshine-298k safely, and preserves active credentials', async () => {
   const saved = { version: 1, activeId: 'my-local', profiles: [
     { id: 'my-local', name: 'Local', config: { provider: 'mjai', enabled: true, endpoint: 'http://localhost:9000/analyze', apiKey: 'LOCAL', engineProfile: 'custom', extra: 9 } },
     { id: 'akagi-v2', config: { apiKey: 'V2', endpoint: 'http://localhost:9001/analyze' } },
@@ -54,10 +54,23 @@ test('fourth preset augments saved profiles without rewriting active credentials
     analysisProviders: { chat: { provider: 'chat', apiKey: 'CHAT' } }, decisionDiscussionsV1: { identity: { model: 'old-native', runtime: 'original-build' } } };
   const { store, data, writes } = setup(initial), state = await store.load();
   assert.equal(writes.length, 0); assert.equal(state.engineProfiles.activeId, 'my-local');
-  assert.deepEqual(state.engineProfiles.profiles.slice(0, 4), saved.profiles);
+  assert.equal(state.engineProfiles.profiles.some(p => p.id === 'akagi-v2' || p.id === 'voidshine-298k'), false);
+  assert.equal(state.engineProfiles.profiles.find(p => p.id === 'my-local').config.apiKey, 'LOCAL');
+  assert.equal(state.engineProfiles.profiles.find(p => p.id === 'yuchen-582500').config.apiKey, 'YUCHEN');
+  const s42Onnx = state.engineProfiles.profiles.find(p => p.id === 'mortal-s42-onnx');
+  assert.equal(s42Onnx.config.endpoint, 'http://127.0.0.1:17346/analyze'); assert.equal(s42Onnx.config.enabled, false);
+  const s42 = state.engineProfiles.profiles.find(p => p.id === 'mortal-s42');
+  assert.equal(s42.config.endpoint, 'http://127.0.0.1:17342/analyze'); assert.equal(s42.config.enabled, false);
   const v3 = state.engineProfiles.profiles.find(p => p.id === 'akagi-v3-native');
   assert.equal(v3.config.endpoint, 'http://127.0.0.1:17345/analyze'); assert.equal(v3.config.enabled, false); assert.equal(v3.config.apiKey, '');
   const again = Store.engineProfiles({ mjaiEngineProfilesV1: state.engineProfiles });
   assert.equal(again.profiles.filter(p => p.id === v3.id).length, 1);
   assert.deepEqual(data, initial);
+
+  // Retired active profile with credentials falls back to legacy; without credentials falls back to default.
+  const retiredWithKey = Store.engineProfiles({ mjaiEngineProfilesV1: { version: 1, activeId: 'voidshine-298k', profiles: [{ id: 'voidshine-298k', config: { provider: 'mjai', apiKey: 'KEEP_OLD', endpoint: 'http://127.0.0.1:17342/analyze', enabled: true } }] } });
+  assert.equal(retiredWithKey.activeId, 'legacy');
+  assert.equal(retiredWithKey.profiles.find(p => p.id === 'legacy').config.apiKey, 'KEEP_OLD');
+  const retiredEmpty = Store.engineProfiles({ mjaiEngineProfilesV1: { version: 1, activeId: 'akagi-v2', profiles: [{ id: 'akagi-v2', config: { provider: 'mjai', apiKey: '', endpoint: 'http://127.0.0.1:17341/analyze', enabled: false } }] } });
+  assert.equal(retiredEmpty.activeId, 'mortal-s42-onnx');
 });

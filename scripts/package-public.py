@@ -25,6 +25,7 @@ NATIVE_SOURCE_FILES = [
         'mjai_compat', 'model', 'obs', 'replay', 'tiles']],
     'vendor/native_bot/tests/engine_replay.rs', 'vendor/native_bot/tests/parity.rs',
     'vendor/native_bot/tests/fixtures/parity_4p.json',
+    'vendor/native_bot/tests/fixtures/parity_3p.json',
 ]
 SECRET_PATTERNS = [
     rb'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----',
@@ -61,7 +62,7 @@ def allowed_files():
     for path in files:
         if not path.is_file() or path.is_symlink() or not inside(path.resolve(), ROOT):
             raise ValueError('Missing or invalid source file: ' + str(path.relative_to(ROOT)))
-        if path.suffix.lower() in {'.zip', '.har', '.jsonl', '.pem', '.key', '.log', '.exe', '.dll', '.pyd', '.pth', '.safetensors'} or path.name.startswith('.env'):
+        if path.suffix.lower() in {'.zip', '.har', '.jsonl', '.pem', '.key', '.log', '.exe', '.dll', '.pyd', '.pth', '.safetensors', '.onnx'} or path.name.startswith('.env'):
             raise ValueError('Private or generated file type: ' + path.relative_to(ROOT).as_posix())
         data = path.read_bytes()
         if any(re.search(pattern, data) for pattern in SECRET_PATTERNS):

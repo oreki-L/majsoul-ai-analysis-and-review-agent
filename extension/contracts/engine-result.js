@@ -4,16 +4,20 @@
   const canonical = tile => typeof tile === 'string' && /^0[mps]$/.test(tile) ? '5' + tile[1] : tile;
   const fail = () => { throw new Error('专业引擎结果无效或当前动作不受支持。'); };
   function checkIdentity(raw, profile) {
-    if (!['voidshine-298k', 'yuchen-582500', 'akagi-v2', 'akagi-v3-native'].includes(profile)) return;
+    if (!['mortal-s42-onnx', 'mortal-s42', 'yuchen-582500', 'akagi-v3-native', 'akagi-v3-native-3p', 'hakugin-v8-3p-replay'].includes(profile)) return;
     const identity = raw?.identity;
     // Native runtime must be pinned to a verified binary build before results are accepted.
-    const expected = profile === 'akagi-v3-native'
+    const expected = profile === 'hakugin-v8-3p-replay'
+      ? { model: 'hakugin-v8-boost1b-replay', checkpoint: 'c27e0a7fee26574a356437be8bee38cbdebe297a496de0f371c766d1c4e3d29b', sourceCommit: '7fe7ee2b111d193e69e25392de209480424180e1', modelRevision: '7fe7ee2b111d193e69e25392de209480424180e1', runtime: 'win64-py3119-torch270cpu-hakugin-v8-6809ce0dadb92a73' }
+      : profile === 'akagi-v3-native-3p'
+      ? { model: 'akagi-v3-native-3p', checkpoint: '4f858939577d0fadd23ca484224ba77e6e1890c898c7b74b350915924d90a895', sourceCommit: '1fb16453ae0b7b0a820510ea1d3dbd01b6939082', runtime: 'akagi-native-3p-win64-cpu-jsonl-v1-p2-4ddc3e9c6785cf4d' }
+      : profile === 'akagi-v3-native'
       ? { model: 'akagi-v3-native', checkpoint: '33c20aaba3f349ef689df73b726224804dc4aaff99922093d8f30cc38d709a1d', sourceCommit: '1fb16453ae0b7b0a820510ea1d3dbd01b6939082', runtime: 'akagi-native-win64-cpu-jsonl-v1-p1-b91639e5b6154ce9' }
-      : profile === 'yuchen-582500'
-      ? { model: 'Yuchen1457-mortal-v4-582500', checkpoint: '738e0d6e3c0ce9671629554ad39abd147d2ffbac676e80b194c83f2acc0fea20', sourceCommit: '0cff2b52982be5b1163aa9a62fb01f03ce91e0d2', modelRevision: '7386c9f5c751a3ea75efea99737cef5a5ef950f1' }
-      : profile === 'voidshine-298k'
-      ? { model: 'VoidShine-mortal-v4-298k', checkpoint: 'bfb3a6c072aa0bfd4171a9cdc77cb6c02ae42cde920843f9e5784394f23447d8', sourceCommit: '0cff2b52982be5b1163aa9a62fb01f03ce91e0d2', modelRevision: 'dbbea7e3d34f99ec43fc4834ab7f2aaaed70b6ee' }
-      : { model: 'akagi-v2-weak-mortal-windows-py311', checkpoint: 'e94dc90bc3aaf412b0270d670660d7fe55c9d33b14419f97caf42fe77c01456f', sourceCommit: '91cc2993e4e3682248d33d73d93afe055040e700' };
+      : profile === 'mortal-s42-onnx'
+      ? { model: 'xzhe121-Mortal-S42-onnx', checkpoint: '30381bf21389e2d25d3edf48fed11bf772336ef3daeee67d1bdae7fb9dd30cb4', sourceCommit: '0cff2b52982be5b1163aa9a62fb01f03ce91e0d2', modelRevision: '2f7ad48bc29dadd9805b1897f3c5b97b76c0d41a' }
+      : profile === 'mortal-s42'
+      ? { model: 'haor-Mortal-S42', checkpoint: 'e5f6955b6f19007fd65315e53291b36994493046bc118b991b959e9dc596d660', sourceCommit: '0cff2b52982be5b1163aa9a62fb01f03ce91e0d2', modelRevision: '524981f21a929e3c3b269f65af79b84163bd02ca' }
+      : { model: 'Yuchen1457-mortal-v4-582500', checkpoint: '738e0d6e3c0ce9671629554ad39abd147d2ffbac676e80b194c83f2acc0fea20', sourceCommit: '0cff2b52982be5b1163aa9a62fb01f03ce91e0d2', modelRevision: '7386c9f5c751a3ea75efea99737cef5a5ef950f1' };
     if (!identity || Object.entries(expected).some(([k, v]) => identity[k] !== v) || typeof identity.runtime !== 'string' || !identity.runtime) throw new Error('本地引擎身份与所选配置不符，未保存建议或启动解释。');
   }
   const fromMjai = value => {
@@ -39,7 +43,7 @@
   function validateResult(raw, { snapshot, request, localAnalysis }) {
     bounded(raw);
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !raw.action || typeof raw.action !== 'object' || Array.isArray(raw.action)) fail();
-    const a = raw.action, seat = snapshot.selfSeat, efficiency = localAnalysis.efficiency;
+    const a = raw.action, seat = snapshot.selfSeat, players = snapshot.playerCount === 3 ? 3 : 4, efficiency = localAnalysis.efficiency;
     if (raw.followUp != null && a.type !== 'reach') fail();
     for (const meta of [raw.meta, a.meta]) {
       if (meta?.q_values !== undefined && (!Array.isArray(meta.q_values) || meta.q_values.some(q => typeof q !== 'number' || !Number.isFinite(q)))) fail();
@@ -73,7 +77,7 @@
       reasons.push('专业引擎建议弃牌，已通过当前手牌与本地合法候选校验。');
     } else if (a.type === 'reach') {
       if (a.actor !== seat || !turn || last.type !== 'tsumo' || own.riichi !== false || own.melds.some(m => m.type !== 3) ||
-          !(snapshot.game.scores[seat] >= 1000) || !(snapshot.game.remaining >= 4) ||
+          !(snapshot.game.scores[seat] >= 1000) || !(snapshot.game.remaining >= players) ||
           !efficiency.candidates.some(c => c.shanten === 0 && legalDiscard(c.tile))) fail();
       action = { type: 'reach', actor: seat };
       if (raw.followUp !== undefined && raw.followUp !== null) {
@@ -84,7 +88,13 @@
         reasons.push('专业引擎建议宣告立直；尚未返回可确定的立直弃牌，具体弃牌为空。');
         limitations.push('立直宣告与弃牌是两个动作，需用户确认具体弃牌。');
       }
+    } else if (a.type === 'nukidora') {
+      if (players !== 3 || a.actor !== seat || a.pai !== 'N' || context.phase !== 'draw' || last?.actor !== seat || snapshot.game.remaining <= 0 || !snapshot.selfHand.includes('4z')) fail();
+      if (own.riichi === true && snapshot.selfDrawnTile !== '4z') fail();
+      action = { type: 'nukidora', actor: seat, pai: 'N' };
+      reasons.push('专业引擎建议拔北（北宝牌），已核对手牌含北风且牌山可补牌。');
     } else if (['chi', 'pon', 'daiminkan'].includes(a.type)) {
+      if (players === 3 && a.type === 'chi') fail();
       if (a.actor !== seat || own.riichi !== false || context.phase !== 'response' || last?.type !== 'dahai' || last.actor === seat || a.target !== last.actor || a.pai !== last.pai || snapshot.game.remaining <= 0) fail();
       const count = a.type === 'daiminkan' ? 3 : 2;
       if (!Array.isArray(a.consumed) || a.consumed.length !== count) fail();
@@ -125,7 +135,8 @@
       reasons.push('和牌形状已由本地验证，役与振听资格依据同一步游戏操作提示。');
     } else if (a.type === 'none') {
       if (a.actor !== undefined && a.actor !== seat) fail();
-      if (!last || !['response', 'kan-response'].includes(context.phase) || !['dahai', 'kakan', 'ankan'].includes(last.type) || last.actor === seat) fail();
+      const allowedTriggers = players === 3 ? ['dahai', 'kakan', 'ankan', 'nukidora'] : ['dahai', 'kakan', 'ankan'];
+      if (!last || !['response', 'kan-response'].includes(context.phase) || !allowedTriggers.includes(last.type) || last.actor === seat) fail();
       action = { type: 'none', actor: seat };
       reasons.push('专业引擎建议跳过当前响应。');
     } else fail();

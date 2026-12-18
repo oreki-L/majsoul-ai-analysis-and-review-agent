@@ -1,0 +1,82 @@
+{
+  "profile": "hakugin-v8-3p-replay",
+  "protocol": "hakugin-v8-worker-v1",
+  "model": "hakugin-v8-boost1b-replay",
+  "modelRevision": "7fe7ee2b111d193e69e25392de209480424180e1",
+  "releaseTag": "v1.0.0",
+  "repository": "https://github.com/Nagarashima/sanma-mahjong-ai-hakugin",
+  "sourceCommit": "7fe7ee2b111d193e69e25392de209480424180e1",
+  "runtimeKind": "python",
+  "runtimeBackend": "pytorch",
+  "playerCount": 3,
+  "replayOnly": true,
+  "defaultPort": 17348,
+  "weightAsset": "hakugin-v8-boost1b-best.pth",
+  "license": "CC-BY-NC-SA 4.0 (weights); AGPL-3.0-or-later (libriichi/mortal); MIT (local wrapper)",
+  "fairPlayNotice": "Post-game replay review and study ONLY. Real-time online assistance is strictly prohibited.",
+  "scope": "仅限三人麻将（三麻）牌谱复盘（Replay-Only）；严禁用于实时对局；Windows x64 CPU",
+  "runtime": {
+    "python": "3.11.9",
+    "torch": "2.7.0+cpu",
+    "numpy": "1.26.2",
+    "threads": 1
+  },
+  "native": {
+    "abi": "cp311-win_amd64",
+    "rust": "1.99.1",
+    "features": ["pymod"],
+    "sha256": "6809ce0dadb92a73ea204bc3bf32d8ae81a1687da9959606afdebddebc1d9bfb",
+    "size": 4853248,
+    "cargoLockSha256": "85d177df84a16105cb49b9dc052f1718ecdc52f9ec22dfc90b1aa80ac4e7c953",
+    "url": "https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/native-hakugin-v8-libriichi-6809ce0dadb92a73/libriichi.pyd",
+    "buildUrl": "https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/native-hakugin-v8-libriichi-6809ce0dadb92a73/libriichi-build.json",
+    "buildSha256": "781f82bee4983a529a6f203b745be5c2c4c9cd4463b404fb014ed1d58d68945e",
+    "buildSize": 654,
+    "sourceArchiveUrl": "https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/native-hakugin-v8-libriichi-6809ce0dadb92a73/hakugin-v8-libriichi-sources-6809ce0dadb92a73.zip",
+    "sourceArchiveSha256": "dcd243c25aeb423ab3998e9e889e6a6ab0624781e2923f5971e91fb8d4140819"
+  },
+  "files": [
+    {
+      "name": "hakugin-v8-boost1b-best.pth",
+      "role": "weights",
+      "url": "https://github.com/Nagarashima/sanma-mahjong-ai-hakugin/releases/download/v1.0.0/hakugin-v8-boost1b-best.pth",
+      "sha256": "c27e0a7fee26574a356437be8bee38cbdebe297a496de0f371c766d1c4e3d29b",
+      "size": 99873963
+    },
+    {
+      "name": "model.py",
+      "upstream": "mortal/model.py",
+      "url": "https://raw.githubusercontent.com/Nagarashima/sanma-mahjong-ai-hakugin/7fe7ee2b111d193e69e25392de209480424180e1/mortal/model.py",
+      "sha256": "3347446e2c42a2617db0a56976cbf7155ddbf80b24c74084f87e07c62f5de401",
+      "size": 18728
+    },
+    {
+      "name": "model_v8.py",
+      "upstream": "mortal/model_v8.py",
+      "url": "https://raw.githubusercontent.com/Nagarashima/sanma-mahjong-ai-hakugin/7fe7ee2b111d193e69e25392de209480424180e1/mortal/model_v8.py",
+      "sha256": "466a16bae7fe4abf9d3a4954e4034d2daa21011b0acc073e6e88e6123bdf1b0c",
+      "size": 23260
+    },
+    {
+      "name": "engine.py",
+      "upstream": "mortal/engine.py",
+      "url": "https://raw.githubusercontent.com/Nagarashima/sanma-mahjong-ai-hakugin/7fe7ee2b111d193e69e25392de209480424180e1/mortal/engine.py",
+      "sha256": "661d643ebc56327b6a6fa3f9ad60dbb827de2e4f1c06dd7506e3ae1df9856575",
+      "size": 4956
+    },
+    {
+      "name": "LICENSE",
+      "upstream": "LICENSE",
+      "url": "https://raw.githubusercontent.com/Nagarashima/sanma-mahjong-ai-hakugin/7fe7ee2b111d193e69e25392de209480424180e1/LICENSE",
+      "sha256": "e0eedba615d5cd1b986afb6c5b3a4b1ae33713e7e9dc74d19daec5e3221f9d2e",
+      "size": 35184
+    },
+    {
+      "name": "NOTICE.md",
+      "upstream": "NOTICE.md",
+      "url": "https://raw.githubusercontent.com/Nagarashima/sanma-mahjong-ai-hakugin/7fe7ee2b111d193e69e25392de209480424180e1/NOTICE.md",
+      "sha256": "7636ef0dcf1d7485eed8ce9170e623a1c35fc4ee59d6114351aaf04ceaaffccc",
+      "size": 4914
+    }
+  ]
+}

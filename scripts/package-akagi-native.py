@@ -11,10 +11,14 @@ def zip_tree(root,dest):
             if p.is_file():
                 info=zipfile.ZipInfo(p.relative_to(root).as_posix(),(2026,11,4,0,0,0));info.compress_type=zipfile.ZIP_DEFLATED;info.external_attr=0o644<<16;z.writestr(info,p.read_bytes())
 def main():
-    a=argparse.ArgumentParser();a.add_argument('--evidence',required=True);a.add_argument('--upstream',required=True);a.add_argument('--rust-root',required=True);args=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('--evidence',required=True);a.add_argument('--upstream',required=True);a.add_argument('--rust-root',required=True);a.add_argument('--players',type=int,choices=[3,4],default=4);args=a.parse_args()
     workspace=Path(__file__).resolve().parents[1];evidence=Path(args.evidence).resolve();up=Path(args.upstream).resolve();rust=Path(args.rust_root).resolve()
     if (workspace/'research/evidence').resolve() not in [evidence,*evidence.parents]: raise ValueError('evidence path outside workspace research/evidence')
-    binary=evidence/'target/release/akagi-native.exe';binary_sha=sha(binary);build='akagi-native-win64-cpu-jsonl-v1-p1-'+binary_sha[:16];family='akagi-v3-win64-cpu-jsonl-v1-p1-'+binary_sha[:16]
+    binary=evidence/'target/release/akagi-native.exe';binary_sha=sha(binary)
+    if args.players == 3:
+        build='akagi-native-3p-win64-cpu-jsonl-v1-p2-'+binary_sha[:16];family='akagi-v3-3p-win64-cpu-jsonl-v1-p2-'+binary_sha[:16];patch_rev='p2'
+    else:
+        build='akagi-native-win64-cpu-jsonl-v1-p1-'+binary_sha[:16];family='akagi-v3-win64-cpu-jsonl-v1-p1-'+binary_sha[:16];patch_rev='p1'
     package=evidence/family;package.mkdir(exist_ok=False);src=package/'source';src.mkdir();runtime=package/'runtime';runtime.mkdir();shutil.copyfile(binary,runtime/'akagi-native.exe')
     engine=workspace/'engines/akagi-native';files=[engine/'Cargo.toml',engine/'Cargo.lock',*sorted((engine/'src').glob('*.rs')),engine/'vendor/LICENSE.txt',engine/'vendor/NOTICE',engine/'vendor/native_bot/Cargo.toml',engine/'vendor/native_bot/Cargo.lock',engine/'vendor/native_bot/README.md',*sorted((engine/'vendor/native_bot/src').glob('*.rs')),*sorted((engine/'vendor/native_bot/tests').glob('*.rs')),*sorted((engine/'vendor/native_bot/tests/fixtures').glob('*.json'))]
     files += [workspace/'LICENSE',workspace/'scripts/build-akagi-native.ps1',workspace/'scripts/akagi-native-official-reference.rs',workspace/'scripts/validate-akagi-native.cjs',workspace/'scripts/package-akagi-native.py']
@@ -27,7 +31,7 @@ def main():
         if rel and rel.startswith('vendor/native_bot/'): original=up/rel[len('vendor/'):]
         elif rel=='vendor/LICENSE.txt':original=up/'LICENSE.txt'
         elif rel=='vendor/NOTICE':original=up/'NOTICE'
-        if rel=='vendor/native_bot/tests/fixtures/parity_4p.json': original=up/'native_bot/weights/parity_4p.json'
+        if rel in ('vendor/native_bot/tests/fixtures/parity_4p.json', 'vendor/native_bot/tests/fixtures/parity_3p.json'): original=up/'native_bot/weights'/Path(rel).name
         if original and original.exists():
             changed=sha(p)!=sha(original);records.append({'path':str(original.relative_to(up)).replace('\\','/'),'upstreamSha256':sha(original),'localPath':p.relative_to(workspace).as_posix(),'localSha256':sha(p),'modified':changed})
             if changed:
@@ -62,8 +66,9 @@ def main():
         if original.exists():shutil.copyfile(original,rtlic/name)
     # Dependency licenses are also available alongside every vendored dependency in sources.zip.
     dump(licensing/'DEPENDENCIES.json',{'packages':deps});shutil.copyfile(evidence/'pe-imports.txt',runtime/'pe-imports.txt')
-    dump(runtime/'BUILD.json',{'buildId':build,'binarySha256':binary_sha,'upstreamCommit':'1fb16453ae0b7b0a820510ea1d3dbd01b6939082','rust':'1.99.1','target':'x86_64-pc-windows-gnu','cpu':'generic x86-64; runtime-dispatched library kernels','linker':'bundled rust-lld; ld.lld; link-self-contained=yes','weightsEmbedded':False,'protocol':'akagi-native-worker-v1','patchRevision':'p1','cargoLockSha256':sha(engine/'Cargo.lock'),'windowsSystemDlls':['api-ms-win-core-synch-l1-2-0.dll','KERNEL32.dll','msvcrt.dll','ntdll.dll','USERENV.dll','WS2_32.dll','bcryptprimitives.dll']})
-    source_json=json.loads((workspace/'agent/akagi-native-source.json').read_text(encoding='utf8'));source_json['runtime']={'id':family,'buildId':build,'executable':'akagi-native.exe','archive':None,'files':[{'name':'akagi-native.exe','sha256':binary_sha,'size':binary.stat().st_size}]};dump(src/'MODEL-SOURCE.json',source_json)
+    dump(runtime/'BUILD.json',{'buildId':build,'binarySha256':binary_sha,'upstreamCommit':'1fb16453ae0b7b0a820510ea1d3dbd01b6939082','rust':'1.99.1','target':'x86_64-pc-windows-gnu','players':args.players,'cpu':'generic x86-64; runtime-dispatched library kernels','linker':'bundled rust-lld; ld.lld; link-self-contained=yes','weightsEmbedded':False,'protocol':'akagi-native-worker-v1','patchRevision':patch_rev,'cargoLockSha256':sha(engine/'Cargo.lock'),'windowsSystemDlls':['api-ms-win-core-synch-l1-2-0.dll','KERNEL32.dll','msvcrt.dll','ntdll.dll','USERENV.dll','WS2_32.dll','bcryptprimitives.dll']})
+    source_file = workspace/('agent/akagi-native-3p-source.json' if args.players == 3 and (workspace/'agent/akagi-native-3p-source.json').exists() else 'agent/akagi-native-source.json')
+    source_json=json.loads(source_file.read_text(encoding='utf8'));source_json['runtime']={'id':family,'buildId':build,'executable':'akagi-native.exe','archive':None,'files':[{'name':'akagi-native.exe','sha256':binary_sha,'size':binary.stat().st_size}]};dump(src/'MODEL-SOURCE.json',source_json)
     source_zip=runtime/'sources.zip';zip_tree(src,source_zip)
     # Scan the complete binary for exact weight payloads, not just file names.
     weights=up/'native_bot/weights'

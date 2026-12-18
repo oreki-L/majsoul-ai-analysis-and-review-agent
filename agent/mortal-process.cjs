@@ -55,11 +55,16 @@ async function killTree(child) {
   }
 }
 
+function expectedRuntimeId(source) {
+  const prefix = source.runtimeBackend === 'onnxruntime' ? 'win64-py3119-ort1320cpu-np1262-' : 'win64-py3119-torch270cpu-np1262-';
+  return prefix + source.native.sha256.slice(0, 16);
+}
+
 function validateIdentity(identity, profile = source.profile) {
   const source = sourceForProfile(profile);
   if (!identity || identity.model !== source.model || identity.checkpoint !== source.files[0].sha256 ||
       identity.modelRevision !== source.modelRevision || identity.sourceCommit !== source.sourceCommit ||
-      identity.runtime !== 'win64-py3119-torch270cpu-np1262-' + source.native.sha256.slice(0,16)) throw fail('IDENTITY_MISMATCH');
+      identity.runtime !== expectedRuntimeId(source)) throw fail('IDENTITY_MISMATCH');
   return Object.freeze({ ...identity });
 }
 
@@ -136,6 +141,7 @@ function createMortalRunner({ command, args, profile = source.profile, timeoutMs
     get ready() { return !!identity && !stopping; },
     async infer(raw, { signal } = {}) {
       const request = Mjai.validateRequest(raw);
+      if (request.format !== 'majsoul-mjai-v1') throw fail('PLAYER_COUNT_MISMATCH');
       if (signal?.aborted) throw fail('ABORTED');
       if (!identity || stopping || closed) throw fail('UNAVAILABLE');
       if (pending) throw fail('BUSY');

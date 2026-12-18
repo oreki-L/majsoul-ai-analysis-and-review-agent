@@ -58,7 +58,7 @@ test('native install downloads only its runtime and weight; reuse and delete pre
   assert.deepEqual(downloads, ['https://fixture.invalid/runtime', 'https://fixture.invalid/weights']);
   assert.equal((await installation.inspect(id)).installed, true);
   await installation.verifyRuntime(id);
-  const other = installation.modelDir('akagi-v2'); await fs.mkdir(other); await fs.writeFile(path.join(other, 'keep'), 'other-model');
+  const other = installation.modelDir('mortal-s42'); await fs.mkdir(other); await fs.writeFile(path.join(other, 'keep'), 'other-model');
   const runtime = installation.runtimeDir(id);
   assert.equal(JSON.parse(await fs.readFile(path.join(runtime, 'managed-runtime.json'))).format, 'managed-native-runtime-v1');
   await installation.remove(id);
@@ -72,7 +72,7 @@ test('native install downloads only its runtime and weight; reuse and delete pre
   const count = downloads.length;
   await assert.rejects(installation.install(id), /RUNTIME_INTEGRITY_FAILED/);
   assert.equal(downloads.length, count, 'damaged owned runtime must not trigger downloads or replacement');
-  await assert.rejects(installation.remove('akagi-v2'));
+  await assert.rejects(installation.remove('mortal-s42'));
 });
 test('native hash failure leaves no model or runtime and never falls back', windows, async t => {
   const { installation, source, downloads } = await fixture(t);

@@ -7,7 +7,7 @@
   function engineContext(value) {
     if (value?.format !== 'majsoul-engine-result-v1') return null;
     const action = raw => {
-      if (!raw || !['dahai', 'reach', 'none', 'chi', 'pon', 'daiminkan', 'ankan', 'kakan', 'hora'].includes(raw.type)) return null;
+      if (!raw || !['dahai', 'reach', 'none', 'chi', 'pon', 'daiminkan', 'ankan', 'kakan', 'hora', 'nukidora'].includes(raw.type)) return null;
       const clean = { type: raw.type };
       for (const key of ['actor', 'target']) if (Number.isInteger(raw[key]) && raw[key] >= 0 && raw[key] < 4) clean[key] = raw[key];
       const validTile = t => typeof t === 'string' && /^(?:[1-9][mps]|5[mps]r|[ESWNPFC])$/.test(t);

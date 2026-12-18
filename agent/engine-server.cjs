@@ -47,7 +47,10 @@ function createEngineServer({ runner, token = crypto.randomBytes(32).toString('h
         const result = await runner.infer(request, { signal: controller.signal });
         reply(200, { action: result.action, ...(result.followUp ? { followUp: result.followUp } : {}), ...(result.identity || identity ? { identity: result.identity || identity } : {}) });
       } finally { busy = false; }
-    } catch (error) { reply(error.code === 'UNSUPPORTED_TRAILING_ANNOUNCEMENT' ? 422 : 502, { error: error.code === 'UNSUPPORTED_TRAILING_ANNOUNCEMENT' ? 'UNSUPPORTED_TRAILING_ANNOUNCEMENT' : 'Engine request failed' }); }
+    } catch (error) {
+      const known = ['UNSUPPORTED_TRAILING_ANNOUNCEMENT', 'PLAYER_COUNT_MISMATCH', 'REPLAY_ONLY_MODEL_REFUSED'].includes(error.code);
+      reply(known ? 422 : 502, { error: known ? error.code : 'Engine request failed' });
+    }
   });
   server.requestTimeout = 30000;
   server.headersTimeout = 10000;

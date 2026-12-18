@@ -2,6 +2,7 @@ param(
   [Parameter(Mandatory=$true)][string]$RustBin,
   [string]$OutputDirectory = 'research/evidence/akagi-v3-implementation',
   [string]$Weights,
+  [string]$Weights3p,
   [switch]$Test
 )
 $ErrorActionPreference='Stop'
@@ -15,12 +16,12 @@ if (!(Test-Path -LiteralPath $lld)) {throw 'Rust GNU rust-lld.exe is required.'}
 $drive=$null
 foreach($letter in @('Z','Y','X','W','V','U','T','S')) { if(!(Test-Path ($letter+':/'))) { $drive=$letter;break } }
 if(!$drive){throw 'No temporary drive letter available for ASCII GNU build paths.'}
-$oldPath=$env:PATH;$oldCargo=$env:CARGO_HOME;$oldTarget=$env:CARGO_TARGET_DIR;$oldFlags=$env:RUSTFLAGS;$oldWeights=$env:AKAGI_WEIGHTS_PATH
+$oldPath=$env:PATH;$oldCargo=$env:CARGO_HOME;$oldTarget=$env:CARGO_TARGET_DIR;$oldFlags=$env:RUSTFLAGS;$oldWeights=$env:AKAGI_WEIGHTS_PATH;$oldWeights3p=$env:AKAGI_3P_WEIGHTS_PATH
 try {
   & subst ($drive+':') $workspace
   if($LASTEXITCODE){throw 'Temporary build mapping failed.'}
   $mapped=$drive+':/'
-  $relative=[IO.Path]::GetRelativePath($workspace,$resolvedOutput).Replace('\','/')
+  $relative=$resolvedOutput.Substring($workspace.Length).TrimStart('\','/').Replace('\','/')
   $env:PATH=$rust+';'+$oldPath
   $env:CARGO_HOME=$mapped+$relative+'/cargo-home'
   $env:CARGO_TARGET_DIR=$mapped+$relative+'/target'
@@ -31,6 +32,7 @@ try {
   if($Test) {
     if(!$Weights){throw 'Explicit external -Weights is required for real-weight tests.'}
     $env:AKAGI_WEIGHTS_PATH=(Resolve-Path -LiteralPath $Weights).Path
+    if($Weights3p){$env:AKAGI_3P_WEIGHTS_PATH=(Resolve-Path -LiteralPath $Weights3p).Path}
     & (Join-Path $rust 'cargo.exe') test --release --locked --manifest-path $manifest --bin akagi-native
     if($LASTEXITCODE){throw 'Native stage-0 tests failed.'}
     & (Join-Path $rust 'cargo.exe') test --release --locked --manifest-path ($mapped+'engines/akagi-native/vendor/native_bot/Cargo.toml')
@@ -39,5 +41,5 @@ try {
   Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $resolvedOutput 'target/release/akagi-native.exe')
 } finally {
   if($drive){ & subst ($drive+':') /D }
-  $env:PATH=$oldPath;$env:CARGO_HOME=$oldCargo;$env:CARGO_TARGET_DIR=$oldTarget;$env:RUSTFLAGS=$oldFlags;$env:AKAGI_WEIGHTS_PATH=$oldWeights
+  $env:PATH=$oldPath;$env:CARGO_HOME=$oldCargo;$env:CARGO_TARGET_DIR=$oldTarget;$env:RUSTFLAGS=$oldFlags;$env:AKAGI_WEIGHTS_PATH=$oldWeights;$env:AKAGI_3P_WEIGHTS_PATH=$oldWeights3p
 }

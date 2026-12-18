@@ -6,7 +6,7 @@ const { createManager } = require('../agent/model-manager.cjs');
 const origin = 'chrome-extension://' + 'a'.repeat(32), other = 'chrome-extension://' + 'b'.repeat(32), nonce = 'c'.repeat(64);
 async function fixture(t) {
   let clock = 1000, serial = 0;
-  const manager = await createManager({ port: 0, accessOptions: { now: () => clock }, installation: { root: 'fake', sourceFor: () => ({}), inspect: async () => ({ installed: true, state: 'installed' }) }, bridgeFactory: async (_, id) => ({ url: `http://127.0.0.1:${id === 'akagi-v2' ? 17341 : 17342}/analyze`, token: 'engine-analysis-token-' + (++serial), close: async () => {} }) });
+  const manager = await createManager({ port: 0, accessOptions: { now: () => clock }, installation: { root: 'fake', sourceFor: () => ({}), inspect: async () => ({ installed: true, state: 'installed' }) }, bridgeFactory: async (_, id) => ({ url: `http://127.0.0.1:${id === 'mortal-s42-onnx' ? 17346 : 17342}/analyze`, token: 'engine-analysis-token-' + (++serial), close: async () => {} }) });
   t.after(() => manager.close());
   const base = 'http://127.0.0.1:' + manager.server.address().port;
   function req(url, body, headers = {}, method = body === undefined ? 'GET' : 'POST') {
@@ -18,7 +18,7 @@ async function fixture(t) {
   const management = { Authorization: 'Bearer ' + manager.token };
   async function action(url) { const result = await req(url, {}, management); assert.equal(result.code, 202); while (manager.status().operation.state === 'running') await new Promise(r => setImmediate(r)); }
   const pairHeaders = { Origin: origin, 'X-Local-Pair': '1' };
-  const pair = async () => (await req('/pair/request', { nonce, profile: 'voidshine-298k' }, pairHeaders)).value.id;
+  const pair = async () => (await req('/pair/request', { nonce, profile: 'mortal-s42' }, pairHeaders)).value.id;
   const approve = id => req('/api/pair/approve', { id }, management);
   return { manager, req, base, management, action, pairHeaders, pair, approve, advance: ms => { clock += ms; } };
 }
@@ -40,7 +40,7 @@ test('launch ticket is one use, bounded and yields a refreshable HttpOnly sessio
 });
 
 test('pairing rejects web CSRF, rebinding, absent origin and wrong extension; approval returns analysis only once', async t => {
-  const f = await fixture(t), body = { nonce, profile: 'voidshine-298k' };
+  const f = await fixture(t), body = { nonce, profile: 'mortal-s42' };
   assert.equal((await f.req('/api/status')).code, 401);
   for (const headers of [{}, { Origin: 'https://evil.invalid' }, { ...f.pairHeaders, Host: 'evil.invalid' }, { ...f.pairHeaders, 'X-Local-Pair': '' }]) assert.equal((await f.req('/pair/request', body, headers)).code, 403);
   const id = await f.pair(); assert.match(id, /^[a-f0-9]{64}$/);
@@ -49,7 +49,7 @@ test('pairing rejects web CSRF, rebinding, absent origin and wrong extension; ap
   assert.equal((await f.req('/pair/claim', { id, nonce: 'f'.repeat(64) }, f.pairHeaders)).code, 400);
   assert.equal((await f.req('/pair/claim', { id, nonce }, f.pairHeaders)).value.pending, true);
   assert.equal((await f.approve(id)).code, 400);
-  await f.action('/api/models/voidshine-298k/start'); assert.equal((await f.approve(id)).code, 200);
+  await f.action('/api/models/mortal-s42/start'); assert.equal((await f.approve(id)).code, 200);
   const claim = await f.req('/pair/claim', { id, nonce }, f.pairHeaders);
   assert.equal(claim.headers['access-control-allow-origin'], origin);
   assert.deepEqual(Object.keys(claim.value).sort(), ['apiKey', 'endpoint', 'format', 'profile']);
@@ -59,11 +59,11 @@ test('pairing rejects web CSRF, rebinding, absent origin and wrong extension; ap
 
 test('expired, switched and restarted models cannot satisfy an old approval', async t => {
   for (const change of ['expire', 'switch', 'restart']) {
-    const f = await fixture(t); await f.action('/api/models/voidshine-298k/start');
+    const f = await fixture(t); await f.action('/api/models/mortal-s42/start');
     const id = await f.pair(); await f.approve(id);
     if (change === 'expire') f.advance(120000);
-    else if (change === 'switch') await f.action('/api/models/akagi-v2/start');
-    else await f.action('/api/models/voidshine-298k/start');
+    else if (change === 'switch') await f.action('/api/models/mortal-s42-onnx/start');
+    else await f.action('/api/models/mortal-s42/start');
     assert.equal((await f.req('/pair/claim', { id, nonce }, f.pairHeaders)).code, 400);
   }
 });
@@ -75,30 +75,30 @@ test('pair preflights are restricted and pending requests expire within bounded 
   assert.equal(accepted.headers['access-control-allow-origin'], origin);
   assert.equal((await f.req('/pair/request', undefined, { ...preflight, 'Access-Control-Request-Headers': 'authorization' }, 'OPTIONS')).code, 403);
   assert.equal((await f.req('/pair/request', undefined, { ...preflight, 'Access-Control-Request-Method': 'GET' }, 'OPTIONS')).code, 403);
-  for (let n = 0; n < 16; n++) assert.equal((await f.req('/pair/request', { nonce: n.toString(16).padStart(64, '0'), profile: 'voidshine-298k' }, f.pairHeaders)).code, 200);
-  assert.equal((await f.req('/pair/request', { nonce: 'f'.repeat(64), profile: 'voidshine-298k' }, f.pairHeaders)).value.error, 'PAIR_LIMIT');
+  for (let n = 0; n < 16; n++) assert.equal((await f.req('/pair/request', { nonce: n.toString(16).padStart(64, '0'), profile: 'mortal-s42' }, f.pairHeaders)).code, 200);
+  assert.equal((await f.req('/pair/request', { nonce: 'f'.repeat(64), profile: 'mortal-s42' }, f.pairHeaders)).value.error, 'PAIR_LIMIT');
   f.advance(120000); assert.equal(f.manager.status().pairing.length, 0); assert.ok(await f.pair());
 });
 
 test('extension pairing transport completes an actual HTTP handshake and validates fixed model identity', async t => {
   const f = await fixture(t), Pairing = require('../extension/local-runtime-pairing.js');
-  await f.action('/api/models/voidshine-298k/start');
+  await f.action('/api/models/mortal-s42/start');
   let approval, sent = [];
-  const result = await Pairing.connect('voidshine-298k', {
+  const result = await Pairing.connect('mortal-s42', {
     crypto: require('node:crypto').webcrypto,
     fetcher: async (url, options) => { sent.push({ url, options }); return fetch(url.replace('http://127.0.0.1:17343', f.base), { ...options, headers: { ...options.headers, Origin: origin } }); },
     notify() { approval = f.approve(f.manager.status().pairing[0].id); },
     wait: () => new Promise(r => setImmediate(r))
   });
-  assert.equal((await approval).code, 200); assert.equal(result.profile, 'voidshine-298k');
+  assert.equal((await approval).code, 200); assert.equal(result.profile, 'mortal-s42');
   assert.equal(sent[0].options.credentials, 'omit');
   assert.equal(sent.every(s => s.options.headers.Authorization === undefined && !s.url.includes('token')), true);
-  const state = { drafts: { chat: { apiKey: 'CHAT_PRESERVED' } }, engineProfiles: { activeId: 'akagi-v2', profiles: [{ id: 'akagi-v2', config: { apiKey: 'V2_PRESERVED' } }, { id: 'voidshine-298k', config: { enabled: true } }] } };
-  const updated = Pairing.apply(state, result, 'voidshine-298k');
+  const state = { drafts: { chat: { apiKey: 'CHAT_PRESERVED' } }, engineProfiles: { activeId: 'mortal-s42-onnx', profiles: [{ id: 'mortal-s42-onnx', config: { apiKey: 'ONNX_PRESERVED' } }, { id: 'mortal-s42', config: { enabled: true } }] } };
+  const updated = Pairing.apply(state, result, 'mortal-s42');
   assert.equal(updated.drafts.mjai.enabled, false); assert.equal(updated.drafts.chat.apiKey, 'CHAT_PRESERVED');
-  assert.equal(updated.engineProfiles.profiles[0].config.apiKey, 'V2_PRESERVED');
-  assert.equal(state.engineProfiles.activeId, 'akagi-v2');
-  for (const bad of [{ ...result, profile: 'akagi-v2' }, { ...result, endpoint: 'https://evil.invalid/analyze' }, { ...result, format: 'local-model-manager-v1' }, { ...result, apiKey: 'x\r\ny' }]) assert.throws(() => Pairing.apply(state, bad, 'voidshine-298k'));
+  assert.equal(updated.engineProfiles.profiles[0].config.apiKey, 'ONNX_PRESERVED');
+  assert.equal(state.engineProfiles.activeId, 'mortal-s42-onnx');
+  for (const bad of [{ ...result, profile: 'mortal-s42-onnx' }, { ...result, endpoint: 'https://evil.invalid/analyze' }, { ...result, format: 'local-model-manager-v1' }, { ...result, apiKey: 'x\r\ny' }]) assert.throws(() => Pairing.apply(state, bad, 'mortal-s42'));
 });
 
 test('first launch browser failure closes the newly listening manager before returning the error', async () => {
@@ -227,12 +227,12 @@ test('management takeover handshake issues origin-bound revocable session, block
   assert.equal(statusData.format, 'local-model-manager-v1');
   assert.ok(Array.isArray(statusData.models));
 
-  const started = await Pairing.managerRequest(session.token, '/api/models/voidshine-298k/start', { method: 'POST', body: {}, fetcher: fetcherFor(origin) });
-  assert.equal(started.operation.profile, 'voidshine-298k');
+  const started = await Pairing.managerRequest(session.token, '/api/models/mortal-s42/start', { method: 'POST', body: {}, fetcher: fetcherFor(origin) });
+  assert.equal(started.operation.profile, 'mortal-s42');
   while (f.manager.status().operation.state === 'running') await new Promise(r => setImmediate(r));
   const afterStart = await Pairing.managerRequest(session.token, '/api/status', { fetcher: fetcherFor(origin) });
   assert.equal(afterStart.bridge.state, 'running');
-  assert.equal(afterStart.bridge.profile, 'voidshine-298k');
+  assert.equal(afterStart.bridge.profile, 'mortal-s42');
 
   // Security boundaries: other extension origin & web origin & missing header & self-approval all blocked
   await assert.rejects(Pairing.managerRequest(session.token, '/api/status', { fetcher: fetcherFor(other) }), err => err.status === 401);

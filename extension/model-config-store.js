@@ -2,14 +2,25 @@
   'use strict';
   const Profiles = typeof module !== 'undefined' && module.exports ? require('./model-profiles.js') : root.MJModelProfiles;
   const providerOf = c => c?.provider === 'mjai' ? 'mjai' : 'chat';
-  const defaults = provider => ({ provider, enabled: false, endpoint: provider === 'mjai' ? 'http://127.0.0.1:17344/analyze' : '', model: provider === 'mjai' ? 'mjai' : '', apiKey: '' });
+  const defaults = provider => ({ provider, enabled: false, endpoint: provider === 'mjai' ? 'http://127.0.0.1:17346/analyze' : '', model: provider === 'mjai' ? 'mjai' : '', apiKey: '' });
   const keys = ['modelConfig', 'analysisProviders', 'llmProfilesV1', 'mjaiEngineProfilesV1'];
-  const engineProfileOrder = ['yuchen-582500', 'voidshine-298k', 'akagi-v3-native', 'akagi-v2', 'custom', 'legacy'];
+  const retiredEngineProfiles = new Set(['akagi-v2', 'voidshine-298k']);
+  const engineProfileOrder = ['mortal-s42-onnx', 'mortal-s42', 'yuchen-582500', 'akagi-v3-native', 'akagi-v3-native-3p', 'hakugin-v8-3p-replay', 'custom', 'legacy'];
+  const engineProfilePlayerCount = {
+    'mortal-s42-onnx': 4,
+    'mortal-s42': 4,
+    'yuchen-582500': 4,
+    'akagi-v3-native': 4,
+    'akagi-v3-native-3p': 3,
+    'hakugin-v8-3p-replay': 3
+  };
   const engineProfileLabels = {
-    'yuchen-582500': 'Yuchen1457 Mortal v4 · 582.5k 步 · 192ch·40层 · 124.7 MiB（推荐）',
-    'voidshine-298k': 'VoidShine Mortal v4 · 298k 步 · 192ch·40层 · 124.7 MiB',
-    'akagi-v3-native': 'Akagi v3 Native · 64ch·3层 · 2.5 MiB（免 Python）',
-    'akagi-v2': 'Akagi v2 Mortal · 4.9 MiB（旧版弱示例）',
+    'mortal-s42-onnx': 'Mortal-S42 ONNX · 雀魂适配 · 41.6 MiB（推荐 · 免 PyTorch）',
+    'mortal-s42': 'Mortal-S42 PyTorch · 雀魂适配 · 41.6 MiB',
+    'yuchen-582500': 'Yuchen1457 Mortal v4 · 582.5k 步 · 192ch·40层 · 124.7 MiB',
+    'akagi-v3-native': 'Akagi v3 Native · 四人半庄 · 2.5 MiB（免 Python）',
+    'akagi-v3-native-3p': 'Akagi v3 Native · 三人麻将（三麻）· 2.1 MiB（免 Python）',
+    'hakugin-v8-3p-replay': 'Hakugin V8 · 三麻牌谱复盘专用 · 95.2 MiB（仅复盘 · 禁实时）',
     custom: '自定义 mjai 服务',
     legacy: '原本地引擎（身份未确认）'
   };
@@ -17,19 +28,34 @@
     const saved = stored.mjaiEngineProfilesV1;
     const old = stored.modelConfig?.provider === 'mjai' ? stored.modelConfig : stored.analysisProviders?.mjai;
     const profiles = [
+      { id: 'mortal-s42-onnx', name: engineProfileLabels['mortal-s42-onnx'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17346/analyze', engineProfile: 'mortal-s42-onnx' } },
+      { id: 'mortal-s42', name: engineProfileLabels['mortal-s42'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17342/analyze', engineProfile: 'mortal-s42' } },
       { id: 'yuchen-582500', name: engineProfileLabels['yuchen-582500'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17344/analyze', engineProfile: 'yuchen-582500' } },
-      { id: 'voidshine-298k', name: engineProfileLabels['voidshine-298k'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17342/analyze', engineProfile: 'voidshine-298k' } },
       { id: 'akagi-v3-native', name: engineProfileLabels['akagi-v3-native'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17345/analyze', engineProfile: 'akagi-v3-native' } },
-      { id: 'akagi-v2', name: engineProfileLabels['akagi-v2'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17341/analyze', engineProfile: 'akagi-v2' } },
+      { id: 'akagi-v3-native-3p', name: engineProfileLabels['akagi-v3-native-3p'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17347/analyze', engineProfile: 'akagi-v3-native-3p' } },
+      { id: 'hakugin-v8-3p-replay', name: engineProfileLabels['hakugin-v8-3p-replay'], config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17348/analyze', engineProfile: 'hakugin-v8-3p-replay' } },
       { id: 'custom', name: engineProfileLabels.custom, config: { ...defaults('mjai'), endpoint: 'http://127.0.0.1:17341/analyze', engineProfile: 'custom' } }
     ];
     if (saved?.version === 1 && Array.isArray(saved.profiles) && saved.profiles.length && saved.profiles.some(p => p.id === saved.activeId)) {
       const migrated = structuredClone(saved);
+      const retiredActive = retiredEngineProfiles.has(migrated.activeId) ? migrated.profiles.find(p => p.id === migrated.activeId) : null;
+      migrated.profiles = migrated.profiles.filter(p => !retiredEngineProfiles.has(p.id));
       for (const profile of profiles) if (!migrated.profiles.some(p => p.id === profile.id)) migrated.profiles.push(profile);
+      if (retiredActive) {
+        const hasCredentials = Boolean(retiredActive.config?.apiKey?.trim());
+        if (hasCredentials) {
+          if (!migrated.profiles.some(p => p.id === 'legacy')) {
+            migrated.profiles.push({ id: 'legacy', name: engineProfileLabels.legacy, config: { ...defaults('mjai'), ...retiredActive.config, engineProfile: 'legacy' } });
+          }
+          migrated.activeId = 'legacy';
+        } else {
+          migrated.activeId = 'mortal-s42-onnx';
+        }
+      }
       return migrated;
     }
     if (old) profiles.push({ id: 'legacy', name: engineProfileLabels.legacy, config: { ...old, engineProfile: 'legacy' } });
-    return { version: 1, activeId: old ? 'legacy' : 'yuchen-582500', profiles };
+    return { version: 1, activeId: old ? 'legacy' : 'mortal-s42-onnx', profiles };
   }
   function create({ storage, clearAgentData = async () => {} }) {
     // One settings-page instance owns this queue; this is not a cross-window transaction.
@@ -96,7 +122,7 @@
     }
     return { load, save, disable, clear, enqueue, invalidate: () => ++generation, get generation() { return generation; } };
   }
-  const api = { create, defaults, engineProfiles, engineProfileOrder, engineProfileLabels };
+  const api = { create, defaults, engineProfiles, engineProfileOrder, engineProfileLabels, engineProfilePlayerCount };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MJModelConfigStore = api;
 })(globalThis);

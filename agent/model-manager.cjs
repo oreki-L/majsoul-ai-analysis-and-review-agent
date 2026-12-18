@@ -12,39 +12,23 @@ const fail = code => Object.assign(new Error(code), { code });
 function publicError(e) { return /^[A-Z][A-Z0-9_]{1,70}$/.test(e.code || e.message) ? (e.code || e.message) : 'MODEL_OPERATION_FAILED'; }
 async function startBridge(installation, id, signal, { onStage = () => {} } = {}) {
   const dir = installation.modelDir(id), driver = driverFor(id);
-  const python = driver.runtimeKind === 'python' ? installation.pythonFor(id) : null;
+  const python = ['python', 'onnx'].includes(driver.runtimeKind) ? installation.pythonFor(id) : null;
   onStage('verify-model');
   await verifyOwned(installation.root, dir, id);
   onStage('verify-runtime');
   await installation.verifyRuntime(id);
   onStage('load-model');
   let runner, identity;
-  if (driver.runnerKind === 'akagi-v2') {
-    const local = require('./akagi-local.cjs');
-    const config = local.runtimeConfig({ dir, python }); config.args.unshift('-B');
-    const inner = require('./mjai-process.cjs').createRunner(config);
-    const controllers = new Set(); let closed = false;
-    runner = { async infer(request, { signal: external } = {}) {
-      if (closed) throw fail('CLOSED'); const controller = new AbortController(); controllers.add(controller);
-      try { return await inner.infer(request, { signal: external ? AbortSignal.any([external, controller.signal]) : controller.signal }); }
-      finally { controllers.delete(controller); }
-    }, async close() { closed = true; for (const controller of controllers) controller.abort(); while (controllers.size) await new Promise(r => setTimeout(r, 10)); } };
-    const source = local.source;
-    try {
-      const request = local.sampleRequest(), result = await runner.infer(request, { signal });
-      if (result.action.type !== 'dahai' || result.action.actor !== 0 || !request.events[1].tehais[0].concat('1m').includes(result.action.pai)) throw fail('REAL_INFERENCE_INVALID_ACTION');
-    } catch (e) { await runner.close(); throw e; }
-    identity = { model: source.profile, runtime: 'windows-py311-torch2.7.0', checkpoint: source.files.find(f => f.name === 'mortal.pth').sha256, sourceCommit: source.commit };
-  } else if (driver.runnerKind === 'akagi-native') {
+  if (driver.runnerKind === 'akagi-native') {
     const local = require('./akagi-native-local.cjs');
-    const config = local.runtimeConfig({ dir, runtimeDir: installation.runtimeDir(id) });
+    const config = local.runtimeConfig({ dir, runtimeDir: installation.runtimeDir(id), profile: id });
     runner = require('./akagi-native-process.cjs').createAkagiNativeRunner(config);
     const abort = () => { runner.close().catch(() => {}); };
     signal?.addEventListener('abort', abort, { once: true });
     try {
       identity = await runner.start();
       onStage('warmup');
-      const request = local.sampleRequest();
+      const request = local.sampleRequest(id);
       const result = await runner.infer(request, { signal });
       const hand = request.events.find(event => event.type === 'start_kyoku')?.tehais?.[request.seat] || [];
       const drawn = request.events.at(-1);
@@ -53,7 +37,19 @@ async function startBridge(installation, id, signal, { onStage = () => {} } = {}
       if (!expected || !identity || ['model', 'runtime', 'checkpoint', 'sourceCommit'].some(key => identity[key] !== expected[key]) || !result.identity || ['model', 'runtime', 'checkpoint', 'sourceCommit'].some(key => result.identity[key] !== expected[key])) throw fail('ENGINE_IDENTITY_MISMATCH');
     } catch (error) { await runner.close(); throw error; }
     finally { signal?.removeEventListener('abort', abort); }
-  } else if (driver.runnerKind === 'mortal-v4') {
+  } else if (driver.runnerKind === 'hakugin-v8') {
+    const local = require('./hakugin-local.cjs');
+    const config = local.runtimeConfig({ dir, python, profile: id });
+    runner = require('./hakugin-process.cjs').createHakuginRunner(config);
+    const abort = () => { runner.close().catch(() => {}); };
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      identity = await runner.start();
+      onStage('warmup');
+      await runner.infer(local.sampleReplayRequest(), { signal });
+    } catch (e) { await runner.close(); throw e; }
+    finally { signal?.removeEventListener('abort', abort); }
+  } else if (driver.runnerKind === 'mortal-v4' || driver.runnerKind === 'mortal-v4-onnx') {
     const local = require('./mortal-local.cjs');
     const config = local.runtimeConfig({ dir, python, profile: id }); config.args.unshift('-B');
     runner = require('./mortal-process.cjs').createMortalRunner(config);
@@ -89,7 +85,7 @@ async function createManager({ root = path.join(__dirname, '../research/evidence
         let source = {}; try { source = installation.sourceFor(p.id); } catch {}
         const driver = driverFor(p.id);
         const weight = source.files?.find(f => f.name === driver.weightAsset);
-        return { ...p, installable: p.installable !== false && ['verified-experimental', 'verified'].includes(p.status), ...states.get(p.id), assets: (source.files || []).map(file => ({ name: file.name, role: file.name === driver.weightAsset ? 'weight' : 'support', size: file.size || null })), weightBytes: weight?.size || p.weightBytes || null, runtimeKind: driver.runtimeKind, sourceUrl: driver.sourceUrl, license: source.license || null, scope: p.scope || (p.id === 'akagi-v2' ? '四麻弱示例' : ['verified-experimental', 'verified'].includes(p.status) ? '四人半庄' : '适用范围待验证'), runtimeId: p.runtimeFamily || null, verification: p.status };
+        return { ...p, playerCount: p.playerCount || driver.playerCount || 4, replayOnly: Boolean(p.replayOnly || driver.replayOnly), installable: p.installable !== false && ['verified-experimental', 'verified'].includes(p.status), ...states.get(p.id), assets: (source.files || []).map(file => ({ name: file.name, role: file.name === driver.weightAsset ? 'weight' : 'support', size: file.size || null })), weightBytes: weight?.size || p.weightBytes || null, runtimeKind: driver.runtimeKind, sourceUrl: driver.sourceUrl, license: source.license || null, scope: p.scope || (['verified-experimental', 'verified'].includes(p.status) ? '四人半庄' : '适用范围待验证'), runtimeId: p.runtimeFamily || null, verification: p.status };
       }), runtimes: [...runtimeStates].map(([id, state]) => ({ id, kind: driverFor(catalog.models.find(p => p.runtimeFamily === id).id).runtimeKind, ...state, models: catalog.models.filter(p => p.runtimeFamily === id).map(p => p.id), retainedOnModelDelete: true })), operation, pairing: access.pending(), managePairing: access.pendingManage(), bridge: { ...currentBridge } };
   }
   async function stop() { bridge = { ...bridge, state: active ? 'stopping' : 'stopped' }; if (active) await active.close(); active = null; bridge = { state: 'stopped', profile: null, url: null, token: null, error: null }; }

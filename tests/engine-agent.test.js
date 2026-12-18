@@ -156,3 +156,39 @@ test('bridge model provenance is a bounded whitelist and never includes command 
   assert.equal(result.engine.identity.model, 'akagi-v2-weak-mortal-windows-py311'); assert.equal(result.engine.identity.checkpoint.length, 64);
   assert.doesNotMatch(JSON.stringify(result), /SECRET/);
 });
+
+test('three-player EngineAgent validates nukidora history and action, checks 3p wall bounds and blocks profile player-count mismatch', async () => {
+  const hand3p = ['1m', '9m', '2p', '3p', '4p', '5p', '6p', '7p', '2s', '3s', '4s', '5s', '4z'];
+  const snapshot = {
+    format: 'mj-analysis-v1', playerCount: 3, source: 'live', complete: true, phase: 'playing', selfSeat: 0,
+    selfHand: [...hand3p, '7z'], selfDrawnTile: '7z',
+    game: {
+      round: { wind: 0, index: 0 }, honba: 0, sticks: 0, remaining: 54, scores: [35000, 35000, 35000], doras: ['1m'],
+      players: [0, 1, 2].map(seat => ({ seat, riichi: false, melds: [], norths: 0 }))
+    },
+    rivers: [0, 1, 2].map(seat => ({ seat, discards: [] }))
+  };
+  const request = {
+    format: 'majsoul-mjai-3p-v1', seat: 0,
+    events: [
+      { type: 'start_game', id: 0, names: ['Player 0', 'Player 1', 'Player 2'] },
+      { type: 'start_kyoku', bakaze: 'E', dora_marker: '1m', kyoku: 1, honba: 0, kyotaku: 0, oya: 0, scores: [35000, 35000, 35000],
+        tehais: [['1m', '9m', '2p', '3p', '4p', '5p', '6p', '7p', '2s', '3s', '4s', '5s', 'N'], Array(13).fill('?'), Array(13).fill('?')] },
+      { type: 'tsumo', actor: 0, pai: 'C' }
+    ]
+  };
+  const res = await Agent.run({ snapshot, request, infer: async () => ({ action: { type: 'nukidora', actor: 0, pai: 'N' } }) });
+  assert.deepEqual(res.engine.action, { type: 'nukidora', actor: 0, pai: 'N' });
+  await assert.rejects(Agent.run({ snapshot, request, expectedProfile: 'mortal-s42-onnx', infer: async () => ({ action: { type: 'nukidora', actor: 0, pai: 'N' } }) }), /三麻/);
+  const afterKita = structuredClone(snapshot);
+  afterKita.selfHand = [...hand3p.slice(0, 12), '7z', '9s'];
+  afterKita.selfDrawnTile = '9s';
+  afterKita.game.players[0].norths = 1;
+  afterKita.game.remaining = 53;
+  const reqAfterKita = structuredClone(request);
+  reqAfterKita.events.push({ type: 'nukidora', actor: 0, pai: 'N' }, { type: 'tsumo', actor: 0, pai: '9s' });
+  const afterRes = await Agent.run({ snapshot: afterKita, request: reqAfterKita, infer: async () => ({ action: { type: 'dahai', actor: 0, pai: '9s', tsumogiri: true } }) });
+  assert.equal(afterRes.result.decision.tile, '9s');
+  afterKita.game.remaining = 54;
+  await assert.rejects(Agent.run({ snapshot: afterKita, request: reqAfterKita, infer: async () => ({ action: { type: 'dahai', actor: 0, pai: '9s', tsumogiri: true } }) }), /剩余牌山/);
+});

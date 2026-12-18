@@ -60,7 +60,9 @@ fn parity_4p() {
 }
 
 #[test]
-#[ignore = "three-player runtime is outside this wrapper scope"]
 fn parity_3p() {
+    if std::env::var("AKAGI_3P_WEIGHTS_PATH").is_err() {
+        return;
+    }
     check("akagi3p.safetensors", "parity_3p.json", 3);
 }

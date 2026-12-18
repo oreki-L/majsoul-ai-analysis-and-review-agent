@@ -44,32 +44,32 @@ test('fixed commands reject unverified profiles, arbitrary body and oversized re
   const { manager } = await fixture(t);
   for (const model of require('../agent/mortal-catalog.json').models.filter(model => model.installable === false)) assert.equal((await request(manager, 'POST', '/api/models/' + model.id + '/install', { body: {} })).code, 400);
   assert.equal((await request(manager, 'POST', '/api/models/unknown/install', { body: {} })).code, 400);
-  assert.equal((await request(manager, 'POST', '/api/models/voidshine-298k/install', { body: { url: 'https://evil.invalid' } })).code, 400);
-  assert.equal((await request(manager, 'POST', '/api/models/voidshine-298k/install', { body: ' '.repeat(1025) })).code, 413);
-  assert.equal((await request(manager, 'POST', '/api/models/voidshine-298k/start', { body: {} })).value.error, 'MODEL_NOT_INSTALLED');
+  assert.equal((await request(manager, 'POST', '/api/models/mortal-s42/install', { body: { url: 'https://evil.invalid' } })).code, 400);
+  assert.equal((await request(manager, 'POST', '/api/models/mortal-s42/install', { body: ' '.repeat(1025) })).code, 413);
+  assert.equal((await request(manager, 'POST', '/api/models/mortal-s42/start', { body: {} })).value.error, 'MODEL_NOT_INSTALLED');
 });
 test('install is observable and mutually exclusive; switch retains weights, delete stops only running model', async t => {
   let release; const barrier = new Promise(r => { release = r; });
   const { manager, counts } = await fixture(t, { install: () => barrier });
-  const accepted = await request(manager, 'POST', '/api/models/voidshine-298k/install', { body: {} }); assert.equal(accepted.code, 202); assert.equal(accepted.value.operation.state, 'running');
+  const accepted = await request(manager, 'POST', '/api/models/mortal-s42/install', { body: {} }); assert.equal(accepted.code, 202); assert.equal(accepted.value.operation.state, 'running');
   assert.equal((await request(manager, 'POST', '/api/stop', { body: {} })).code, 409);
   release(); await settled(manager);
-  await request(manager, 'POST', '/api/models/akagi-v2/install', { body: {} }); await settled(manager);
-  await request(manager, 'POST', '/api/models/voidshine-298k/start', { body: {} }); await settled(manager);
+  await request(manager, 'POST', '/api/models/mortal-s42-onnx/install', { body: {} }); await settled(manager);
+  await request(manager, 'POST', '/api/models/mortal-s42/start', { body: {} }); await settled(manager);
   assert.equal(manager.status().bridge.token, 'separate-engine-token'); assert.notEqual(manager.status().bridge.token, manager.token);
-  await request(manager, 'POST', '/api/models/akagi-v2/start', { body: {} }); await settled(manager);
-  assert.equal(counts().stops, 1); assert.equal(manager.status().models.find(p => p.id === 'voidshine-298k').installed, true);
-  await request(manager, 'POST', '/api/models/voidshine-298k/remove', { body: {} }); await settled(manager); assert.equal(counts().stops, 1);
-  await request(manager, 'POST', '/api/models/akagi-v2/remove', { body: {} }); await settled(manager); assert.equal(counts().stops, 2); assert.equal(manager.status().bridge.state, 'stopped');
+  await request(manager, 'POST', '/api/models/mortal-s42-onnx/start', { body: {} }); await settled(manager);
+  assert.equal(counts().stops, 1); assert.equal(manager.status().models.find(p => p.id === 'mortal-s42').installed, true);
+  await request(manager, 'POST', '/api/models/mortal-s42/remove', { body: {} }); await settled(manager); assert.equal(counts().stops, 1);
+  await request(manager, 'POST', '/api/models/mortal-s42-onnx/remove', { body: {} }); await settled(manager); assert.equal(counts().stops, 2); assert.equal(manager.status().bridge.state, 'stopped');
 });
 test('failure is visible and shutdown aborts an active start', async t => {
   const f = await fixture(t, { install: async () => { throw Object.assign(new Error('sensitive path'), { code: 'DOWNLOAD_HASH_MISMATCH' }); } });
-  await request(f.manager, 'POST', '/api/models/voidshine-298k/install', { body: {} }); const failed = await settled(f.manager);
-  assert.equal(failed.operation.error, 'DOWNLOAD_HASH_MISMATCH'); assert.equal(failed.models.find(p => p.id === 'voidshine-298k').state, 'error');
+  await request(f.manager, 'POST', '/api/models/mortal-s42/install', { body: {} }); const failed = await settled(f.manager);
+  assert.equal(failed.operation.error, 'DOWNLOAD_HASH_MISMATCH'); assert.equal(failed.models.find(p => p.id === 'mortal-s42').state, 'error');
   let aborted = false;
   const g = await fixture(t, { start: signal => new Promise((resolve, reject) => signal.addEventListener('abort', () => { aborted = true; reject(Object.assign(new Error('ABORTED'), { code: 'ABORTED' })); }, { once: true })) });
-  await request(g.manager, 'POST', '/api/models/voidshine-298k/install', { body: {} }); await settled(g.manager);
-  await request(g.manager, 'POST', '/api/models/voidshine-298k/start', { body: {} });
+  await request(g.manager, 'POST', '/api/models/mortal-s42/install', { body: {} }); await settled(g.manager);
+  await request(g.manager, 'POST', '/api/models/mortal-s42/start', { body: {} });
   await g.manager.close(); assert.equal(aborted, true); assert.equal(g.manager.status().bridge.state, 'stopped');
 });
 
@@ -99,7 +99,7 @@ test('native single-slot switch and pairing deliver only the approved model anal
   assert.equal(profile.defaultPort, 17345);
   assert.equal(profile.runtimeFamily, require('../agent/akagi-native-source.json').runtime.id);
   const { manager, counts } = await fixture(t);
-  for (const id of ['akagi-v3-native', 'voidshine-298k']) {
+  for (const id of ['akagi-v3-native', 'mortal-s42']) {
     await request(manager, 'POST', '/api/models/' + id + '/install', { body: {} }); await settled(manager);
   }
   await request(manager, 'POST', '/api/models/akagi-v3-native/start', { body: {} }); await settled(manager);
@@ -111,19 +111,27 @@ test('native single-slot switch and pairing deliver only the approved model anal
   assert.equal(claim.value.profile, profile.id);
   assert.equal(claim.value.apiKey, 'separate-engine-token');
   assert.ok(!JSON.stringify(claim.value).includes(manager.token));
-  await request(manager, 'POST', '/api/models/voidshine-298k/start', { body: {} }); await settled(manager);
+  await request(manager, 'POST', '/api/models/mortal-s42/start', { body: {} }); await settled(manager);
   assert.equal(counts().stops, 1);
-  assert.equal(manager.status().runningModelId, 'voidshine-298k');
+  assert.equal(manager.status().runningModelId, 'mortal-s42');
   assert.equal(manager.status().models.find(model => model.id === profile.id).installed, true);
+  // Verify ONNX profile exposes dedicated lightweight onnx runtime family and port 17346.
+  const onnx = manager.status().models.find(model => model.id === 'mortal-s42-onnx');
+  assert.equal(onnx.runtimeKind, 'onnx');
+  assert.equal(onnx.defaultPort, 17346);
+  assert.equal(onnx.runtimeId, 'mortal-v4-onnx-win64-py3119-ort132');
+  assert.equal(manager.status().runtimes.find(runtime => runtime.id === onnx.runtimeId).kind, 'onnx');
+  assert.throws(() => require('../agent/engine-registry.cjs').driverFor('akagi-v2'), /UNKNOWN_PROFILE/);
+  assert.throws(() => require('../agent/engine-registry.cjs').driverFor('voidshine-298k'), /UNKNOWN_PROFILE/);
 });
 test('managed deletion refuses unknown assets, symlinks and changed pinned weights', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'model-manager-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
   const install = createInstallation({ root });
-  const dir = install.modelDir('akagi-v2'); await fs.mkdir(dir, { recursive: true });
+  const dir = install.modelDir('mortal-s42-onnx'); await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'arbitrary.txt'), 'keep');
-  await assert.rejects(install.remove('akagi-v2'));
-  await fs.writeFile(path.join(dir, 'managed-install.json'), JSON.stringify({ format: 'managed-model-install-v1', profile: 'akagi-v2', files: await inventory(dir) }));
-  await assert.rejects(verifyOwned(root, dir, 'akagi-v2'), /UNKNOWN_ASSET_REFUSED/);
+  await assert.rejects(install.remove('mortal-s42-onnx'));
+  await fs.writeFile(path.join(dir, 'managed-install.json'), JSON.stringify({ format: 'managed-model-install-v1', profile: 'mortal-s42-onnx', files: await inventory(dir) }));
+  await assert.rejects(verifyOwned(root, dir, 'mortal-s42-onnx'), /UNKNOWN_ASSET_REFUSED/);
   assert.equal(await sha256(path.join(dir, 'arbitrary.txt')), '6ca7ea2feefc88ecb5ed6356ed963f47dc9137f82526fdd25d618ea626d0803f');
   assert.equal(await fs.readFile(path.join(dir, 'arbitrary.txt'), 'utf8'), 'keep');
 });
@@ -131,7 +139,8 @@ test('failed native prerequisite leaves no partial model and never starts runtim
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'model-atomic-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
   const toolkit = path.join(root, 'toolkit'); await fs.mkdir(toolkit);
   let downloads = 0; const install = createInstallation({ root: path.join(root, 'managed'), toolkit, download: async () => { downloads++; } });
-  await assert.rejects(install.install('voidshine-298k'), /TOOLKIT_ASSET_REQUIRED/);
+  await assert.rejects(install.install('mortal-s42'), /TOOLKIT_ASSET_REQUIRED/);
+  await assert.rejects(install.install('mortal-s42-onnx'), /TOOLKIT_ASSET_REQUIRED/);
   assert.equal(downloads, 0);
   assert.deepEqual(await fs.readdir(path.join(root, 'managed', 'models')), []);
   await assert.rejects(fs.access(path.join(root, 'managed', 'runtimes')), { code: 'ENOENT' });
@@ -140,21 +149,21 @@ test('managed profile symlink cannot target an outside directory for deletion', 
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'model-symlink-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
   const outside = path.join(root, 'outside'), managed = path.join(root, 'managed');
   await fs.mkdir(outside); await fs.writeFile(path.join(outside, 'user-data.txt'), 'keep'); await fs.mkdir(path.join(managed, 'models'), { recursive: true });
-  await fs.symlink(outside, path.join(managed, 'models', 'akagi-v2'), process.platform === 'win32' ? 'junction' : 'dir');
-  await assert.rejects(createInstallation({ root: managed }).remove('akagi-v2'), /MANAGED_PATH_REFUSED/);
+  await fs.symlink(outside, path.join(managed, 'models', 'mortal-s42'), process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(createInstallation({ root: managed }).remove('mortal-s42'), /MANAGED_PATH_REFUSED/);
   assert.equal(await fs.readFile(path.join(outside, 'user-data.txt'), 'utf8'), 'keep');
 });
 test('managed path checks accept canonical expansion without accepting links or root escape', async t => {
   const canonicalRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'model-canonical-'));
   t.after(() => fs.rm(canonicalRoot, { recursive: true, force: true }));
-  await fs.mkdir(path.join(canonicalRoot, 'models', 'akagi-v2'), { recursive: true });
+  await fs.mkdir(path.join(canonicalRoot, 'models', 'mortal-s42'), { recursive: true });
   const aliasRoot = path.join(path.dirname(canonicalRoot), 'MODEL~1');
   const actualLstat = fs.lstat.bind(fs), actualRealpath = fs.realpath.bind(fs);
   // Model a filesystem-provided short-name alias, not a symbolic link. The
   // canonical root has a genuinely different prefix, as on Windows CI's TEMP.
   t.mock.method(fs, 'lstat', file => actualLstat(path.resolve(file) === aliasRoot ? canonicalRoot : file));
   t.mock.method(fs, 'realpath', file => actualRealpath(path.resolve(file) === aliasRoot ? canonicalRoot : file));
-  await safeDirectory(aliasRoot, path.join(aliasRoot, 'models', 'akagi-v2'));
+  await safeDirectory(aliasRoot, path.join(aliasRoot, 'models', 'mortal-s42'));
   await safeDirectory(aliasRoot, path.join(aliasRoot, 'models', 'not-installed'), true);
   await assert.rejects(safeDirectory(aliasRoot, path.join(aliasRoot, '..', 'outside'), true), /MANAGED_PATH_REFUSED/);
   await assert.rejects(safeDirectory(aliasRoot, aliasRoot), /MANAGED_PATH_REFUSED/);
@@ -165,20 +174,20 @@ test('managed path checks accept canonical expansion without accepting links or 
 });
 test('Windows real path spelling and short aliases preserve asset safety', { skip: process.platform !== 'win32' }, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'Model Manager Alias ')); t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.mkdir(path.join(root, 'Models', 'akagi-v2'), { recursive: true });
+  await fs.mkdir(path.join(root, 'Models', 'mortal-s42'), { recursive: true });
   const caseAlias = root.toUpperCase();
   assert.notEqual(caseAlias, await fs.realpath(root));
-  await safeDirectory(caseAlias, path.join(caseAlias, 'models', 'akagi-v2'));
+  await safeDirectory(caseAlias, path.join(caseAlias, 'models', 'mortal-s42'));
   const { execFileSync } = require('node:child_process');
   const quote = value => "'" + value.replaceAll("'", "''") + "'";
   const shortAlias = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(New-Object -ComObject Scripting.FileSystemObject).GetFolder(${quote(root)}).ShortPath`], { encoding: 'utf8', windowsHide: true, timeout: 15000 }).trim();
   assert.ok(shortAlias);
-  await safeDirectory(shortAlias, path.join(shortAlias, 'Models', 'akagi-v2'));
+  await safeDirectory(shortAlias, path.join(shortAlias, 'Models', 'mortal-s42'));
   await safeDirectory(shortAlias, path.join(shortAlias, 'models', 'new-model'), true);
   const install = createInstallation({ root: shortAlias });
-  await fs.writeFile(path.join(root, 'Models', 'akagi-v2', 'user.txt'), 'keep');
-  await assert.rejects(install.remove('akagi-v2'), error => error.code === 'ENOENT');
-  assert.equal(await fs.readFile(path.join(root, 'Models', 'akagi-v2', 'user.txt'), 'utf8'), 'keep');
+  await fs.writeFile(path.join(root, 'Models', 'mortal-s42', 'user.txt'), 'keep');
+  await assert.rejects(install.remove('mortal-s42'), error => error.code === 'ENOENT');
+  assert.equal(await fs.readFile(path.join(root, 'Models', 'mortal-s42', 'user.txt'), 'utf8'), 'keep');
 });
 for (const mode of ['abort', 'timeout']) test('installer subprocess ' + mode + ' awaits child and grandchild cleanup', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'model-process-')); t.after(() => fs.rm(root, { recursive: true, force: true }));

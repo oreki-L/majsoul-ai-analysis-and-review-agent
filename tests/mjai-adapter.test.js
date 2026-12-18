@@ -208,3 +208,31 @@ test('bridge validation rejects unknown fields, concealed opponents, malformed e
   const clean = validateRequest(request); clean.events[1].tehais[1][0] = '9m';
   assert.equal(request.events[1].tehais[1][0], '1m');
 });
+
+test('three-player (sanma) observations emit majsoul-mjai-3p-v1 with BaBei->nukidora and reject chi or 2m-8m', () => {
+  const hand3p = ['1m', '9m', '1p', '2p', '3p', '4p', '5p', '6p', '7p', '2s', '3s', '4s', '4z'];
+  const live3p = (events = [], seat = 0, remaining = 54) => ({
+    format: 'mj-observer-v1',
+    mode: 'live',
+    state: { selfSeat: seat, complete: true },
+    events: [
+      { kind: 'NewRound', source: 'live', step: 0, wind: 0, round: 0, honba: 0, sticks: 0, scores: [35000, 35000, 35000], doras: ['1m'], hand: seat === 0 ? [...hand3p, '7z'] : hand3p, remaining },
+      ...events.map((e, i) => ({ source: 'live', step: i + 1, ...e }))
+    ]
+  });
+  const withBaBei = convert(live3p([{ kind: 'BaBei', seat: 0 }, { kind: 'DealTile', seat: 0, tile: '9s' }]));
+  assert.equal(withBaBei.format, 'majsoul-mjai-3p-v1');
+  assert.equal(withBaBei.events[0].names.length, 3);
+  assert.equal(withBaBei.events[1].scores.length, 3);
+  assert.deepEqual(withBaBei.events.slice(-2), [{ type: 'nukidora', actor: 0, pai: 'N' }, { type: 'tsumo', actor: 0, pai: '9s' }]);
+
+  const nonDealer = convert(live3p([{ kind: 'DiscardTile', seat: 0, tile: '1m', riichi: false, tsumogiri: true }, { kind: 'DealTile', seat: 1, tile: '9p' }], 1, 54));
+  assert.equal(nonDealer.format, 'majsoul-mjai-3p-v1');
+  assert.equal(nonDealer.events[2].type, 'tsumo');
+  assert.equal(nonDealer.events[2].pai, '?');
+
+  assert.throws(() => convert(live3p([{ kind: 'DiscardTile', seat: 0, tile: '2p', riichi: false, tsumogiri: false }, { kind: 'ChiPengGang', seat: 1, meldType: 0, tiles: ['1p', '2p', '3p'], froms: [1, 0, 1] }], 1, 54)), /三麻不支持吃牌/);
+  const badTile = live3p();
+  badTile.events[0].hand[0] = '5m';
+  assert.throws(() => convert(badTile), /2m-8m/);
+});

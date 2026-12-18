@@ -41,12 +41,14 @@ def digest(path):
 
 
 class Runtime:
-    def __init__(self, directory, profile="voidshine-298k"):
+    def __init__(self, directory, profile="mortal-s42"):
         global MANIFEST
         base = json.loads((BASE / "mortal-source.json").read_text("utf-8"))
         if profile != base["profile"] and profile not in base["profiles"]:
             raise ValueError("UNKNOWN_PROFILE")
         MANIFEST = {**base, **base.get("profiles", {}).get(profile, {})}
+        if MANIFEST.get("runtimeBackend", "pytorch") != "pytorch":
+            raise ValueError("RUNTIME_BACKEND_MISMATCH")
         root = Path(directory).resolve()
         for item in MANIFEST["files"]:
             if digest(root / item["name"]) != item["sha256"]:
@@ -71,9 +73,18 @@ class Runtime:
         from model import Brain, DQN
         from engine import MortalEngine
         state = torch.load(root / MANIFEST["files"][0]["name"], weights_only=True, map_location="cpu")
-        cfg = state["config"]
-        if cfg["control"]["version"] != 4 or any(cfg["resnet"][k] != v for k, v in MANIFEST["architecture"].items() if k != "version"):
-            raise ValueError("ARCHITECTURE_MISMATCH")
+        if not isinstance(state, dict):
+            raise ValueError("CHECKPOINT_FORMAT_INVALID")
+        ckpt_format = MANIFEST.get("checkpointFormat", "training-checkpoint")
+        if ckpt_format == "inference-only":
+            if set(state.keys()) != {"mortal", "current_dqn"}:
+                raise ValueError("CHECKPOINT_FORMAT_MISMATCH")
+        elif ckpt_format == "training-checkpoint":
+            cfg = state["config"]
+            if cfg["control"]["version"] != 4 or any(cfg["resnet"][k] != v for k, v in MANIFEST["architecture"].items() if k != "version"):
+                raise ValueError("ARCHITECTURE_MISMATCH")
+        else:
+            raise ValueError("UNSUPPORTED_CHECKPOINT_FORMAT")
         self.brain = Brain(version=4, conv_channels=192, num_blocks=40).eval()
         self.dqn = DQN(version=4).eval()
         self.brain.load_state_dict(state["mortal"], strict=True)
@@ -131,7 +142,7 @@ def emit(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", required=True)
-    parser.add_argument("--profile", default="voidshine-298k")
+    parser.add_argument("--profile", default="mortal-s42")
     args = parser.parse_args()
     with quiet_native():
         runtime = Runtime(args.dir, args.profile)

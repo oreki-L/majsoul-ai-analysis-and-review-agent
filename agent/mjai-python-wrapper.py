@@ -42,7 +42,7 @@ def clean_action(value):
     json.dumps(value, allow_nan=False)
     schemas = {
         "none": (), "dahai": ("actor", "pai", "tsumogiri"),
-        "reach": ("actor",), "chi": ("actor", "target", "pai", "consumed"),
+        "reach": ("actor",), "nukidora": ("actor", "pai"), "chi": ("actor", "target", "pai", "consumed"),
         "pon": ("actor", "target", "pai", "consumed"),
         "daiminkan": ("actor", "target", "pai", "consumed"),
         "ankan": ("actor", "consumed"), "kakan": ("actor", "pai", "consumed"),
@@ -64,6 +64,8 @@ def clean_action(value):
                 raise ValueError("Invalid discard")
         elif key == "pai":
             check_tile(field)
+            if kind == "nukidora" and field != "N":
+                raise ValueError("Invalid nukidora tile")
         elif key == "consumed":
             count = 4 if kind == "ankan" else 3 if kind in ("daiminkan", "kakan") else 2
             if not isinstance(field, list) or len(field) != count:

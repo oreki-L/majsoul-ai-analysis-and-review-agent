@@ -5,7 +5,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const { createMortalRunner, validateIdentity } = require('../agent/mortal-process.cjs');
-const { sampleRequest } = require('../agent/akagi-local.cjs');
+const { sampleRequest } = require('../agent/mortal-sample.cjs');
 const source = require('../agent/mortal-source.json');
 const runner = (mode, extra = {}) => createMortalRunner({ command: process.execPath, args: [path.join(__dirname, 'fixtures/mortal-worker.cjs'), mode], startupMs: 5000, restartLimit: 0, ...extra });
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -35,6 +35,10 @@ test('known identity rejects missing or wrong model, revision, checkpoint and ru
   assert.deepEqual(validateIdentity(good),good);
   for(const key of Object.keys(good)) assert.throws(()=>validateIdentity({...good,[key]:'wrong'}),{code:'IDENTITY_MISMATCH'});
   assert.throws(()=>validateIdentity({...good,runtime:'win64-py3119-torch270cpu-np1262-0000000000000000'}),{code:'IDENTITY_MISMATCH'});
+  const onnxSource = require('../agent/mortal-profile.cjs').sourceForProfile('mortal-s42-onnx');
+  const onnxGood = { model: onnxSource.model, sourceCommit: onnxSource.sourceCommit, modelRevision: onnxSource.modelRevision, checkpoint: onnxSource.files[0].sha256, runtime: 'win64-py3119-ort1320cpu-np1262-' + onnxSource.native.sha256.slice(0, 16) };
+  assert.deepEqual(validateIdentity(onnxGood, 'mortal-s42-onnx'), onnxGood);
+  assert.throws(() => validateIdentity({ ...onnxGood, runtime: good.runtime }, 'mortal-s42-onnx'), { code: 'IDENTITY_MISMATCH' });
 });
 async function ready(r,timeout=5000){const until=Date.now()+timeout;while(!r.ready&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,20));assert.equal(r.ready,true);}
 test('successful inference resets recovery budget so later independent crashes can recover',async t=>{

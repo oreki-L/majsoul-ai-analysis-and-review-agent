@@ -59,7 +59,7 @@
             if (!message.retryExplanation && !saved.chat.some(t => t.token === message.discussionToken && t.status === 'pending' && t.question === message.question)) throw new Error('追问状态已变化，请重新提问。');
             message = { ...message, snapshot: saved.snapshot, context: saved.context, task: saved.type, lane: 'manual-review' };
           }
-          const configured = await storage.get(['modelConfig', 'analysisProviders']);
+          const configured = await storage.get(['modelConfig', 'analysisProviders', 'mjaiEngineProfilesV1']);
           sourceConfig = configured.modelConfig;
           let c = sourceConfig;
           const hybrid = c?.provider === 'mjai' && c?.workflow === 'mortal-explain';
@@ -75,6 +75,25 @@
             } else { boundEngine = savedDecision.analysis; engineRecord = savedDecision; }
           }
           if (hybrid && (savedDecision || root.MJAnalysis.normalizeTask(message.task) !== 'combined' || message.engineEnabled === false)) c = { ...configured.analysisProviders?.chat, enabled: sourceConfig.enabled };
+          // Route 3p/4p engine requests to a separately enabled matching profile when saved.
+          // Fair-Play Hard Gate: never route live matches to replay-only profiles (e.g. Hakugin V8).
+          if (c?.provider === 'mjai' && c?.enabled) {
+            const profilePlayers = { 'mortal-s42-onnx': 4, 'mortal-s42': 4, 'yuchen-582500': 4, 'akagi-v3-native': 4, 'akagi-v3-native-3p': 3, 'hakugin-v8-3p-replay': 3 };
+            const replayOnlyProfiles = new Set(['hakugin-v8-3p-replay']);
+            const isReplay = message.snapshot?.source === 'replay';
+            const neededPlayers = message.snapshot?.playerCount === 3 ? 3 : message.snapshot?.playerCount === 4 ? 4 : null;
+            const mismatchedPlayers = neededPlayers && Object.hasOwn(profilePlayers, c.engineProfile) && profilePlayers[c.engineProfile] !== neededPlayers;
+            const replayBlocked = replayOnlyProfiles.has(c.engineProfile) && !isReplay;
+            if (mismatchedPlayers || replayBlocked) {
+              const savedProfiles = configured.mjaiEngineProfilesV1?.profiles;
+              const eligible = Array.isArray(savedProfiles)
+                ? savedProfiles.filter(p => profilePlayers[p.id] === neededPlayers && (isReplay || !replayOnlyProfiles.has(p.id)) && p.config?.enabled === true && typeof p.config.endpoint === 'string' && p.config.endpoint && typeof p.config.apiKey === 'string' && p.config.apiKey.trim())
+                : [];
+              const routed = isReplay ? (eligible.find(p => replayOnlyProfiles.has(p.id)) || eligible[0]) : eligible[0];
+              if (routed) c = { ...routed.config, provider: 'mjai', enabled: true, engineProfile: routed.id, workflow: c.workflow };
+              else if (replayBlocked) throw new Error('Hakugin V8 遵循作者 Fair-Play 声明，仅限三麻牌谱复盘（replay），严禁用于实时对局；三麻实时对局请切换至 Akagi v3 Native 三麻引擎。');
+            }
+          }
           checkCancelled();
           if (!c?.enabled) throw new Error('请先在设置中配置并保存模型。');
           const engine = c.provider === 'mjai';
@@ -103,7 +122,12 @@
               infer: async (request, { signal }) => {
                 const response = await fetchModel(url.href, { method: 'POST', signal, credentials: 'omit', redirect: 'error',
                   headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + c.apiKey }, body: JSON.stringify(request) });
-                if (!response.ok) throw new Error(response.status === 422 && ['voidshine-298k','yuchen-582500'].includes(c.engineProfile) ? '当前事件以立直成立或宝牌公告结尾，固定 Mortal Bot 暂不支持此时决策；请等待下一可验证动作后再分析。' : '本地引擎返回 HTTP ' + response.status + '，请检查服务、Token 与支持的局面。');
+                if (!response.ok) {
+                  let errCode = ''; try { errCode = (await response.clone().json())?.error || ''; } catch (_) {}
+                  if (response.status === 422 && errCode === 'REPLAY_ONLY_MODEL_REFUSED') throw new Error('Hakugin V8 遵循作者 Fair-Play 声明，仅限三麻牌谱复盘（replay），本地引擎已拒绝实时对局请求。');
+                  if (response.status === 422 && errCode === 'PLAYER_COUNT_MISMATCH') throw new Error('本地引擎的人数模式与当前牌局人数不符（四麻/三麻不匹配），请切换对应的本地引擎。');
+                  throw new Error(response.status === 422 && ['mortal-s42-onnx', 'mortal-s42', 'yuchen-582500', 'hakugin-v8-3p-replay'].includes(c.engineProfile) ? '当前事件以立直成立或宝牌公告结尾，固定 Bot 暂不支持此时决策；请等待下一可验证动作后再分析。' : '本地引擎返回 HTTP ' + response.status + '，请检查服务、Token 与支持的局面。');
+                }
                 return readJson(response);
               } });
             engineStatus = 'completed';
@@ -112,7 +136,7 @@
               await runStore.append({ id: newRevision(), workflow: hybrid ? 'mortal-explain' : 'engine', stage: 'engine', engineCalls: 1, engineMs, elapsedMs: engineMs, calls: 0,
                 status: controller.signal.aborted ? 'cancelled' : engineStatus, lane: message.lane }, engineEpoch).catch(() => {});
             }
-            const engineLabel = ({ 'akagi-v3-native': 'Akagi v3 Native · 实验接入', 'VoidShine-mortal-v4-298k': 'VoidShine Mortal v4 · 298k · 社区模型', 'Yuchen1457-mortal-v4-582500': 'Yuchen1457 Mortal v4 · 582500 · 社区模型' })[analysis.engine.identity?.model] || analysis.engine.identity?.model || '自选本地引擎（身份未知）';
+            const engineLabel = ({ 'akagi-v3-native': 'Akagi v3 Native · 四麻 · 实验接入', 'akagi-v3-native-3p': 'Akagi v3 Native · 三麻 · 实验接入', 'hakugin-v8-boost1b-replay': 'Hakugin V8 · 三麻牌谱复盘专用', 'xzhe121-Mortal-S42-onnx': 'Mortal-S42 ONNX · 雀魂适配', 'haor-Mortal-S42': 'Mortal-S42 · 雀魂适配', 'Yuchen1457-mortal-v4-582500': 'Yuchen1457 Mortal v4 · 582500 · 社区模型' })[analysis.engine.identity?.model] || analysis.engine.identity?.model || '自选本地引擎（身份未知）';
             const decision = { ok: true, ...analysis, model: 'mjai · ' + engineLabel, provider: 'mjai',
               workflow: hybrid ? 'mortal-explain' : 'engine', engineModel: c.model, engineCalls, engineMs,
               engineIdentity: analysis.engine.identity || { model: c.model, runtime: 'user-local-mjai', checkpoint: 'unknown' } };
