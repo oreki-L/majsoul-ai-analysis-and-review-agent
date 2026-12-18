@@ -12,6 +12,9 @@
   function randomHex(crypto) {
     return Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
   }
+  function isTransientNetworkError(error) {
+    return Boolean(error && error.name !== 'AbortError' && !error.status && (error.message === 'Failed to fetch' || error.name === 'TypeError'));
+  }
   async function connect(profile, { signal, fetcher = root.fetch.bind(root), crypto = root.crypto, wait = ms => new Promise(r => setTimeout(r, ms)), notify = () => {} } = {}) {
     if (!ports[profile]) throw new Error('请先选择运行包支持的模型；自备服务请使用手动配置。');
     const nonce = randomHex(crypto);
@@ -20,13 +23,29 @@
       if (!response.ok) throw new Error('连接已过期或被拒绝，请重新连接。');
       return response.json();
     }
-    const request = await post('/pair/request', { nonce, profile });
+    let request;
+    try {
+      request = await post('/pair/request', { nonce, profile });
+    } catch (error) {
+      if (signal?.aborted || !isTransientNetworkError(error)) throw error;
+      await wait(250);
+      if (signal?.aborted) throw new Error('连接已取消。');
+      request = await post('/pair/request', { nonce, profile });
+    }
     if (!/^[a-f0-9]{64}$/.test(request.id || '')) throw new Error('运行包协议不匹配。');
     notify({ preparing: false, stage: null });
-    let idleWaits = 0, prepareWaits = 0;
+    let idleWaits = 0, prepareWaits = 0, networkErrors = 0;
     while (idleWaits < 120 && prepareWaits < 1800) {
       if (signal?.aborted) throw new Error('连接已取消。');
-      const result = await post('/pair/claim', { id: request.id, nonce });
+      let result;
+      try {
+        result = await post('/pair/claim', { id: request.id, nonce });
+        networkErrors = 0;
+      } catch (error) {
+        if (signal?.aborted || !isTransientNetworkError(error) || ++networkErrors > 5) throw error;
+        await wait(1000);
+        continue;
+      }
       if (result.pending !== true) return result;
       if (result.preparing === true) {
         prepareWaits++;
@@ -47,12 +66,29 @@
       if (!response.ok) throw Object.assign(new Error('管理授权已过期或被拒绝，请重试。'), { code: data?.error || ('HTTP_' + response.status), status: response.status });
       return data;
     }
-    const request = await post('/pair/manage/request', { nonce });
+    let request;
+    try {
+      request = await post('/pair/manage/request', { nonce });
+    } catch (error) {
+      if (signal?.aborted || !isTransientNetworkError(error)) throw error;
+      await wait(250);
+      if (signal?.aborted) throw new Error('授权已取消。');
+      request = await post('/pair/manage/request', { nonce });
+    }
     if (!/^[a-f0-9]{64}$/.test(request?.id || '')) throw new Error('运行包协议不匹配。');
     notify({ pending: true, id: request.id });
+    let networkErrors = 0;
     for (let waits = 0; waits < 120; waits++) {
       if (signal?.aborted) throw new Error('授权已取消。');
-      const result = await post('/pair/manage/claim', { id: request.id, nonce });
+      let result;
+      try {
+        result = await post('/pair/manage/claim', { id: request.id, nonce });
+        networkErrors = 0;
+      } catch (error) {
+        if (signal?.aborted || !isTransientNetworkError(error) || ++networkErrors > 5) throw error;
+        await wait(1000);
+        continue;
+      }
       if (result?.pending !== true) {
         if (result?.format !== 'local-manager-session-v1' || !/^[a-f0-9]{64}$/.test(result.token || '')) throw new Error('运行包返回的管理会话无效。');
         return result;

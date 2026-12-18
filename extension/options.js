@@ -47,6 +47,8 @@ function renderRuntimeDownload(latest) {
   for (const id of ['runtimeSearchLink', 'guideRuntimeSearchLink']) {
     if ($(id)) $(id).href = DEFAULT_RUNTIME_SEARCH_URL;
   }
+  if ($('guideModelRepo')) $('guideModelRepo').href = 'https://huggingface.co/Yuchen1457/mortal-582500';
+  if ($('guideMortalRepo')) $('guideMortalRepo').href = 'https://github.com/Equim-chan/Mortal';
 }
 renderRuntimeDownload();
 for (const id of ['copyRuntimePrefix', 'copyGuideRuntimePrefix']) {
@@ -383,6 +385,12 @@ function updateThinking() {
     ? '开启后将按该服务商协议启用深度思考，可能增加耗时与费用。'
     : '支持 DeepSeek / Claude / OpenAI 推理 / Gemini / Qwen / 智谱 / Kimi / 豆包；其他网关请在网关侧配置。';
 }
+const ENGINE_PROFILE_LINKS = {
+  'yuchen-582500': { label: 'Hugging Face 模型主页 ↗', href: 'https://huggingface.co/Yuchen1457/mortal-582500' },
+  'voidshine-298k': { label: 'Hugging Face 模型主页 ↗', href: 'https://huggingface.co/VoidShine/mortal-298k' },
+  'akagi-v3-native': { label: 'Akagi 开源项目 ↗', href: 'https://github.com/shinkuan/Akagi' },
+  'akagi-v2': { label: 'Akagi 开源项目 ↗', href: 'https://github.com/shinkuan/Akagi' }
+};
 const ENGINE_PROFILE_SUMMARIES = {
   'yuchen-582500': '推荐 · Mortal v4（192 通道 / 40 残差块 · 582.5k 步续训 · 124.7 MiB），首次会自动配置 Python 运行环境。',
   'voidshine-298k': 'Mortal v4（192 通道 / 40 残差块 · 298k 步 · 124.7 MiB），同架构步数较少；原作者不推荐用于排位。',
@@ -422,7 +430,7 @@ function show(provider) {
   if ($('pageDescription')) $('pageDescription').textContent = engine ? '本机运行 Mortal / Akagi 四麻引擎。' : '连接自有大模型 API。';
   if ($('privacyNoticeText')) {
     $('privacyNoticeText').textContent = engine
-      ? '本地引擎仅在本机运行，不上传第三方且不产生 API 费用。兼容东风、半庄等四麻局面。'
+      ? '开源免费 · 本地引擎仅在本机运行，不上传第三方且不产生 API 费用。兼容东风、半庄等四麻局面。'
       : '开启后公开牌局与自家手牌会发送至所选服务，可能产生费用。';
   }
   if (!$('modelSettings')?.hidden) {
@@ -432,6 +440,7 @@ function show(provider) {
   $('profilesPanel').hidden = engine;
   $('engineSetup').hidden = !engine;
   if ($('mortalGuideSection')) $('mortalGuideSection').hidden = engine;
+  if ($('usageSection')) $('usageSection').hidden = engine;
   const engineSelect = $('engineProfile'); engineSelect.replaceChildren();
   for (const item of orderedEngineProfiles(engineProfiles?.profiles || [])) { const option = document.createElement('option'); option.value = item.id; option.textContent = engineProfileLabel(item); engineSelect.appendChild(option); }
   const activeEngineId = engineProfiles?.activeId || 'yuchen-582500';
@@ -443,6 +452,18 @@ function show(provider) {
     if ($('manualConnectionSummary')) $('manualConnectionSummary').hidden = !isCustomEngine;
   }
   if ($('engineProfileSummary')) $('engineProfileSummary').textContent = ENGINE_PROFILE_SUMMARIES[activeEngineId] || '';
+  const profileLinkEl = $('engineProfileLink');
+  if (profileLinkEl) {
+    const linkInfo = ENGINE_PROFILE_LINKS[activeEngineId];
+    profileLinkEl.hidden = !linkInfo;
+    if (linkInfo) {
+      profileLinkEl.href = linkInfo.href;
+      profileLinkEl.textContent = linkInfo.label;
+    } else {
+      profileLinkEl.removeAttribute?.('href');
+      profileLinkEl.textContent = '';
+    }
+  }
   if ($('connectRuntime')) $('connectRuntime').hidden = isCustomEngine;
   if ($('cancelRuntime')) $('cancelRuntime').hidden = !pairingController;
   $('engineGuide').href = 'https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/blob/main/docs/guides/MJAI.md';
@@ -577,6 +598,7 @@ $('config').onsubmit = async event => {
   event.preventDefault();
   cancelDiagnostic();
   const generation = configStore.invalidate();
+  if ($('localManagerStatus') && $('localManagerStatus').dataset?.tone === 'error') applyFeedback($('localManagerStatus'), '');
   try {
     const c = fields(currentProvider), adapter = c.provider === 'mjai' ? MJEngineEndpoint : MJModelEndpoint;
     const url = c.provider === 'mjai' ? adapter.endpoint(c.endpoint) : adapter.endpoint(c.endpoint, c.apiProtocol);
@@ -1278,6 +1300,7 @@ async function startRuntimePairing({ profile, autoEnableAndSave = false, openMan
   };
   cancelDiagnostic();
   const generation = configStore.invalidate();
+  if ($('localManagerStatus') && $('localManagerStatus').dataset?.tone === 'error') applyFeedback($('localManagerStatus'), '');
   if (currentProvider !== 'mjai' || !MJLocalRuntimePairing.supports(profile)) {
     report('请先选择运行包支持的模型；自备服务请展开下方「手动连接自备服务」填写。');
     return;
@@ -1811,11 +1834,11 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
         signal: controller.signal,
         notify: () => {
           if (gen !== managerGeneration || controller.signal.aborted) return;
+          reportAll('已自动打开本机确认页，请在页面顶部点击允许（跨浏览器或不想跳转也可直接展开下方粘贴终端管理 Token）；确认后全程在此页内管理。');
           if (!opened) {
             opened = true;
             openOrFocusManagerTab().catch(() => {});
           }
-          reportAll('已自动打开本机确认页，请在页面顶部点击允许（跨浏览器或不想跳转也可直接展开下方粘贴终端管理 Token）；确认后全程在此页内管理。');
         }
       });
       if (gen !== managerGeneration || controller.signal.aborted) return;
@@ -1830,7 +1853,9 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
         reportAll('已取消等待连接授权。');
       } else if (error.message === 'Failed to fetch') {
         pendingAutoPrepareProfile = null;
-        reportAll('未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1～2 步：下载解压并双击 start.cmd，再回来点「连接并管理模型」。');
+        reportAll(opened
+          ? '与本机服务的连接暂时中断，请确认 start.cmd 仍在运行后重新点击「连接并管理模型」。'
+          : '未检测到本机运行包（127.0.0.1:17343 未运行）。请先完成第 1～2 步：下载解压并双击 start.cmd，再回来点「连接并管理模型」。');
       } else if (error.code === 'MANAGE_UNSUPPORTED') {
         pendingAutoPrepareProfile = null;
         if ($('legacyPairDetails')) $('legacyPairDetails').open = true;

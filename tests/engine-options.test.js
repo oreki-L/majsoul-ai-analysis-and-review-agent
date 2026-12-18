@@ -50,6 +50,7 @@ test('settings navigation keeps model management first and switches the local mo
   assert.equal(page.el('pageTitle').textContent, '模型管理');
   assert.equal(page.el('navChat').attributes['aria-current'], 'page');
   assert.equal(page.el('mortalGuideSection').hidden, false);
+  assert.equal(page.el('usageSection').hidden, false);
   assert.equal(page.el('manualConnection').hidden, false);
   assert.equal(page.el('manualConnection').open, true);
   assert.equal(page.el('manualConnectionSummary').hidden, true);
@@ -59,6 +60,7 @@ test('settings navigation keeps model management first and switches the local mo
   assert.equal(page.el('navChat').attributes['aria-current'], undefined);
   assert.equal(page.el('engineSetup').hidden, false);
   assert.equal(page.el('mortalGuideSection').hidden, true);
+  assert.equal(page.el('usageSection').hidden, true);
   assert.equal(page.el('cancelRuntime').hidden, true);
   assert.equal(page.el('engineProfile').value, 'yuchen-582500');
   assert.equal(page.el('manualConnection').hidden, true);
@@ -82,6 +84,7 @@ test('settings navigation keeps model management first and switches the local mo
   assert.equal(page.el('pageTitle').textContent, '模型管理');
   assert.equal(page.el('engineSetup').hidden, true);
   assert.equal(page.el('mortalGuideSection').hidden, false);
+  assert.equal(page.el('usageSection').hidden, false);
   assert.equal(page.el('manualConnection').hidden, false);
   assert.equal(page.el('manualConnection').open, true);
   assert.equal(page.el('manualConnectionSummary').hidden, true);
