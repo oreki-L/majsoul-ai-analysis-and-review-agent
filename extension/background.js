@@ -175,6 +175,7 @@ async function readBudgetStatus(chatCfg) {
   const dailyTokens = typeof budget?.dailyTokens === 'number' && Number.isFinite(budget.dailyTokens) && budget.dailyTokens > 0 ? budget.dailyTokens : null;
   const lowBalanceAlert = typeof budget?.lowBalanceAlert === 'number' && Number.isFinite(budget.lowBalanceAlert) && budget.lowBalanceAlert > 0 ? budget.lowBalanceAlert : null;
   const currency = typeof chatCfg?.pricing?.currency === 'string' && chatCfg.pricing.currency.trim() ? chatCfg.pricing.currency.trim() : null;
+  const pricingReady = Boolean(currency && typeof chatCfg?.pricing?.input === 'number' && Number.isFinite(chatCfg.pricing.input) && typeof chatCfg?.pricing?.output === 'number' && Number.isFinite(chatCfg.pricing.output));
   let todayCost = 0, todayTokens = 0;
   if (typeof runStore?.summary === 'function') {
     const dailySummary = await runStore.summary().catch(() => null);
@@ -184,7 +185,7 @@ async function readBudgetStatus(chatCfg) {
       todayCost = (today.costByCurrency?.[currency] || 0) + (today.approxByCurrency?.[currency] || 0);
     }
   }
-  return { dailyCost, dailyTokens, lowBalanceAlert, currency, todayCost, todayTokens };
+  return { dailyCost, dailyTokens, lowBalanceAlert, currency, pricingReady, todayCost, todayTokens };
 }
 async function fetchModelBalance(force = false) {
   const stored = await ext.storage.local.get(['modelConfig', 'analysisProviders', 'llmProfilesV1']);
@@ -235,7 +236,12 @@ async function fetchModelBalance(force = false) {
     if (timer !== null) clearTimeout(timer);
   }
 }
+let budgetUpdateUntil = 0;
 ext.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && budgetUpdateUntil && Date.now() <= budgetUpdateUntil && (changes.modelConfig || changes.llmProfilesV1 || changes.analysisProviders)) {
+    budgetUpdateUntil = 0;
+    return;
+  }
   if (area === 'local' && (changes.modelConfig || changes.llmProfilesV1 || changes.analysisProviders)) {
     balanceCache.clear();
     modelDiagnostics.cancel();
@@ -460,6 +466,70 @@ ext.runtime.onMessage.addListener((message, sender, respond) => {
   }
   if (message?.type === 'model:balance' && (game || optionsPage)) {
     fetchModelBalance(message.force === true).then(respond).catch(() => respond({ ok: false, supported: false, error: '查询余额失败。' }));
+    return true;
+  }
+  if (message?.type === 'model:update-budget' && game) {
+    (async () => {
+      const stored = await ext.storage.local.get(['modelConfig', 'analysisProviders', 'llmProfilesV1']);
+      const chatCfg = savedProviderConfig(stored, 'chat');
+      if (!chatCfg || !chatCfg.endpoint) {
+        return { ok: false, error: '请先在模型配置中接入大模型 API。' };
+      }
+      const raw = message.budget && typeof message.budget === 'object' ? message.budget : {};
+      const parseOptPos = (value, label) => {
+        if (value === null || value === undefined || value === '') return null;
+        const n = Number(value);
+        if (!Number.isFinite(n) || n <= 0) throw new Error(`${label}须为大于 0 的数字；不限制请留空。`);
+        return n;
+      };
+      const dailyCost = parseOptPos(raw.dailyCost, '每日费用上限');
+      const dailyTokensRaw = parseOptPos(raw.dailyTokens, '每日 Token 上限');
+      const dailyTokens = dailyTokensRaw !== null ? Math.round(dailyTokensRaw) : null;
+      const lowBalanceAlert = parseOptPos(raw.lowBalanceAlert, '余额预警阈值');
+      if (dailyCost !== null) {
+        const p = chatCfg.pricing || {};
+        if (!p.currency || typeof p.input !== 'number' || !Number.isFinite(p.input) || typeof p.output !== 'number' || !Number.isFinite(p.output)) {
+          return { ok: false, error: '设置每日费用上限需先在模型配置中填写币种与输入/输出单价。' };
+        }
+      }
+      const nextBudget = (dailyCost === null && dailyTokens === null && lowBalanceAlert === null)
+        ? null
+        : { dailyCost, dailyTokens, ...(lowBalanceAlert !== null ? { lowBalanceAlert } : {}) };
+      const applyBudget = cfg => {
+        if (!cfg || typeof cfg !== 'object') return cfg;
+        const copy = { ...cfg };
+        if (nextBudget) copy.budget = nextBudget;
+        else delete copy.budget;
+        return copy;
+      };
+      const patch = {};
+      if (stored.modelConfig && typeof stored.modelConfig === 'object' && stored.modelConfig.provider !== 'mjai') {
+        patch.modelConfig = applyBudget(stored.modelConfig);
+      }
+      if (stored.analysisProviders && typeof stored.analysisProviders === 'object') {
+        const nextProviders = { ...stored.analysisProviders };
+        if (nextProviders.chat && typeof nextProviders.chat === 'object') {
+          nextProviders.chat = applyBudget(nextProviders.chat);
+        } else {
+          nextProviders.chat = applyBudget(chatCfg);
+        }
+        patch.analysisProviders = nextProviders;
+      }
+      if (stored.llmProfilesV1 && Array.isArray(stored.llmProfilesV1.profiles) && stored.llmProfilesV1.profiles.length) {
+        const activeId = stored.llmProfilesV1.activeId || stored.llmProfilesV1.profiles[0]?.id;
+        patch.llmProfilesV1 = {
+          ...stored.llmProfilesV1,
+          profiles: stored.llmProfilesV1.profiles.map(item =>
+            item?.id === activeId && item?.config ? { ...item, config: applyBudget(item.config) } : item
+          )
+        };
+      }
+      const updatedChatCfg = applyBudget(chatCfg);
+      budgetUpdateUntil = Date.now() + 3000;
+      await ext.storage.local.set(patch);
+      const budgetStatus = await readBudgetStatus(updatedChatCfg);
+      return { ok: true, budgetStatus };
+    })().then(respond).catch(e => respond({ ok: false, error: e?.message || '保存预算设置失败。' }));
     return true;
   }
   if (message?.type === 'model:switch-mode' && game) {

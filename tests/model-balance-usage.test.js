@@ -155,6 +155,22 @@ function mountPanel(options = {}) {
           });
           return Promise.resolve(res);
         }
+        if (message.type === 'model:update-budget') {
+          if (typeof options.updateBudget === 'function') return Promise.resolve(options.updateBudget(message));
+          const b = message.budget || {};
+          return Promise.resolve({
+            ok: true,
+            budgetStatus: {
+              dailyCost: b.dailyCost ?? null,
+              dailyTokens: b.dailyTokens ?? null,
+              lowBalanceAlert: b.lowBalanceAlert ?? null,
+              currency: 'CNY',
+              pricingReady: true,
+              todayCost: 2.5,
+              todayTokens: 25000,
+            },
+          });
+        }
         if (message.type === 'discussion:list') return Promise.resolve({ ok: true, records: [] });
         if (message.type === 'discussion:save') return Promise.resolve({ ok: true, record: { id: 'd1', chat: [], ...message.record } });
         if (message.type === 'model:analyze') return new Promise(resolve => { resolveAnalyze = resolve; });
@@ -315,5 +331,59 @@ test('usage ring links daily budget limits and triggers low-balance alert badge 
   await flush();
 
   assert.match(p.html(), /今日预算已达上限（自动分析已暂停）/);
+  p.destroy();
+});
+
+test('usage ring popover supports inline budget and low-balance alert editing synced via model:update-budget', async () => {
+  const p = mountPanel({
+    balance: {
+      ok: true,
+      supported: true,
+      provider: 'deepseek',
+      label: 'DeepSeek',
+      available: true,
+      currency: 'CNY',
+      totalBalance: 4.2,
+      toppedUpBalance: 4.2,
+      grantedBalance: 0,
+      balances: [{ currency: 'CNY', totalBalance: 4.2, toppedUpBalance: 4.2, grantedBalance: 0 }],
+      fetchedAt: Date.now(),
+    },
+  });
+  await flush();
+
+  // Clicking the ring pins the popover and opens inline budget/alert fields.
+  p.element('model-usage-trigger').onclick({ stopPropagation() {} });
+  await flush();
+  assert.match(p.html(), /analysis-usage-wrap is-pinned/);
+  assert.match(p.html(), /id="usage-budget-cost"/);
+  assert.match(p.html(), /id="usage-budget-tokens"/);
+  assert.match(p.html(), /id="usage-budget-alert"/);
+
+  // Invalid negative input is rejected locally without sending message.
+  p.element('usage-budget-alert').oninput({ target: { value: '-3' } });
+  await p.element('usage-budget-save').onclick({ stopPropagation() {} });
+  assert.equal(p.messages.filter(m => m.type === 'model:update-budget').length, 0);
+  assert.match(p.html(), /余额预警阈值须为大于 0 的数字/);
+
+  // Valid values send model:update-budget, update ring ratio and trigger low-balance alert (4.2 <= 5).
+  p.element('usage-budget-cost').oninput({ target: { value: '5' } });
+  p.element('usage-budget-tokens').oninput({ target: { value: '10' } });
+  p.element('usage-budget-alert').oninput({ target: { value: '5' } });
+  await p.element('usage-budget-save').onclick({ stopPropagation() {} });
+  await flush();
+
+  const savedCalls = p.messages.filter(m => m.type === 'model:update-budget');
+  assert.equal(savedCalls.length, 1);
+  assert.deepEqual({ ...savedCalls[0].budget }, { dailyCost: 5, dailyTokens: 100000, lowBalanceAlert: 5 });
+  assert.match(p.html(), /已保存并同步到扩展设置/);
+  assert.match(p.html(), /今日预算：50% 已用（剩余 50%）/);
+  assert.match(p.html(), /余额预警：剩余余额已低于阈值 CNY 5\.00/);
+  assert.match(p.html(), /class="analysis-usage-badge"/);
+
+  // Clicking close unpins and collapses editor.
+  p.element('usage-budget-close').onclick({ stopPropagation() {} });
+  assert.doesNotMatch(p.html(), /analysis-usage-wrap is-pinned/);
+  assert.doesNotMatch(p.html(), /id="usage-budget-cost"/);
   p.destroy();
 });

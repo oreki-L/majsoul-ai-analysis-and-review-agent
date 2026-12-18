@@ -21,6 +21,71 @@
   let sessionUsage = emptyUsageBucket(), roundUsage = emptyUsageBucket();
   let balanceState = { status: 'idle', data: null, error: '', loading: false, fetchedAt: 0 };
   let balanceRequestSeq = 0;
+  let usagePopoverPinned = false, usageBudgetEditing = false, usageBudgetSaving = false, usageBudgetError = '', usageBudgetSavedNote = '';
+  let usageBudgetDraft = { dailyCost: '', dailyTokensW: '', lowBalanceAlert: '' };
+  function syncUsageBudgetDraft() {
+    usageBudgetDraft = {
+      dailyCost: Number.isFinite(budgetStatus?.dailyCost) && budgetStatus.dailyCost > 0 ? String(budgetStatus.dailyCost) : '',
+      dailyTokensW: Number.isFinite(budgetStatus?.dailyTokens) && budgetStatus.dailyTokens > 0 ? String(Math.round((budgetStatus.dailyTokens / 10000) * 1000) / 1000) : '',
+      lowBalanceAlert: Number.isFinite(budgetStatus?.lowBalanceAlert) && budgetStatus.lowBalanceAlert > 0 ? String(budgetStatus.lowBalanceAlert) : '',
+    };
+  }
+  async function saveInlineBudget() {
+    if (!available || usageBudgetSaving) return;
+    const rawCost = String(usageBudgetDraft.dailyCost ?? '').trim();
+    const rawTokensW = String(usageBudgetDraft.dailyTokensW ?? '').trim();
+    const rawAlert = String(usageBudgetDraft.lowBalanceAlert ?? '').trim();
+    const parseOpt = (raw, label) => {
+      if (raw === '') return null;
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n <= 0) throw new Error(`${label}须为大于 0 的数字，留空表示不限。`);
+      return n;
+    };
+    let dailyCost, tokensW, lowBalanceAlert;
+    try {
+      dailyCost = parseOpt(rawCost, '每日费用上限');
+      tokensW = parseOpt(rawTokensW, '每日 Token 上限');
+      lowBalanceAlert = parseOpt(rawAlert, '余额预警阈值');
+    } catch (err) {
+      usageBudgetError = err.message;
+      usageBudgetSavedNote = '';
+      repaint?.();
+      return;
+    }
+    const dailyTokens = tokensW !== null ? Math.round(tokensW * 10000) : null;
+    usageBudgetSaving = true;
+    usageBudgetError = '';
+    usageBudgetSavedNote = '';
+    repaint?.();
+    const generation = lifecycle;
+    try {
+      const response = await send({
+        type: 'model:update-budget',
+        budget: { dailyCost, dailyTokens, lowBalanceAlert }
+      });
+      if (generation !== lifecycle) return;
+      if (!response?.ok) {
+        usageBudgetError = response?.error || '保存预算设置失败。';
+      } else {
+        if (response.budgetStatus && typeof response.budgetStatus === 'object') {
+          budgetStatus = { ...response.budgetStatus };
+        }
+        syncUsageBudgetDraft();
+        usageBudgetSavedNote = '已保存并同步到扩展设置';
+        if (balanceProvider && Number.isFinite(budgetStatus?.lowBalanceAlert) && budgetStatus.lowBalanceAlert > 0 && balanceState.status === 'idle') {
+          requestBalance(false);
+        }
+      }
+    } catch (error) {
+      if (generation !== lifecycle) return;
+      usageBudgetError = isContextInvalidated(error) ? '扩展已重载，请刷新页面。' : '保存预算设置失败。';
+    } finally {
+      if (generation === lifecycle) {
+        usageBudgetSaving = false;
+        repaint?.();
+      }
+    }
+  }
   function resetBalanceState() {
     balanceRequestSeq++;
     balanceState = { status: 'idle', data: null, error: '', loading: false, fetchedAt: 0 };
@@ -300,7 +365,7 @@
       const actionHint = tile ? `打${MJSnapshotContract.label(tile)}` : '';
       return [base, actionHint].filter(Boolean).join(' · ') + taskTag(r.type);
     };
-    return `<div class="decision-navigator decision-navigator-row" aria-label="巡目复盘选择器"><select id="decision-position" aria-label="切换已记录分析">${options(decisions, decisionOptionLabel, selected)}</select>${prev ? '<button type="button" id="decision-prev" title="切换到上一次分析">上一次</button>' : ''}<button type="button" id="decision-current" ${selectedDecisionId ? '' : 'hidden'}>回到当前</button></div>`;
+    return `<div class="decision-navigator decision-navigator-row" aria-label="巡目复盘选择器"><select id="decision-position" aria-label="切换已记录分析">${options(decisions, decisionOptionLabel, selected)}</select>${prev ? '<button type="button" id="decision-prev" title="查看更早一条分析">前一条</button>' : ''}<button type="button" id="decision-current" title="回到最新一条分析" ${selectedDecisionId ? '' : 'hidden'}>回到最新</button></div>`;
   }
   function wireDecisionNavigator($, render, latest) {
     if (!hasDecisionNavigator(latest)) return;
@@ -1034,24 +1099,41 @@
       balanceHtml = `<p class="analysis-usage-note">悬停或点击刷新查询 ${escape(balanceProvider.label)} 剩余额度${lowBalanceThreshold !== null ? `（预警阈值 ${escape(lowBalanceThreshold)}）` : ''}</p>`;
     }
     const triggerLabel = `用量与剩余额度：${headline}${isLowBalance ? ' · 余额预警' : ''}`;
-    return `<span class="analysis-usage-wrap" id="model-usage-wrap">
-      <button type="button" id="model-usage-trigger" class="analysis-usage-trigger${isWarn ? ' is-warn' : ''}" aria-label="${escape(triggerLabel)}" aria-describedby="model-usage-popover">
+    const budgetFormHtml = available && usageBudgetEditing ? `<div class="analysis-usage-section analysis-usage-editor">
+        <div class="analysis-usage-form-grid">
+          <label><span>每日费用上限${budgetCur ? ` (${escape(budgetCur)})` : ''}</span><input type="number" id="usage-budget-cost" min="0" step="any" placeholder="${budgetStatus?.pricingReady === false ? '需先配单价' : '不限'}" value="${escape(usageBudgetDraft.dailyCost)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
+          <label><span>每日 Token（万）</span><input type="number" id="usage-budget-tokens" min="0" step="any" placeholder="不限" value="${escape(usageBudgetDraft.dailyTokensW)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
+          <label class="is-wide"><span>余额预警阈值${balanceProvider ? ` (${escape(balanceProvider.label)})` : '（仅白名单供应商）'}</span><input type="number" id="usage-budget-alert" min="0" step="any" placeholder="不预警，如 5" value="${escape(usageBudgetDraft.lowBalanceAlert)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
+        </div>
+        ${usageBudgetError ? `<p class="analysis-usage-warn">${escape(usageBudgetError)}</p>` : ''}
+        ${usageBudgetSavedNote ? `<p class="analysis-usage-ok">${escape(usageBudgetSavedNote)}</p>` : ''}
+        <div class="analysis-usage-form-actions">
+          <button type="button" id="usage-budget-save" class="analysis-usage-save" ${usageBudgetSaving ? 'disabled' : ''}>${usageBudgetSaving ? '保存中…' : '保存'}</button>
+          <button type="button" id="usage-budget-close" class="analysis-usage-refresh">收起</button>
+        </div>
+      </div>` : '';
+    return `<span class="analysis-usage-wrap${usagePopoverPinned ? ' is-pinned' : ''}" id="model-usage-wrap">
+      <button type="button" id="model-usage-trigger" class="analysis-usage-trigger${isWarn ? ' is-warn' : ''}" aria-label="${escape(triggerLabel)}" aria-expanded="${usagePopoverPinned}" aria-describedby="model-usage-popover">
         <svg class="analysis-usage-ring" width="18" height="18" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
           <circle class="analysis-usage-track" cx="11" cy="11" r="${radius}" fill="none" stroke-width="2.4"/>
           <circle class="analysis-usage-arc" cx="11" cy="11" r="${radius}" fill="none" stroke-width="2.4" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" stroke-linecap="round" transform="rotate(-90 11 11)"/>
         </svg>
         ${hasAlertBadge ? '<span class="analysis-usage-badge" aria-hidden="true"></span>' : ''}
       </button>
-      <div class="analysis-usage-popover" id="model-usage-popover" role="tooltip">
+      <div class="analysis-usage-popover" id="model-usage-popover" role="${usagePopoverPinned ? 'dialog' : 'tooltip'}" aria-label="用量、预算与余额设置">
         <div class="analysis-usage-head">
           <span class="analysis-usage-title">${escape(headerModel)}</span>
-          ${available && balanceProvider ? `<button type="button" id="model-balance-refresh" class="analysis-usage-refresh" ${balanceState.loading ? 'disabled' : ''}>${balanceState.loading ? '查询中…' : '刷新余额'}</button>` : ''}
+          <span class="analysis-usage-head-actions">
+            ${available && balanceProvider ? `<button type="button" id="model-balance-refresh" class="analysis-usage-refresh" ${balanceState.loading ? 'disabled' : ''}>${balanceState.loading ? '查询中…' : '刷新余额'}</button>` : ''}
+            ${available ? `<button type="button" id="usage-budget-toggle" class="analysis-usage-refresh">${usageBudgetEditing ? '完成' : '设置预算'}</button>` : ''}
+          </span>
         </div>
         <div class="analysis-usage-section">
           <strong class="analysis-usage-headline${dailyBudgetExceeded ? ' is-warn' : ''}">${escape(headline)}</strong>
           ${usageLines.map(line => `<p class="analysis-usage-sub">${escape(line)}</p>`).join('')}
         </div>
         <div class="analysis-usage-section analysis-usage-balance">${balanceHtml}</div>
+        ${budgetFormHtml}
       </div>
     </span>`;
   }
@@ -1098,6 +1180,7 @@
       if (nextBalanceProvider?.provider !== balanceProvider?.provider) resetBalanceState();
       balanceProvider = nextBalanceProvider;
       budgetStatus = status?.budgetStatus && typeof status.budgetStatus === 'object' ? { ...status.budgetStatus } : null;
+      if (!usageBudgetEditing) syncUsageBudgetDraft();
       if (enabled !== !!status?.enabled || provider !== nextProvider) { result = null; preparationKey = ''; preparation = null; }
       if (!preferencesLoaded) { preferences = { ...defaults(), ...status?.preferences }; preferencesLoaded = true; task = selectedTask(); }
       provider = nextProvider;
@@ -1145,7 +1228,7 @@
     lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
     officialReport = null; officialError = '';
     hooks.onHints?.(null); globalResult = null; discussionRecords = []; currentDiscussionId = null; selectedDecisionId = null; discussionLoaded = false;
-    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; budgetStatus = null; resetBalanceState();
+    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; budgetStatus = null; usagePopoverPinned = false; usageBudgetEditing = false; usageBudgetError = ''; usageBudgetSavedNote = ''; resetBalanceState();
     // Block requests using the previous configuration while status is refreshed.
     enabled = false;
     refresh(); repaint?.();
@@ -1172,7 +1255,7 @@
     connected = false; enabled = false; busy = false; result = null; failure = ''; settingsError = ''; connectionError = ''; preview = false; provider = 'chat'; workflow = 'llm'; interruptedRound = null;
     onboardingSeen = readOnboardingSeen(); modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null;
     modeStatus = null; modeNotice = ''; modeSwitchBusy = false; lastSelfModeSwitchAt = 0;
-    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; budgetStatus = null; sessionUsage = emptyUsageBucket(); roundUsage = emptyUsageBucket(); resetBalanceState();
+    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; budgetStatus = null; usagePopoverPinned = false; usageBudgetEditing = false; usageBudgetSaving = false; usageBudgetError = ''; usageBudgetSavedNote = ''; usageBudgetDraft = { dailyCost: '', dailyTokensW: '', lowBalanceAlert: '' }; sessionUsage = emptyUsageBucket(); roundUsage = emptyUsageBucket(); resetBalanceState();
     globalResult = null; globalFailure = ''; pendingAutomatic = false; questionDraft = '';
     discussionRecords = []; currentDiscussionId = null; latestCommittedId = 0; discussionLoaded = false; discussionBusy = null; discussionError = ''; discussionDrafts.clear(); historyOpen = false; selectedDecisionId = null;
     reviewOpen = false; reviewKey = ''; reviewError = '';
@@ -1464,6 +1547,53 @@
       usageWrap.onfocusin = triggerBalanceFetch;
     }
     if ($('model-balance-refresh')) $('model-balance-refresh').onclick = event => { event?.stopPropagation?.(); requestBalance(true); };
+    if ($('model-usage-trigger')) $('model-usage-trigger').onclick = event => {
+      event?.stopPropagation?.();
+      if (usagePopoverPinned) {
+        usagePopoverPinned = false;
+        usageBudgetEditing = false;
+        usageBudgetError = '';
+        usageBudgetSavedNote = '';
+      } else {
+        usagePopoverPinned = true;
+        usageBudgetEditing = true;
+        usageBudgetError = '';
+        usageBudgetSavedNote = '';
+        syncUsageBudgetDraft();
+        if (available && balanceProvider && !balanceState.loading && (balanceState.status === 'idle' || Date.now() - balanceState.fetchedAt >= BALANCE_CLIENT_TTL_MS)) {
+          requestBalance(false);
+        }
+      }
+      render();
+    };
+    if ($('usage-budget-toggle')) $('usage-budget-toggle').onclick = event => {
+      event?.stopPropagation?.();
+      if (usageBudgetEditing) {
+        usageBudgetEditing = false;
+        usagePopoverPinned = false;
+        usageBudgetError = '';
+        usageBudgetSavedNote = '';
+      } else {
+        usagePopoverPinned = true;
+        usageBudgetEditing = true;
+        usageBudgetError = '';
+        usageBudgetSavedNote = '';
+        syncUsageBudgetDraft();
+      }
+      render();
+    };
+    if ($('usage-budget-cost')) $('usage-budget-cost').oninput = e => { usageBudgetDraft.dailyCost = e.target.value; usageBudgetError = ''; usageBudgetSavedNote = ''; };
+    if ($('usage-budget-tokens')) $('usage-budget-tokens').oninput = e => { usageBudgetDraft.dailyTokensW = e.target.value; usageBudgetError = ''; usageBudgetSavedNote = ''; };
+    if ($('usage-budget-alert')) $('usage-budget-alert').oninput = e => { usageBudgetDraft.lowBalanceAlert = e.target.value; usageBudgetError = ''; usageBudgetSavedNote = ''; };
+    if ($('usage-budget-save')) $('usage-budget-save').onclick = event => { event?.stopPropagation?.(); return saveInlineBudget(); };
+    if ($('usage-budget-close')) $('usage-budget-close').onclick = event => {
+      event?.stopPropagation?.();
+      usagePopoverPinned = false;
+      usageBudgetEditing = false;
+      usageBudgetError = '';
+      usageBudgetSavedNote = '';
+      render();
+    };
     if (available) hooks.settingsActions?.($('model-refresh'), error => { settingsError = error; render(); });
     $('model-refresh').onclick = refresh;
     for (const key of ['danger', 'efficiency', 'strategy']) $('feature-' + key).onchange = e => { if (e.isTrusted) { modeNotice = ''; changePreferences({ [key]: e.target.checked }); } };
