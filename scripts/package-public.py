@@ -169,7 +169,7 @@ def verify_release_runtime(archive, version):
     with tempfile.TemporaryDirectory(prefix='majsoul-runtime-') as folder, ZipFile(archive) as package:
         paths = set()
         for item in package.infolist():
-            name = item.filename.removesuffix('/')
+            name = item.filename[:-1] if item.filename.endswith('/') else item.filename
             path = PurePosixPath(name)
             kind = (item.external_attr >> 16) & 0o170000
             if (not name or path.as_posix() != name or '\\' in name or

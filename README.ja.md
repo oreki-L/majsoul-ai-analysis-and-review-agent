@@ -5,13 +5,13 @@
 雀魂ブラウザ版を直接分析する拡張機能です。ローカルで牌効率や危険の根拠を即座に計算し、4 大ネイティブ API プロトコル・16 種のプリセット対応 LLM で局面を解説したり、ローカル Mortal / Akagi エンジンと LLM 解説を組み合わせたりできます。対局中にワンクリックでモードを切り替え、分からない一手は何度でも質問して後から振り返れます。
 
 > [!IMPORTANT]
-> **🎉 v0.19.0 メジャーアップデート公開！** モデル接続・対局中操作・ローカルエンジン管理・アップデート体験を全面強化しました：
-> - **4 大ネイティブ LLM プロトコル＋16 種プロバイダプリセット**：OpenAI Chat Completions・OpenAI Responses・Claude Messages・Google Gemini ネイティブ API を統一サポート。思考深度（低/中/高）、タイムアウト、参考価格・倍率、1 日の自動呼び出し予算上限、使用量ダッシュボードを搭載。
-> - **フローティングカードでのワンクリックモード切替**：対局画面のまま「LLM」と「ローカルエンジン」を即座に切り替え可能。未設定時は該当タブへ直接案内します。
-> - **ローカルモデル 3 ステップ統合管理＆トークン直接接続**：拡張設定画面内から直接 Mortal / Akagi の導入・起動・停止・切替が可能に。別ブラウザやシークレットウィンドウでも使える管理トークン貼り付け接続とポート競合（`#reused=1`）案内を追加し、対応する **Windows x64 実行パッケージ v0.19.0** も同時公開。
-> - **SHA-256 検証＆自動ロールバック付きワンクリック更新スクリプト**：拡張パッケージに `update.cmd` / `update.sh` を同梱し、拡張 ID・API Key・履歴を保持したまま安全に上書き更新。独立した「版本与更新」画面と常設リロードボタンも追加しました。
+> **🚀 v1.0.0 メジャーリリース公開！** 四麻＋三麻ローカルエンジン陣容・フローティング分析カード全面刷新・リアルタイム残高＆5次元使用量ダッシュボードを搭載：
+> - **🔥 雀魂対応 Mortal-S42 ONNX（PyTorch 不要）＋三麻ローカルエンジン初対応**：既定おすすめ **Mortal-S42 ONNX**（41.6 MiB、ONNX Runtime で PyTorch 不要）に加え、**Akagi v3 Native 三麻版**（2.1 MiB・Python 不要・北抜き対応）と **Hakugin V8 三麻牌譜検討専用**（Replay-Only）を新搭載。**Windows x64 実行パッケージ v1.0.0** も同時公開。
+> - **✨ フローティング分析カードの全面進化**：FluffyStuff 調の鮮明な新 SVG 牌 37 種、「自動・LLM・ローカルモデル」3 独立スイッチ（自動分析既定オン・間隔無制限・純ローカルエンジン制限免除）、**同列の代替打牌＆クリック理由表示**、自由リサイズ＆ウィンドウ連動、牌局内履歴インライン化を実現。
+> - **📊 残高リング＆半荘／東風戦ごとの 5 次元使用量グラフ**：パネル上の残高リングから日次予算・残高アラートを即編集。設定画面に「整場（東風戦／南風戦）」集計を追加。
+> - **⚡ ストレスフリーなローカル接続＆未保存ガード**：起動 7 秒待機＋インライン再試行、ローカルモデル設定の不要な保存ボタン非表示＆解説スイッチ自動保存、LLM 設定の離脱確認ガードを追加。
 
-[**v0.19.0 をダウンロード**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.19.0) · [主な新機能](#v0190-メジャーアップデート概要) · [特徴](#majsoul-agent-の特徴) · [使い始める](#使い始める) · [Mortal 初心者ガイド](docs/guides/MORTAL_BEGINNER_GUIDE.md) · [ローカルモデル](#ローカルモデルの使い方) · [よくある質問](#よくある質問) · [ドキュメント](docs/README.md)
+[**v1.0.0 をダウンロード**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v1.0.0) · [主な新機能](#v100-メジャーアップデート概要) · [特徴](#majsoul-agent-の特徴) · [使い始める](#使い始める) · [Mortal 初心者ガイド](docs/guides/MORTAL_BEGINNER_GUIDE.md) · [ローカルモデル](#ローカルモデルの使い方) · [よくある質問](#よくある質問) · [ドキュメント](docs/README.md)
 
 [简体中文](README.md) | [English](README.en.md) | **日本語**
 
@@ -21,13 +21,12 @@
 
 分析カード右上のボタンでテーマを切り替えられます。画像は人工局面を使ったオフラインデモです。ダークモードの画像には模擬モデル応答を含みます。
 
-## v0.19.0 メジャーアップデート概要
+## v1.0.0 メジャーアップデート概要
 
-1. **4 大プロトコル統一ルーティング＆16 種プリセット**：OpenAI Chat Completions（`/chat/completions`）・OpenAI Responses（`/responses`）・Claude（`/v1/messages`）・Google Gemini ネイティブに対応。DeepSeek・Qwen・Doubao・Kimi・GLM・SiliconFlow・OpenAI・Gemini・Claude・OpenRouter・Ollama・LM Studio・Magpie・CC Switch などをワンクリック設定できます。
-2. **思考深度・タイムアウト・参考価格・日次予算管理**：推論モデルの思考オン／オフと深度（低/中/高）、10〜180 秒のタイムアウト、参考価格の自動入力と倍率、1 日の自動分析予算上限（金額／トークン）を設定可能。使用量ダッシュボードも刷新しました。
-3. **対局パネル内モード切替と接続復旧案内**：フローティング分析カードから直接「LLM ↔ ローカルエンジン」を切り替え可能。エンジン切替時は攻守助言を自動連動し、拡張再読み込み時の接続切れも分かりやすく案内します。
-4. **ローカルモデル 3 ステップ統合管理＆WebUI 刷新**：初回承認後は拡張設定画面内で直接インストール・起動・停止・切替が可能。管理トークンのページ内貼り付け接続やポート再利用時の詳細ガイドを追加し、ペアとなる **Windows x64 実行パッケージ v0.19.0** を公開しました。
-5. **検証付き上書き更新スクリプト＆独立更新画面**：`update.cmd`（Windows）／`update.sh`（macOS・Linux）が SHA-256 を検証して安全に上書き更新し、失敗時は自動ロールバックします。サイドバーから独立した更新ページを開き、常設リロードボタンや折りたたみ式リリースノートを利用できます。
+1. **四麻＋三麻ローカルエンジン陣容（ONNX・PyTorch 不要）**：雀魂高段位＋天鳳対応の **Mortal-S42 ONNX**（41.6 MiB・PyTorch 不要）を既定推奨に追加。さらに三麻向け **Akagi v3 Native 三麻版**（2.1 MiB・Rust ネイティブ・北抜き対応）と **Hakugin V8 三麻牌譜検討専用**（Replay-Only）を初搭載し、**Windows x64 実行パッケージ v1.0.0** を同時公開しました。
+2. **フローティング分析カードの全面刷新**：FluffyStuff 調の新 SVG 牌 37 種、「自動・调用模型・本地模型(mortal)」3 独立スイッチ（自動既定オン・純ローカルエンジン制限免除）、推奨打牌の横に並ぶ代替打牌クリック理由表示、自由リサイズ＆ウィンドウ追従、副露を隠さないコンパクト高さ、インラインの LLM モデル切替と対局履歴を実装しました。
+3. **残高リング・インライン予算編集＆5 次元使用量ダッシュボード**：対局パネルの残高リングから日次予算・残高アラートを直接編集でき、設定画面では「按次／整場（東風・南風）／24時間／7日／30日」の 5 次元グラフと自動参考価格表示に対応しました。
+4. **ローカル接続の安定化＆設定 UX 改善**：`start.cmd` 起動直後の 7 秒待機＋インライン再試行、ローカルモデル設定の不要な保存ボタン整理＆解説トグル自動保存、LLM 設定の `beforeunload` 未保存離脱警告を追加しました。
 
 ## Majsoul Agent の特徴
 
@@ -61,20 +60,20 @@
 
 ## ダウンロード
 
-現在のリリース：**v0.19.0**（メジャーアップデート）。初めて使う場合は、チャット連携を含まない標準版 Agent を推奨します。
+現在のリリース：**v1.0.0**（メジャーリリース）。初めて使う場合は、チャット連携を含まない標準版 Agent を推奨します。
 
-本版では管理 WebUI 刷新・トークン直接接続対応を含む **Windows x64 ローカルモデル実行パッケージ v0.19.0** も同時公開しています。Firefox 128+ 実機での対局検証、全対局のチャット送信と実際の Feishu グループ連携は未検証です。
+本版では Mortal-S42 ONNX（PyTorch 不要）・Akagi v3 三麻・Hakugin V8 三麻検討専用を含む **Windows x64 ローカルモデル実行パッケージ v1.0.0** も同時公開しています。Firefox 128+ 実機での対局検証、全対局のチャット送信と実際の Feishu グループ連携は未検証です。
 
 | パッケージ | 用途 |
 | --- | --- |
-| [**標準版 Agent 拡張（Chromium）**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-ai-analysis-and-review-agent-0.19.0.zip) | Chrome・Edge・Brave・Vivaldi・Opera・Arc 向けの推奨入口。多プロトコル LLM・ローカルモデル統合管理・モード切替・追加質問・検討ツール・更新スクリプト同梱 |
-| [標準版 Agent 拡張（Firefox 128+）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-ai-analysis-and-review-agent-firefox-0.19.0.zip) | Firefox 128+ デスクトップ専用ビルド（`background.scripts` と固有 `gecko.id` 同梱） |
-| [任意のチャット連携版 Agent（Chromium）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-agent-chat-0.19.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-agent-chat-firefox-0.19.0.zip) | 手動の要約共有と全対局の結果通知に対応する別ビルド。Feishu グループ Bot と署名付き HTTPS Webhook に対応（既定で無効）。[ガイド](docs/guides/CHAT_INTEGRATIONS.md) |
-| [**任意のローカルモデル実行パッケージ · Windows x64（v0.19.0）**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-model-manager-windows-x64-0.19.0.zip) | 本機で Mortal / Akagi を使う場合に取得。管理用 Node 同梱、新 WebUI・トークン直接接続対応 |
-| [独立 Collector（Chromium）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-collector-0.19.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-collector-firefox-0.19.0.zip) | AI 分析や外部更新確認を行わず、収集・表示・エクスポートだけを利用 |
-| [ソースパッケージ](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-ai-analysis-and-review-agent-source-0.19.0.zip) | 開発・ビルド・オフライン検討 |
+| [**標準版 Agent 拡張（Chromium）**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-ai-analysis-and-review-agent-1.0.0.zip) | Chrome・Edge・Brave・Vivaldi・Opera・Arc 向けの推奨入口。多プロトコル LLM・四麻/三麻ローカルモデル管理・リサイズ対応カード・代替打牌理由・残高＆予算管理・更新スクリプト同梱 |
+| [標準版 Agent 拡張（Firefox 128+）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-ai-analysis-and-review-agent-firefox-1.0.0.zip) | Firefox 128+ デスクトップ専用ビルド（`background.scripts` と固有 `gecko.id` 同梱） |
+| [任意のチャット連携版 Agent（Chromium）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-agent-chat-1.0.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-agent-chat-firefox-1.0.0.zip) | 手動の要約共有と全対局の結果通知に対応する別ビルド。Feishu グループ Bot と署名付き HTTPS Webhook に対応（既定で無効）。[ガイド](docs/guides/CHAT_INTEGRATIONS.md) |
+| [**任意のローカルモデル実行パッケージ · Windows x64（v1.0.0）**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-model-manager-windows-x64-1.0.0.zip) | 本機で Mortal-S42 ONNX / PyTorch・Akagi v3（四麻/三麻）・Hakugin V8 三麻検討を使う場合に取得。管理用 Node 同梱 |
+| [独立 Collector（Chromium）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-collector-1.0.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-collector-firefox-1.0.0.zip) | AI 分析や外部更新確認を行わず、収集・表示・エクスポートだけを利用 |
+| [ソースパッケージ](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-ai-analysis-and-review-agent-source-1.0.0.zip) | 開発・ビルド・オフライン検討 |
 
-[全リリースファイルと SHA-256 チェックサム](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.19.0)。拡張にはモデルの重みを含みません。同じブラウザプロファイルではいずれか一つだけ有効にしてください。
+[全リリースファイルと SHA-256 チェックサム](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v1.0.0)。拡張にはモデルの重みを含みません。同じブラウザプロファイルではいずれか一つだけ有効にしてください。
 
 ## 使い始める
 
@@ -99,16 +98,18 @@ Chromium 系ブラウザ（Chrome・Edge・Brave・Vivaldi・Opera・Arc）ま�
 
 ### ローカルモデルの使い方
 
-1. 上記 **Windows x64 ローカルモデル実行パッケージ（v0.19.0）** を展開し、`start.cmd` をダブルクリックしてウィンドウを開いたままにします。
-2. 拡張設定の「本地麻将模型」で「连接并管理模型」を押して承認すると、**拡張設定画面内で直接**モデルの導入・起動・停止・切替ができます。別ブラウザ等では「直接粘贴终端管理 Token」からターミナル出力のトークンを貼り付けて直接接続できます。
-3. LLM 解説を併用する場合は、先に「模型管理」で LLM を保存したうえで「用大模型讲解引擎建议」を有効にします。対局画面ではフローティングカードから LLM／ローカルエンジンを即座に切り替えられます。
+1. 上記 **Windows x64 ローカルモデル実行パッケージ（v1.0.0）** を展開し、`start.cmd` をダブルクリックしてウィンドウを開いたままにします。
+2. 拡張設定の「本地麻将模型」で「连接并管理模型」を押して承認すると、**拡張設定画面内で直接**モデルの導入・起動・停止・切替ができ、起動と同時に自動保存・有効化されます。別ブラウザ等では「直接粘贴终端管理 Token」からターミナル出力のトークンを貼り付けて直接接続できます。
+3. LLM 解説を併用する場合は、先に「模型管理」で LLM を保存したうえで「用大模型讲解引擎建议」をオン（自動保存）にするか、対局パネルで「调用模型」と「本地模型(mortal)」の両方をオンにします。
 
 | 選べるモデル | 対象範囲と特徴 |
 | --- | --- |
-| [Yuchen1457/mortal-582500](https://huggingface.co/Yuchen1457/mortal-582500) | **おすすめ入門**、コミュニティ Mortal v4、四人半荘（約 124.7 MiB） |
-| [VoidShine/mortal-298k](https://huggingface.co/VoidShine/mortal-298k) | コミュニティ Mortal v4、四人半荘（作者は段位戦非推奨） |
-| Akagi v3 Native | 実験的、四人半荘。約 2.64 MB の重みと独立 Rust CPU 環境（Python / PyTorch 不要） |
-| Akagi v2 付属の旧・弱 Mortal サンプル | 既存の導入・回帰確認用 |
+| [**Mortal-S42 ONNX**](https://huggingface.co/xzhe121/Mortal-S42-onnx) | **既定おすすめ**、四人半荘（雀魂＋天鳳対応・41.6 MiB）、ONNX Runtime で **PyTorch 不要** |
+| [Mortal-S42 PyTorch](https://huggingface.co/haor/Mortal-S42) | 四人半荘・PyTorch 原版（41.6 MiB）、Yuchen と Python 環境を共有 |
+| [Yuchen1457/mortal-582500](https://huggingface.co/Yuchen1457/mortal-582500) | コミュニティ Mortal v4、四人半荘（124.7 MiB） |
+| [Akagi v3 Native（四麻）](https://github.com/shinkuan/Akagi) | 四人半荘・2.5 MiB、Rust ネイティブ CPU 推論（Python / PyTorch 不要） |
+| [Akagi v3 Native（三麻）](https://github.com/shinkuan/Akagi) | **三人麻雀（三麻）**・2.1 MiB、Rust ネイティブ CPU 推論（Python 不要・北抜き対応） |
+| Hakugin V8（三麻牌譜検討専用） | **三麻牌譜検討専用**（24.8M パラメータ・95.2 MiB）、リアルタイム対局厳禁（Replay-Only・CC-BY-NC-SA 4.0） |
 
 資産は `%LOCALAPPDATA%\MajsoulAgent\models` に保存され、新版展開後も検証済み資産を再利用できます。[モデル管理](docs/guides/MODEL_MANAGER.md) · [エンジンと LLM 解説](docs/guides/MJAI.md) · [コミュニティ v4](docs/guides/MORTAL_V4.md)
 

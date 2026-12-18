@@ -7,13 +7,13 @@ const Endpoint = require('../extension/adapters/engine-endpoint.js');
 const ChatEndpoint = require('../extension/adapters/model-endpoint.js');
 
 async function settings(initial = {}, { permission = true, permissionContains = false, beforeSet, clearResult = { ok: true }, usageResult, modelResult, pairing, sessionInitial = {}, timers = { setTimeout, clearTimeout }, existingTabs, failTabUpdate = false } = {}) {
-  const data = structuredClone(initial), sessionData = structuredClone(sessionInitial), calls = [], elements = new Map(), downloads = [];
+  const data = structuredClone(initial), sessionData = structuredClone(sessionInitial), calls = [], elements = new Map(), downloads = [], listeners = new Map();
   const makeNode = (tag = 'div') => ({
     tagName: tag.toUpperCase(), className: '', value: '', checked: false, hidden: false, open: false, disabled: false, textContent: '', dataset: {}, children: [],
     replaceChildren(...items) { this.children = items; }, appendChild(item) { this.children.push(item); return item; },
     click() { if (tag === 'a') { Object.assign(downloads.at(-1), { href: this.href, filename: this.download }); calls.push(['download']); } }, remove() {}
   });
-  for (const id of ['stateBadge', 'privacyNoticeText', 'mortalGuideSection', 'guideOpenEngineTab', 'runtimeDownload', 'engineProfileSummary', 'enginePairStatus', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'providerPresetGroup', 'providerPreset', 'protocolRow', 'apiProtocol', 'modelSuggestions', 'presetModelChips', 'discoveredModelsRow', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'manualConnection', 'manualConnectionSummary', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'thinkingEffortRow', 'thinkingEffort', 'timeoutSec', 'fillRefPricing', 'refPricingHint', 'priceCurrency', 'priceMultiplier', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'budgetDailyCost', 'budgetDailyTokensW', 'usageSection', 'usageDashboard', 'refreshUsage', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage', 'localManagerPanel', 'localManagerBadge', 'localManagerConnectBox', 'takeoverManager', 'cancelTakeover', 'managerTokenConnect', 'managerManualToken', 'toggleManagerManualToken', 'connectManagerWithToken', 'localManagerWorkspace', 'localRunningBar', 'localRunningState', 'localRefreshManager', 'localStopEngine', 'localDisconnectManager', 'localModelsList', 'localDataDir', 'localRuntimesList', 'localManagerStatus', 'retryLocalManager', 'legacyPairDetails']) elements.set(id, makeNode());
+  for (const id of ['stateBadge', 'dirtyBadge', 'saveSettings', 'saveShortcutHint', 'privacyNoticeText', 'mortalGuideSection', 'guideOpenEngineTab', 'runtimeDownload', 'engineProfileSummary', 'enginePairStatus', 'connectRuntime', 'cancelRuntime', 'quickSelectBestMortal', 'guideStatus', 'guideRuntimeDownload', 'engineProfile', 'engineExplain', 'profilesPanel', 'profile', 'profileName', 'newProfile', 'magpiePreset', 'ccSwitchPreset', 'loadCcSwitchModels', 'deleteProfile', 'providerPresetGroup', 'providerPreset', 'protocolRow', 'apiProtocol', 'modelSuggestions', 'presetModelChips', 'discoveredModelsRow', 'discoveredModels', 'diagnosticStatus', 'diagnose', 'cancelDiagnostic', 'magpieHello', 'loadModels', 'status', 'provider', 'providerHint', 'engineSetup', 'engineGuide', 'manualConnection', 'manualConnectionSummary', 'endpoint', 'endpointHint', 'model', 'key', 'keyLabel', 'chatOptions', 'thinking', 'thinkingHint', 'thinkingEffortRow', 'thinkingEffort', 'timeoutSec', 'fillRefPricing', 'refPricingHint', 'priceCurrency', 'priceMultiplier', 'priceInput', 'priceOutput', 'priceCacheRead', 'priceCacheWrite', 'budgetDailyCost', 'budgetDailyTokensW', 'usageSection', 'usageDashboard', 'refreshUsage', 'config', 'disable', 'clear', 'clearAgentData', 'exportUsage', 'localManagerPanel', 'localManagerBadge', 'localManagerConnectBox', 'takeoverManager', 'cancelTakeover', 'managerTokenConnect', 'managerManualToken', 'toggleManagerManualToken', 'connectManagerWithToken', 'localManagerWorkspace', 'localRunningBar', 'localRunningState', 'localRefreshManager', 'localStopEngine', 'localDisconnectManager', 'localModelsList', 'localDataDir', 'localRuntimesList', 'localManagerStatus', 'retryLocalManager', 'legacyPairDetails']) elements.set(id, makeNode());
   elements.get('retryLocalManager').hidden = true;
   elements.get('localManagerWorkspace').hidden = true;
   elements.get('cancelTakeover').hidden = true;
@@ -30,7 +30,7 @@ async function settings(initial = {}, { permission = true, permissionContains = 
     remove: async keys => { for (const key of Array.isArray(keys) ? keys : [keys]) delete sessionData[key]; }
   };
   elements.set('modelManager', { href: '' });
-  const context = vm.createContext({ AbortController, MJLocalRuntimePairing: pairing || require('../extension/local-runtime-pairing.js'), Blob, ...timers, structuredClone, URL: {
+  const context = vm.createContext({ AbortController, addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); }, MJLocalRuntimePairing: pairing || require('../extension/local-runtime-pairing.js'), Blob, ...timers, structuredClone, URL: {
     createObjectURL(blob) { downloads.push({ blob }); return 'blob:usage-' + downloads.length; },
     revokeObjectURL(url) { calls.push(['revoke', url]); }
   }, document: { getElementById: id => elements.get(id), body: { appendChild() {} }, createElement: tag => makeNode(tag) }, chrome: { storage: { local, session }, runtime: { sendMessage: async message => {
@@ -43,7 +43,8 @@ async function settings(initial = {}, { permission = true, permissionContains = 
   vm.runInContext(fs.readFileSync(require.resolve('../extension/options.js'), 'utf8'), context);
   await new Promise(resolve => setImmediate(resolve));
   const el = id => elements.get(id);
-  return { data, sessionData, calls, downloads, el, select(provider) { el('provider').value = provider; el('provider').onchange(); }, submit() { return el('config').onsubmit({ preventDefault() {} }); } };
+  const dispatch = (type, event = {}) => { for (const fn of listeners.get(type) || []) fn(event); return event; };
+  return { data, sessionData, calls, downloads, el, dispatch, select(provider) { el('provider').value = provider; el('provider').onchange(); }, submit() { return el('config').onsubmit({ preventDefault() {} }); } };
 }
 
 test('settings navigation keeps model management first and switches the local model workflow without enabling analysis', async () => {
@@ -55,6 +56,8 @@ test('settings navigation keeps model management first and switches the local mo
   assert.equal(page.el('manualConnection').hidden, false);
   assert.equal(page.el('manualConnection').open, true);
   assert.equal(page.el('manualConnectionSummary').hidden, true);
+  assert.equal(page.el('saveSettings').hidden, false);
+  assert.equal(page.el('saveShortcutHint').hidden, false);
   page.el('guideOpenEngineTab').onclick();
   assert.equal(page.el('pageTitle').textContent, '本地麻将模型');
   assert.equal(page.el('navEngine').attributes['aria-current'], 'page');
@@ -65,6 +68,8 @@ test('settings navigation keeps model management first and switches the local mo
   assert.equal(page.el('cancelRuntime').hidden, true);
   assert.equal(page.el('engineProfile').value, 'mortal-s42-onnx');
   assert.equal(page.el('manualConnection').hidden, true);
+  assert.equal(page.el('saveSettings').hidden, true);
+  assert.equal(page.el('saveShortcutHint').hidden, true);
   assert.equal(page.el('connectRuntime').hidden, false);
   assert.match(page.el('engineProfileSummary').textContent, /41\.6 MiB/);
   page.el('engineProfile').value = 'custom';
@@ -72,6 +77,8 @@ test('settings navigation keeps model management first and switches the local mo
   assert.equal(page.el('manualConnection').hidden, false);
   assert.equal(page.el('manualConnection').open, true);
   assert.equal(page.el('manualConnectionSummary').hidden, false);
+  assert.equal(page.el('saveSettings').hidden, false);
+  assert.equal(page.el('saveShortcutHint').hidden, false);
   assert.equal(page.el('connectRuntime').hidden, true);
   assert.match(page.el('engineProfileSummary').textContent, /自备 mjai 服务/);
   assert.match(page.el('privacyNoticeText').textContent, /本地引擎/);
@@ -80,6 +87,8 @@ test('settings navigation keeps model management first and switches the local mo
   page.el('engineProfile').value = 'yuchen-582500';
   page.el('engineProfile').onchange();
   assert.equal(page.el('manualConnection').hidden, true);
+  assert.equal(page.el('saveSettings').hidden, true);
+  assert.equal(page.el('saveShortcutHint').hidden, true);
   assert.equal(page.el('connectRuntime').hidden, false);
   page.el('navChat').onclick();
   assert.equal(page.el('pageTitle').textContent, '模型管理');
@@ -89,6 +98,8 @@ test('settings navigation keeps model management first and switches the local mo
   assert.equal(page.el('manualConnection').hidden, false);
   assert.equal(page.el('manualConnection').open, true);
   assert.equal(page.el('manualConnectionSummary').hidden, true);
+  assert.equal(page.el('saveSettings').hidden, false);
+  assert.equal(page.el('saveShortcutHint').hidden, false);
 });
 
 test('v4, onnx and custom engine profiles keep separate tokens, disable on switch and clear all drafts', async () => {
@@ -97,7 +108,7 @@ test('v4, onnx and custom engine profiles keep separate tokens, disable on switc
   choose('mortal-s42');
   assert.equal(page.el('stateBadge').dataset.active, 'false'); assert.equal(page.el('endpoint').value,'http://127.0.0.1:17342/analyze');
   page.el('key').value='V4_TOKEN'; await page.submit();
-  assert.match(page.el('status').textContent, /已保存并启用.*调用模型/);
+  assert.match(page.el('status').textContent, /已保存并启用.*本地模型\(mortal\)/);
   assert.equal(page.el('stateBadge').dataset.active, 'true');
   choose('mortal-s42-onnx'); assert.equal(page.el('stateBadge').dataset.active, 'false'); assert.equal(page.el('key').value,'');
   page.el('key').value='ONNX_TOKEN'; await page.submit();
@@ -567,17 +578,75 @@ test('hybrid mode is opt-in, saves separate services, requests both permissions 
 });
 
 
-test('runtime connection changes only selected v3 profile draft, leaves Chat and saved config intact and disabled', async () => {
+test('engineExplain toggle auto-saves without submit and validates LLM config, while beforeunload guards unsaved chat edits', async () => {
+  // Without LLM configured, turning on engineExplain reverts and prompts.
+  const noLlm = await settings();
+  noLlm.select('mjai');
+  noLlm.el('engineExplain').checked = true;
+  await noLlm.el('engineExplain').onchange();
+  assert.equal(noLlm.el('engineExplain').checked, false);
+  assert.match(noLlm.el('status').textContent, /请先在左侧「模型管理」配置/);
+
+  // With LLM configured and no mjai token yet, engineExplain auto-saves draft preference without overwriting chat modelConfig.
+  const withLlm = await settings(savedChat());
+  withLlm.select('mjai');
+  withLlm.el('engineExplain').checked = true;
+  await withLlm.el('engineExplain').onchange();
+  assert.equal(withLlm.el('dirtyBadge').hidden, true);
+  assert.equal(withLlm.data.modelConfig.provider, 'chat');
+  assert.equal(withLlm.data.analysisProviders.mjai.workflow, 'mortal-explain');
+  assert.match(withLlm.el('status').textContent, /已自动保存/);
+
+  // With configured mjai token, toggling engineExplain auto-saves directly to modelConfig.
+  const withEngine = await settings({
+    ...savedChat(),
+    modelConfig: { provider: 'mjai', enabled: true, endpoint: 'http://127.0.0.1:17346/analyze', model: 'mjai', apiKey: 'ENG_KEY', workflow: 'engine', engineProfile: 'mortal-s42-onnx' },
+    analysisProviders: {
+      chat: savedChat().modelConfig,
+      mjai: { provider: 'mjai', enabled: true, endpoint: 'http://127.0.0.1:17346/analyze', model: 'mjai', apiKey: 'ENG_KEY', workflow: 'engine', engineProfile: 'mortal-s42-onnx' }
+    }
+  });
+  withEngine.el('engineExplain').checked = true;
+  await withEngine.el('engineExplain').onchange();
+  assert.equal(withEngine.data.modelConfig.workflow, 'mortal-explain');
+  assert.equal(withEngine.data.modelConfig.enabled, true);
+  withEngine.el('engineExplain').checked = false;
+  await withEngine.el('engineExplain').onchange();
+  assert.equal(withEngine.data.modelConfig.workflow, 'engine');
+
+  // Unsaved chat edits trigger beforeunload guard, cleared once saved.
+  const chatPage = await settings(savedChat());
+  let prevented = false;
+  const cleanEv = { preventDefault() { prevented = true; } };
+  chatPage.dispatch('beforeunload', cleanEv);
+  assert.equal(prevented, false);
+  chatPage.el('model').value = 'new-model';
+  chatPage.el('config').oninput({ target: chatPage.el('model') });
+  assert.equal(chatPage.el('dirtyBadge').hidden, false);
+  const dirtyEv = { preventDefault() { prevented = true; } };
+  chatPage.dispatch('beforeunload', dirtyEv);
+  assert.equal(prevented, true);
+  assert.equal(dirtyEv.returnValue, '');
+  await chatPage.submit();
+  prevented = false;
+  chatPage.dispatch('beforeunload', { preventDefault() { prevented = true; } });
+  assert.equal(prevented, false);
+});
+
+test('runtime connection auto-saves and enables selected v3 profile while keeping Chat and other profiles intact', async () => {
   const initial = savedChat();
   const helper = require('../extension/local-runtime-pairing.js');
   const p = await settings(initial, { pairing: { ...helper, connect: async profile => ({ format: 'local-analysis-pair-v1', profile, endpoint: 'http://127.0.0.1:17345/analyze', apiKey: 'ONLY_ANALYSIS_TOKEN' }) } });
   p.select('mjai'); p.el('engineProfile').value = 'akagi-v3-native'; p.el('engineProfile').onchange();
   p.el('engineExplain').checked = true;
   await p.el('connectRuntime').onclick();
-  assert.deepEqual(p.data, initial); assert.equal(p.el('stateBadge').dataset.active, 'false'); assert.equal(p.el('key').value, 'ONLY_ANALYSIS_TOKEN');
+  assert.equal(p.el('stateBadge').dataset.active, 'true');
+  assert.equal(p.el('key').value, 'ONLY_ANALYSIS_TOKEN');
   assert.equal(p.el('engineExplain').checked, true);
-  await p.submit(); assert.equal(p.data.modelConfig.enabled, true);
-  assert.match(p.el('status').textContent, /已保存并启用.*调用模型/);
+  assert.equal(p.data.modelConfig.enabled, true);
+  assert.equal(p.data.modelConfig.engineProfile, 'akagi-v3-native');
+  assert.equal(p.data.modelConfig.workflow, 'mortal-explain');
+  assert.match(p.el('status').textContent, /已完成连接并开启本地模型.*本地模型\(mortal\)/);
   assert.equal(p.data.analysisProviders.chat.apiKey, initial.modelConfig.apiKey);
   assert.equal(p.data.mjaiEngineProfilesV1.profiles.find(x => x.id === 'mortal-s42').config.apiKey, '');
 });

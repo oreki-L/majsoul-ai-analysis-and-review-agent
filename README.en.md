@@ -1,17 +1,17 @@
 # Majsoul Agent · A Mahjong Soul AI learning assistant
 
-**Get advice in Mahjong Soul, ask why, and understand the choices behind each move.**
+**Get advice in Mahjong Soul, compare alternatives, ask why, and truly understand every move.**
 
-A browser extension for the Mahjong Soul web client: compare tile efficiency and danger evidence locally, connect major LLMs across 4 native API protocols (with 16 built-in provider presets) to explain positions, or run a local Mortal / Akagi engine with optional LLM coaching. Switch modes right from the floating card, ask follow-up questions on any decision, and revisit them later.
+An open-source, free browser extension for the Mahjong Soul web client: compute tile efficiency and danger evidence locally with zero setup, connect major LLMs across **4 native API protocols & 16 provider presets** for deep explanations and multi-turn Q&A, or pair with the portable local runtime to run **Mortal-S42 ONNX (no PyTorch)** and **4-player / 3-player (Sanma) local riichi engines** for free.
 
 > [!IMPORTANT]
-> **🎉 Major Release v0.19.0 is here!** This milestone overhauls model connectivity, in-game workflow, local engine management, and safe in-place upgrades:
-> - **4 Native LLM Protocols + 16 Provider Presets**: Unified routing for OpenAI Chat Completions, OpenAI Responses, Claude Messages, and Google Gemini native APIs, plus presets (DeepSeek, Qwen, Doubao, Kimi, Zhipu GLM, OpenAI, Claude, Gemini, OpenRouter, Ollama, LM Studio, and more), thinking-effort & timeout controls, reference pricing, daily auto-call budget caps, and a visual usage dashboard.
-> - **Floating Panel Mode Switcher**: Switch instantly between **LLM** and **Local Engine** directly inside the game overlay, with automatic attack/defense toggle sync and targeted setup prompts.
-> - **Embedded 3-Step Local Model Management & In-Page Token Takeover**: Install, start, stop, and switch local Mortal / Akagi models directly inside Extension Settings, with cross-browser manual token takeover and port-reuse (`#reused=1`) troubleshooting; paired with the new **Windows x64 Local Model Runtime v0.19.0**.
-> - **Verified In-Place Updater (`update.cmd` / `update.sh`) & Standalone Updates Page**: Bundled SHA-256 verified update scripts with automatic rollback preserve your extension ID, keys, and history, alongside a dedicated Updates view with a persistent reload button.
+> **🚀 Landmark Major Release v1.0.0 is here!** A full 4-player + 3-player local engine lineup, reimagined floating analysis card, live balance/budget controls, and 5-dimension usage analytics:
+> - **🔥 Mortal-S42 ONNX (No PyTorch) + First 3-Player (Sanma) Local Engines**: Ships **Mortal-S42 ONNX** (41.6 MiB, Mahjong Soul + Tenhou adapted, ONNX Runtime with no PyTorch needed) as the default recommendation, plus **Akagi v3 Native 3p** (2.1 MiB Rust CPU, kita support) and **Hakugin V8 3p Replay-Only** (24.8M params, strictly replay-only); paired with **Windows x64 Local Model Runtime v1.0.0**.
+> - **✨ Reimagined Floating Analysis Card**: Crisp new **37 FluffyStuff-style SVG tiles**; one-row **Auto · LLM · Local Model (Mortal)** toggles for 4 flexible modes (auto-analysis on by default, unlimited interval with built-in debounce, pure local Mortal completely exempt from rate limits); **inline clickable alternative discard tiles with reasons**, resizable & window-adaptive floating card, compact non-blocking height, inline LLM model switcher, and inline Match History.
+> - **📊 Live Balance Ring + 5-Dimension Usage Dashboard**: Edit daily cost/token caps and low-balance alerts directly from the in-game balance popover (DeepSeek / Kimi / SiliconFlow / OpenRouter balance checks); new **Per-Match (East/South)** dimension alongside per-run / 24h / 7d / 30d visual charts and auto reference pricing.
+> - **⚡ Effortless Local Engine Setup & Unsaved Guard**: 7-second startup tolerance + inline Retry button; Local Models settings hides redundant Save buttons and auto-saves the LLM-explanation toggle; LLM settings adds `beforeunload` protection against accidental unsaved exits.
 
-[**Download v0.19.0**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.19.0) · [What's New](#major-update-highlights-v0190) · [Highlights](#why-choose-majsoul-agent) · [Quick start](#quick-start) · [Mortal Beginner Guide](docs/guides/MORTAL_BEGINNER_GUIDE.md) · [Local models](#using-local-models) · [FAQ](#faq) · [Documentation](docs/README.md)
+[**Download v1.0.0**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v1.0.0) · [What's New](#major-update-highlights-v100) · [Highlights](#why-choose-majsoul-agent) · [Quick start](#quick-start) · [Mortal Beginner Guide](docs/guides/MORTAL_BEGINNER_GUIDE.md) · [Local models](#using-local-models) · [FAQ](#faq) · [Documentation](docs/README.md)
 
 [简体中文](README.md) | **English** | [日本語](README.ja.md)
 
@@ -21,13 +21,22 @@ A browser extension for the Mahjong Soul web client: compare tile efficiency and
 
 Switch themes with the button at the top right of the analysis card. These are offline demonstrations with synthetic positions; the dark-mode image includes a simulated model response.
 
-## Major Update Highlights (v0.19.0)
+## Major Update Highlights (v1.0.0)
 
-1. **Unified 4-Protocol LLM Routing & 16 Provider Presets**: Native support for OpenAI Chat Completions (`/chat/completions`), OpenAI Responses (`/responses`), Anthropic Claude (`/v1/messages`), and Google Gemini native APIs, with one-click presets for DeepSeek, Qwen, Doubao, Kimi, Zhipu GLM, SiliconFlow, OpenAI, Gemini, Claude, OpenRouter, Ollama, LM Studio, Magpie, CC Switch, and custom gateways.
-2. **Thinking Effort, Timeout, Pricing & Daily Budget Controls**: Toggle reasoning and choose `low` / `medium` / `high` thinking effort, set custom request timeouts (10–180s), fill built-in reference pricing with custom multipliers, enforce daily automatic-call cost/token caps (manual analysis and follow-ups remain unblocked), and inspect everything in the upgraded Usage Dashboard.
-3. **In-Game Floating Mode Switcher**: Toggle directly between LLM and Local Engine inside the floating card; switching to the local engine automatically enables attack/defense hints, and extension-reload disconnects surface clear refresh guidance.
-4. **Embedded Local Engine Takeover & Revamped Manager WebUI**: Aligns the beginner card and Local Models tab into a 3-step flow where you can manage, install, start, and stop local models directly inside Extension Settings; adds in-page management token takeover for cross-browser / incognito setups and targeted `#reused=1` port-in-use guidance, shipping with the paired **Windows x64 Runtime v0.19.0**.
-5. **Verified In-Place Updater Scripts & Dedicated Updates Page**: Extension builds bundle `update.cmd` (Windows) and `update.sh` (macOS / Linux) with SHA-256 verification and automatic rollback so upgrades keep your extension ID and local data intact, paired with a standalone Updates view featuring collapsible release notes, a persistent Reload button, and GitHub API rate-limit fallback.
+1. **Next-Gen 4-Player & 3-Player (Sanma) Local Engine Matrix (ONNX, No PyTorch)**:
+   - **Mortal-S42 ONNX (Default Recommendation)**: Mahjong Soul high-rank + Tenhou adapted Mortal v4 weights at just **41.6 MiB** running on ONNX Runtime—no PyTorch download required; PyTorch `Mortal-S42` and community `Yuchen1457/mortal-582500` remain available.
+   - **First 3-Player (Sanma) Local Engines**: Introduces **Akagi v3 Native (3p)** (2.1 MiB Rust native CPU, no Python, kita support) and **Hakugin V8 (3p Replay-Only)** (24.8M params, strictly for replay review, never live games).
+   - Paired with **Windows x64 Local Model Runtime v1.0.0** and direct links to upstream Hugging Face / Mortal / Akagi community pages.
+2. **Reimagined In-Game Floating Analysis Experience**:
+   - **37 New FluffyStuff-Style SVG Tiles**: Clean, crisp faces with subtle haku framing across light and dark themes.
+   - **One-Row Independent Switches (`Auto · LLM · Local Model`)**: Freely combine pure local rules, pure LLM, pure local engine, or local engine + LLM coaching; auto-analysis defaults on with unlimited interval (debounced & deduplicated), and **pure local Mortal is exempt from turn/interval/round rate limits**.
+   - **Inline Alternative Discards + Clickable Reasons & Concise Evidence**: Smaller alternative discard tiles sit right beside the recommended discard—click any to inspect its reasoning; boilerplate disclaimers are stripped; folding collapses only explanation text; early discards keep prior analyses running to completion.
+   - **Free Resize, Auto-Scale & Compact Height**: Drag borders freely or toggle window auto-scaling; compact default height avoids covering bottom-right melds; segmented `Live | Replay` toggle, riichi indicator lights, inline LLM model switcher, flattened Tools & History, and inline Match History.
+3. **Live Balance Ring, Inline Budget Editing & 5-Dimension Usage Dashboard**:
+   - Hover the floating panel balance ring to inspect remaining credit (DeepSeek / Kimi / SiliconFlow / OpenRouter) and edit daily cost/token caps or low-balance alerts inline.
+   - Settings expands the visual Usage Dashboard by default with a new **Per-Match (East/South)** view alongside per-run / 24h / 7d / 30d charts, token composition bars, auto reference pricing, and fallback cost estimation.
+4. **Smoother Local Setup & Zero-Friction Settings**:
+   - Built-in ~7s startup wait + inline **Retry** button when connecting after launching `start.cmd`; Local Models hides redundant Save controls and auto-saves the LLM-explanation toggle; LLM settings adds `beforeunload` protection for unsaved edits.
 
 ## Why choose Majsoul Agent
 
@@ -65,20 +74,20 @@ Answers use **the hand and public table at that decision, the original recommend
 
 ## Downloads
 
-Current release: **v0.19.0** (Major Update). Start with the standard Agent, which does not include the chat module.
+Current release: **v1.0.0** (Major Release). Start with the standard Agent, which does not include the chat module.
 
-This release also ships the paired **Windows x64 Local Model Runtime v0.19.0** (revamped WebUI, in-page token takeover, and port-in-use guidance). Live Firefox 128+ sessions, full-match chat delivery, and real Feishu group integration remain untested.
+This release also ships the paired **Windows x64 Local Model Runtime v1.0.0** (featuring Mortal-S42 ONNX without PyTorch, Akagi v3 3p Native, and Hakugin V8 3p Replay-Only). Live Firefox 128+ sessions, full-match chat delivery, and real Feishu group integration remain untested.
 
 | Package | Who it is for |
 | --- | --- |
-| [**Standard Agent extension (Chromium)**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-ai-analysis-and-review-agent-0.19.0.zip) | Recommended for Chrome, Edge, Brave, Vivaldi, Opera and Arc: multi-protocol LLM, embedded local engine manager, floating mode switcher, follow-ups, review tools, verified in-place updater and settings |
-| [Standard Agent extension (Firefox 128+)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-ai-analysis-and-review-agent-firefox-0.19.0.zip) | Dedicated Firefox 128+ package (`background.scripts` Event Page and `browser_specific_settings.gecko`) |
-| [Optional Agent with Chat (Chromium)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-agent-chat-0.19.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-agent-chat-firefox-0.19.0.zip) | Alternative build with manual summaries and full-match notifications for Feishu group bots and signed HTTPS webhooks. Sending is off by default. [Guide](docs/guides/CHAT_INTEGRATIONS.md) |
-| [**Optional local model runtime · Windows x64 (v0.19.0)**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-model-manager-windows-x64-0.19.0.zip) | Download when you want local Mortal / Akagi; includes bundled Node, revamped WebUI, and in-page token takeover |
-| [Standalone Collector (Chromium)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-collector-0.19.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-collector-firefox-0.19.0.zip) | Collection, display and export without AI analysis or external update-check network access |
-| [Source package](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-ai-analysis-and-review-agent-source-0.19.0.zip) | Development, builds and offline review |
+| [**Standard Agent extension (Chromium)**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-ai-analysis-and-review-agent-1.0.0.zip) | Recommended for Chrome, Edge, Brave, Vivaldi, Opera and Arc: multi-protocol LLM, 4p/3p local engine manager, resizable floating card, inline alternatives, balance/budget controls, review tools, verified in-place updater and settings |
+| [Standard Agent extension (Firefox 128+)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-ai-analysis-and-review-agent-firefox-1.0.0.zip) | Dedicated Firefox 128+ package (`background.scripts` Event Page and `browser_specific_settings.gecko`) |
+| [Optional Agent with Chat (Chromium)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-agent-chat-1.0.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-agent-chat-firefox-1.0.0.zip) | Alternative build with manual summaries and full-match notifications for Feishu group bots and signed HTTPS webhooks. Sending is off by default. [Guide](docs/guides/CHAT_INTEGRATIONS.md) |
+| [**Optional local model runtime · Windows x64 (v1.0.0)**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-model-manager-windows-x64-1.0.0.zip) | Download when you want local Mortal-S42 ONNX / PyTorch, Akagi v3 (4p/3p), or Hakugin V8 3p Replay-Only; includes bundled Node |
+| [Standalone Collector (Chromium)](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-collector-1.0.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-collector-firefox-1.0.0.zip) | Collection, display and export without AI analysis or external update-check network access |
+| [Source package](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-ai-analysis-and-review-agent-source-1.0.0.zip) | Development, builds and offline review |
 
-[All release files and SHA-256 checksums](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.19.0). Extension packages contain no model weights. Enable only one extension build per browser profile.
+[All release files and SHA-256 checksums](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v1.0.0). Extension packages contain no model weights. Enable only one extension build per browser profile.
 
 ## Quick start
 
@@ -126,18 +135,20 @@ Multiple named profiles are supported; see [model configuration](docs/guides/MOD
 
 Install the optional runtime when you want Mortal / Akagi. **Extract it, double-click `start.cmd`, and manage models directly inside Extension Settings—no Node.js, Python or Rust setup required.** The portable package currently targets Windows x64.
 
-1. Download and extract **Optional local model runtime · Windows x64 (v0.19.0)** to a writable folder, then double-click `start.cmd` and keep the console open.
-2. In extension “模型设置 → 本地麻将模型” (or the right-rail beginner card), click “连接并管理模型” and approve access. You can then install, start, stop, and switch models directly in Extension Settings without copying analysis tokens.
+1. Download and extract **Optional local model runtime · Windows x64 (v1.0.0)** to a writable folder, then double-click `start.cmd` and keep the console open.
+2. In extension “模型设置 → 本地麻将模型” (or the right-rail beginner card), click “连接并管理模型” and approve access. You can then install, start, stop, and switch models directly in Extension Settings—starting a model auto-saves and enables it immediately.
    - For cross-browser or incognito profiles, expand “直接粘贴终端管理 Token” and paste the `Management bearer token` printed in the `start.cmd` window for immediate in-page takeover.
-3. For engine actions alone, save directly. For LLM explanations, save an LLM profile under “模型管理” first, then enable “用大模型讲解引擎建议”.
-4. Back in the game, use the floating card's mode switcher to toggle effortlessly between LLM and Local Engine.
+3. For engine actions alone, play directly. For LLM explanations, save an LLM profile under “模型管理” first, then flip “用大模型讲解引擎建议” (auto-saved) or check both “调用模型” and “本地模型(mortal)” in-game.
+4. Back in the game, pure local Mortal runs free with zero turn/interval/round throttling.
 
 | Optional model | Scope and characteristics |
 | --- | --- |
-| [Yuchen1457/mortal-582500](https://huggingface.co/Yuchen1457/mortal-582500) | **Recommended starter**, Community Mortal v4, four-player hanchan (~124.7 MiB) |
-| [VoidShine/mortal-298k](https://huggingface.co/VoidShine/mortal-298k) | Community Mortal v4, four-player hanchan; its author advises against ranked play |
-| Akagi v3 Native | Experimental, four-player hanchan; ~2.64 MB weights, separate Rust CPU runtime, no Python / PyTorch |
-| Old weak Mortal example bundled with Akagi v2 | Retained starter and regression path |
+| [**Mortal-S42 ONNX**](https://huggingface.co/xzhe121/Mortal-S42-onnx) | **Default recommendation**, 4-player hanchan (Mahjong Soul + Tenhou adapted, 41.6 MiB), ONNX Runtime **without PyTorch** |
+| [Mortal-S42 PyTorch](https://huggingface.co/haor/Mortal-S42) | 4-player hanchan PyTorch weights (41.6 MiB), shares Python runtime with Yuchen |
+| [Yuchen1457/mortal-582500](https://huggingface.co/Yuchen1457/mortal-582500) | Community Mortal v4, four-player hanchan (124.7 MiB) |
+| [Akagi v3 Native (4p)](https://github.com/shinkuan/Akagi) | Four-player hanchan; 2.5 MiB weights, Rust native CPU runtime, no Python / PyTorch |
+| [Akagi v3 Native (3p)](https://github.com/shinkuan/Akagi) | **Three-player (Sanma)**; 2.1 MiB weights, Rust native CPU runtime (no Python), supports kita |
+| Hakugin V8 (3p Replay-Only) | **Three-player replay review only** (24.8M params, 95.2 MiB); strictly Replay-Only, never live games, CC-BY-NC-SA 4.0 |
 
 Community v4 is not official Mortal 4.1. Akagi v3 is a separate behavior-cloning model; version numbers do not rank playing strength. Assets default to `%LOCALAPPDATA%\MajsoulAgent\models` so newer runtime packages reuse validated downloads.
 

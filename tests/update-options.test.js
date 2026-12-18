@@ -658,7 +658,7 @@ test('options UI triggers silent auto check on load only when autoCheck and perm
   await flush();
   await flush();
 
-  assert.deepEqual(page.calls.filter(c => c[0] === 'message'), [
+  assert.deepEqual(page.calls.filter(c => c[0] === 'message' && String(c[1]?.type || '').startsWith('update:')), [
     ['message', { type: 'update:status' }],
     ['message', { type: 'update:check', manual: false }]
   ]);

@@ -1,17 +1,17 @@
 # Majsoul Agent · 雀魂 AI 学习助手
 
-**在雀魂里看建议、问原因，把每一手的取舍弄明白。**
+**在雀魂里看建议、比备选、问原因，把每一手的攻守取舍真正弄明白。**
 
-浏览器扩展直接分析雀魂网页版：本地即时计算牌效与危险依据，直连主流大模型（支持 4 大原生协议、16 家服务商预设）深度讲解局面，或接入本机 Mortal / Akagi 日麻引擎给出动作并由 AI 教学。牌局中可随时一键切换模式，遇到不懂的建议，可围绕当时那一手连续追问并在赛后回看。
+开源免费的浏览器扩展，直接分析雀魂网页版：零配置即可本地实时计算牌效与危险依据；一键接入 **4 大原生协议、16 家主流大模型服务商**深度讲解与多轮追问；或搭配本机便携运行包，免费运行 **Mortal-S42 ONNX（免 PyTorch）** 与 **四麻 / 三麻本地日麻引擎**，让强力引擎定出牌、大模型当私人教练逐手拆解。
 
 > [!IMPORTANT]
-> **🎉 v0.19.0 重大更新已发布！** 本次为面向核心配置、牌局交互、本机引擎与更新体验的全面重构升级：
-> - **四大原生大模型协议 + 16 家服务商一键预设**：原生支持 OpenAI Chat Completions、OpenAI Responses、Claude Messages 与 Google Gemini，内置 DeepSeek / 通义千问 / 豆包 / Kimi / 智谱 GLM / OpenAI / Claude / Gemini / Ollama 等一键预设、思考深度、超时、一键参考价、每日自动调用预算上限与可视化用量仪表盘。
-> - **牌局悬浮卡一键切换模式**：无需离开牌桌即可在「大模型」与「本地引擎」之间即时切换，自动联动攻守开关并在未配置时精准直达对应设置页。
-> - **本机模型 3 步嵌入式接管 & 跨浏览器 Token 直连**：在扩展设置页内直接完成本机 Mortal / Akagi 的安装、启停与切换，新增免跳外页的终端 Token 直连与端口复用排障提示；同步发布配套 **Windows x64 运行包 v0.19.0**。
-> - **内置 SHA-256 校验与自动回滚的一键原地更新器**：扩展包自带 `update.cmd` / `update.sh`，原地更新保留扩展 ID、密钥与全部历史，搭配独立「版本与更新」中心与常驻重载按钮。
+> **🚀 v1.0.0 里程碑大版本正式发布！** 四麻 & 三麻本地引擎矩阵、全新悬浮分析交互、实时余额与五维用量看板全面落地：
+> - **🔥 雀魂适配 Mortal-S42 ONNX（免 PyTorch）+ 三麻本地引擎首发**：新增默认推荐 **Mortal-S42 ONNX**（41.6 MiB、雀魂高段位+天凤适配、免装 PyTorch），并首次带来 **Akagi v3 Native 三麻版**（2.1 MiB 免 Python 支持拔北）与 **Hakugin V8 三麻牌谱复盘专用引擎**（Replay-Only）；同步发布 **Windows x64 本地模型运行包 v1.0.0**。
+> - **✨ 悬浮分析卡全面进化**：全新 37 张 **FluffyStuff 风格高清 SVG 牌面**；「自动 · 调用模型 · 本地模型(mortal)」三开关自由组合 4 种模式（默认自动开启、不限间隔、纯本地引擎零限流）；**同排备选牌点击即看理由**、自由拖拽缩放 + 随窗自适应、紧凑高度不挡副露、行内切换 LLM 模型与内联「对局历史」。
+> - **📊 实时余额环 + 整场消耗五维仪表盘**：牌局面板余额环悬停即可行内修改每日预算与低余额预警；设置页新增「**整场（东风场 / 南风场）**」与按次 / 24h / 7天 / 30天五维可视化用量图、自动参考价与人民币「元」估算。
+> - **⚡ 更丝滑的零门槛接管体验**：本机服务 7 秒启动等待 + 一键行内重试；本地模型页去掉多余「保存设置」、讲解开关拨动即自动保存，模型管理页补齐离开未保存提醒。
 
-[**下载 v0.19.0**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.19.0) · [重大更新](#v0190-重大更新一览) · [核心亮点](#为什么选择-majsoul-agent) · [快速开始](#快速开始) · [Mortal 新手指引](docs/guides/MORTAL_BEGINNER_GUIDE.md) · [本地模型使用](#本地模型使用) · [常见问题](#常见问题) · [详细文档](docs/README.md)
+[**下载 v1.0.0**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v1.0.0) · [1.0 亮点一览](#v100-重磅更新一览) · [核心能力](#为什么选择-majsoul-agent) · [快速开始](#快速开始) · [Mortal 新手指引](docs/guides/MORTAL_BEGINNER_GUIDE.md) · [本地模型矩阵](#本地模型使用) · [常见问题](#常见问题) · [详细文档](docs/README.md)
 
 [简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md)
 
@@ -21,23 +21,33 @@
 
 两种主题均可通过分析卡右上角按钮切换。以上为人工局面的离线演示，黑夜模式图包含模拟模型响应。
 
-## v0.19.0 重大更新一览
+## v1.0.0 重磅更新一览
 
-1. **多协议大模型统一路由与 16 家服务商预设**：告别单一兼容接口限制，统一路由 OpenAI Chat Completions（`/chat/completions`）、OpenAI Responses（`/responses`）、Claude / Anthropic（`/v1/messages`）与 Google Gemini 原生协议；设置页内置 DeepSeek、通义千问（国内/国际）、豆包、Kimi、智谱 GLM、硅基流动、OpenAI、Google Gemini、Claude、OpenRouter、Ollama、LM Studio、Magpie、CC Switch 及自定义中转预设，选定即填地址与推荐模型标签。
-2. **精细化推理、费用与预算控制**：支持主流推理模型的「开启思考」与「低 / 中 / 高」思考深度切换、10–180 秒自定义请求超时；费用区新增「一键填入参考价」与「价格倍率」（适配中转折扣），支持设置「每日自动调用费用 / Token 上限」（超限自动暂停自动分析，手动分析与追问不受阻），并升级侧边「用量与本地会话」可视化仪表盘。
-3. **悬浮分析卡一键模式切换与断联兜底**：牌局内悬浮分析卡新增「大模型 ↔ 本地引擎」快捷切换，切至本地引擎时自动联动开启「攻守建议」，若目标模式尚未配置则精准弹出引导并直达对应设置页签；扩展重载导致页面连接失效时给出清晰刷新提示。
-4. **本机模型 3 步嵌入式接管 & 全新管理页**：右侧推荐指引与「本地麻将模型」页签全面对齐为清晰 3 步流程，首次授权后即可**直接在扩展设置页内**完成模型安装、启停、切换与目录查看；新增「页内粘贴终端管理 Token 直接接管」（解决跨浏览器、不同配置文件或无痕窗口无法继承 Cookie 的痛点），并在端口复用（`EADDRINUSE`）场景下通过 `#reused=1` 输出定向排障引导；独立本机管理 WebUI 同步完成视觉重构，并发布配套 Windows x64 运行包 `v0.19.0`。
-5. **一键安全原地更新器与独立「版本与更新」页**：标准版与聊天版构建包内置经隔离测试的 `update.cmd`（Windows）与 `update.sh`（macOS / Linux），自动拉取最新匹配资产、校验 SHA-256 并安全覆盖原扩展目录，出错自动回滚且保留扩展 ID、API Key 与全部历史；侧边栏直达独立「版本与更新」页，提供常驻「重载扩展」按钮、可点击展开的更新日志预览、左右分栏升级指南以及 GitHub API 限流自动回退。
+1. **新一代本地日麻引擎矩阵（四麻 + 三麻双覆盖 · ONNX 轻量化免 PyTorch）**：
+   - **Mortal-S42 ONNX（默认推荐）**：针对雀魂高段位 + 天凤适配的 Mortal v4 权重，仅 **41.6 MiB**，基于 ONNX Runtime 推理，**免装体积庞大的 PyTorch**，下载和启动显著更轻快；同时提供 PyTorch 版 `Mortal-S42` 与社区 `Yuchen1457/mortal-582500`。
+   - **三麻（三人麻将）本地引擎首次登陆**：新增 **Akagi v3 Native 三麻版**（2.1 MiB，Rust 原生免 Python，支持拔北）以及 **Hakugin V8 三麻牌谱复盘专用引擎**（24.8M 参数 27 牌同变，严格限定仅牌谱复盘、禁止实时对局）。
+   - 配套发布 **Windows x64 本地模型运行包 v1.0.0**，新增开源免费标识与 Hugging Face / Mortal / Akagi 社区来源直链。
+2. **悬浮分析卡交互与视觉全面升级**：
+   - **FluffyStuff 风格 37 张高清 SVG 牌面**：牌面更清透锐利，白板配细腻边框，明暗主题均清晰易读。
+   - **「自动 · 调用模型 · 本地模型(mortal)」三独立开关**：一字排开直观组合 4 种路径（纯本地规则 / 纯 LLM / 纯本地引擎 / 本地引擎 + LLM 讲解）；**默认开启自动分析、默认不限调用间隔**（内置防抖与局面指纹去重），且**纯本地引擎完全免受频率/巡数/每局次数限流**。
+   - **同排备选牌 + 点击看理由 + 精炼依据**：推荐牌右侧同排展示缩小版备选牌，点击任意备选即可切换查看对比原因；自动过滤通用免责套话只留关键依据；折叠仅收起解释文字、保留核心推荐；早出牌不中断未完成分析，始终保留最新结果并支持回看上一手。
+   - **自由缩放 + 随窗自适应 + 不挡副露**：四边拖拽自由调节尺寸、一键随浏览器窗口缩放、紧凑默认高度避免挡住右下角副露；顶栏「实时对局 | 牌谱复盘」分段切页、立直提示灯、行内快速切换 LLM 模型，并将扁平化「工具与历史」与「对局历史」直接内联至悬浮面板。
+3. **实时余额环、行内预算控流与五维可视化用量仪表盘**：
+   - 悬浮面板顶栏新增用量 / 余额环，悬停弹出卡片可直接**行内修改每日费用上限、每日 Token 上限与余额预警阈值**（填 0 即清空），支持 DeepSeek / Kimi / 硅基流动 / OpenRouter 实时余额查询与可关闭低余额提醒条。
+   - 设置页默认展开可视化用量仪表盘，新增 **「整场（东风场 / 南风场）」** 汇总维度，与按次 / 24小时 / 7天 / 30天自由切换，配合 Token 构成条、自动匹配参考价、人民币「元」显示与未配价兜底估算。
+4. **更丝滑的本机接管与零多余操作设置页**：
+   - 本机连接内置 **7 秒启动宽容等待** + 报错行内**「重试」**按钮，双击 `start.cmd` 后马上点击连接也能平稳接上。
+   - 「本地麻将模型」页告别多余「保存设置」（仅「自备 mjai 服务」手动表单显示），「用大模型讲解引擎建议」拨动即自动保存，「切换并连接」配对即自动启用；模型管理页新增离开前未保存确认提醒，防止忘点保存丢失草稿。
+5. **延续 v0.19.0 核心底座**：四大原生大模型协议（OpenAI Chat / OpenAI Responses / Claude / Gemini）+ 16 家服务商预设、思考深度（低/中/高）、内置 SHA-256 校验与自动回滚的 `update.cmd` / `update.sh` 一键原地更新器，以及 Chromium & Firefox 128+ 双内核构建。
 
 ## 为什么选择 Majsoul Agent
 
-- **零门槛起步，按需渐进升级**：加载扩展即可零配置使用本地牌效与危险依据，无需 API Key；接入云端或本机 LLM 只需选预设并填密钥；想上本地 Mortal / Akagi 引擎时再下载解压双击的便携运行包。普通使用无需安装 Node.js、Python 或 Rust，也无需代理、证书或浏览器远程调试。
-- **牌局中随时切换模式，引擎与大模型各展所长**：支持纯本地牌效、纯 LLM、本地引擎、引擎＋LLM 讲解四种路径，并在悬浮分析卡内一键切换。支持多份命名配置，本地模型按需下载，无需一次装齐。
-- **先看引擎动作，再读 AI 教学讲解**：引擎动作校验通过后立即呈现，LLM 随后围绕冻结事实讲解思路且**不能改写引擎首选**；讲解失败可单独重试，连续追问无需重跑引擎。
-- **每一手都能冻结上下文连续追问**：直接在悬浮分析卡内多轮提问，前轮问答自动进入该决策分支；牌局继续推进后，仍可随时切回旧决策继续问，绝不混入后来出现的牌；刷新页面后可恢复已保存讨论。
-- **有据可查的本地牌理与复盘工作台**：本地实时计算向听、候选弃牌有效牌及逐家现物／筋／壁证据，供 LLM 只读工具核对，展开依据即可逐项对照；独立「工具与历史」页聚合对局历史、决策主题整理、NAGA 牌谱导出、官方 Mortal 复盘与可选整场记忆学习。
-- **推理深度、用量与费用全面透明可控**：手动分析与主动开启的自动提示分离，支持按巡数、频率、每局次数及**每日费用／Token 上限**精准控流；思考深度、超时、参考价与中转倍率均可定制，引擎耗时与 LLM 用量分开记录并支持导出，未知费用保持未知。
-- **双内核跨浏览器 + 原地校验更新 + 物理权限隔离**：同时提供 Chromium 全系（Chrome / Edge / Brave / Vivaldi / Opera / Arc）与 Firefox 128+ 专用包；内置 SHA-256 校验与回滚的原地更新脚本；独立 Collector 不含任何 AI 与外联更新代码，可选聊天版与标准版严格隔离。
+- **开源免费，零门槛渐进升级**：加载扩展即可零配置使用本地牌效与危险依据；接入云端或本机 LLM 只需选预设填密钥；想跑本地 Mortal / Akagi 引擎时下载解压双击便携运行包即可。普通使用无需安装 Node.js、Python 或 Rust，也无需代理、证书或浏览器远程调试。
+- **四麻 / 三麻双支持，4 种分析模式随时切换**：纯本地规则牌效、纯 LLM、纯本地引擎、本地引擎 + LLM 讲解四大路径通过牌局内「调用模型」「本地模型(mortal)」双开关自由组合；支持在牌局中行内切换模型，并可按需安装多款本地权重。
+- **先看引擎推荐与备选，再读 AI 教学讲解**：推荐牌与备选牌同排直出、点选即看理由；引擎动作校验通过后立即呈现，LLM 随后围绕冻结事实拆解思路且**不能改写引擎首选**；讲解失败可单独重试，连续追问无需重跑引擎。
+- **每一手都能冻结上下文连续追问**：直接在悬浮分析卡内多轮提问，前轮问答自动进入该决策分支；牌局推进或提前出牌后仍完整保留结果，随时回看旧决策继续追问，绝不混入后来出现的牌。
+- **透明可控的费用、余额与整场用量**：支持按巡数、频率、每局次数及**每日费用／Token 上限**精准控流（纯本地引擎自动免限流），面板余额环可随时查余额、行内改预算；设置页五维仪表盘按次 / 整场 / 24h / 7d / 30d 清晰展示 Token 构成与费用估算。
+- **双内核跨浏览器 + 原地校验更新 + 物理权限隔离**：提供 Chromium 全系（Chrome / Edge / Brave / Vivaldi / Opera / Arc）与 Firefox 128+ 专用包；内置 SHA-256 校验与回滚的原地更新脚本；独立 Collector 不含任何 AI 与外联更新代码，可选聊天版与标准版严格隔离。
 
 ### 已测结果与范围
 
@@ -65,20 +75,20 @@
 
 ## 下载
 
-当前发布版本：**v0.19.0**（重大更新）。第一次使用，推荐下载不含聊天模块的标准 Agent。
+当前发布版本：**v1.0.0**（大版本更新）。第一次使用，推荐下载不含聊天模块的标准 Agent。
 
-本版同步发布配套的 **Windows x64 本地模型运行包 v0.19.0**（含重构管理 WebUI、页内 Token 直连与端口复用排障提示）。Firefox 128+ 真实浏览器实局联调、以及聊天推送的真实整场与飞书群联调仍待完成。
+本版同步发布配套的 **Windows x64 本地模型运行包 v1.0.0**（新增 Mortal-S42 ONNX 免 PyTorch、Akagi v3 三麻原生引擎与 Hakugin V8 三麻复盘引擎）。Firefox 128+ 真实浏览器实局联调、以及聊天推送的真实整场与飞书群联调仍待完成。
 
 | 下载内容 | 适合谁 |
 | --- | --- |
-| [**标准 Agent 扩展（Chromium）**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-ai-analysis-and-review-agent-0.19.0.zip) | 推荐入口，适用于 Chrome、Edge、Brave、Vivaldi、Opera、Arc 等 Chromium 系浏览器；包含多协议 LLM、本地引擎接管、悬浮模式切换、追问、复盘工具、原地更新器与设置，不含聊天模块 |
-| [标准 Agent 扩展（Firefox 128+）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-ai-analysis-and-review-agent-firefox-0.19.0.zip) | Firefox 128+ 桌面端专用包（含 `background.scripts` 与独立 `gecko.id`） |
-| [可选 Agent 聊天版（Chromium）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-agent-chat-0.19.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-agent-chat-firefox-0.19.0.zip) | 替代安装包，支持终局战绩分享、整场结算推送、飞书群和签名 HTTPS Webhook；默认不发送。见[使用指引](docs/guides/CHAT_INTEGRATIONS.md) |
-| [**可选本地模型运行包 · Windows x64（v0.19.0）**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-model-manager-windows-x64-0.19.0.zip) | 想在本机运行 Mortal / Akagi 时下载，自带管理所需的 Node，已更新至新版管理界面与 Token 直连支持；步骤见[Mortal 新手指引](docs/guides/MORTAL_BEGINNER_GUIDE.md) |
-| [独立 Collector（Chromium）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-collector-0.19.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-collector-firefox-0.19.0.zip) | 只采集、展示与导出，不包含 AI 分析或外部联网更新检查 |
-| [源码包](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v0.19.0/majsoul-ai-analysis-and-review-agent-source-0.19.0.zip) | 开发、构建与离线复盘 |
+| [**标准 Agent 扩展（Chromium）**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-ai-analysis-and-review-agent-1.0.0.zip) | 推荐入口，适用于 Chrome、Edge、Brave、Vivaldi、Opera、Arc 等 Chromium 系浏览器；包含多协议 LLM、四麻/三麻本地引擎接管、自由缩放悬浮分析卡、追问、复盘工具、原地更新器与设置，不含聊天模块 |
+| [标准 Agent 扩展（Firefox 128+）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-ai-analysis-and-review-agent-firefox-1.0.0.zip) | Firefox 128+ 桌面端专用包（含 `background.scripts` 与独立 `gecko.id`） |
+| [可选 Agent 聊天版（Chromium）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-agent-chat-1.0.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-agent-chat-firefox-1.0.0.zip) | 替代安装包，支持终局战绩分享、整场结算推送、飞书群和签名 HTTPS Webhook；默认不发送。见[使用指引](docs/guides/CHAT_INTEGRATIONS.md) |
+| [**可选本地模型运行包 · Windows x64（v1.0.0）**](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-model-manager-windows-x64-1.0.0.zip) | 想在本机免费运行 Mortal-S42 ONNX / PyTorch、Akagi v3（四麻/三麻）或 Hakugin V8 三麻复盘引擎时下载，自带管理所需的 Node；步骤见[Mortal 新手指引](docs/guides/MORTAL_BEGINNER_GUIDE.md) |
+| [独立 Collector（Chromium）](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-collector-1.0.0.zip) / [Firefox 128+](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-collector-firefox-1.0.0.zip) | 只采集、展示与导出，不包含 AI 分析或外部联网更新检查 |
+| [源码包](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/download/v1.0.0/majsoul-ai-analysis-and-review-agent-source-1.0.0.zip) | 开发、构建与离线复盘 |
 
-[全部发布文件与 SHA-256 校验](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v0.19.0)。扩展包不含模型权重；同一浏览器配置只启用一种扩展。
+[全部发布文件与 SHA-256 校验](https://github.com/oreki-L/majsoul-ai-analysis-and-review-agent/releases/tag/v1.0.0)。扩展包不含模型权重；同一浏览器配置只启用一种扩展。
 
 ## 快速开始
 
@@ -102,7 +112,7 @@
 **扩展内检查更新与安全原地升级**：
 
 - 在设置页左侧底栏（或悬浮分析卡右上角）点击**「检查更新」**，即可进入独立「版本与更新」页对比最新版本并展开查看更新日志；支持按需开启每日提醒，并在 GitHub API 限流时自动回退至 Releases 页，绝不静默下载或安装。
-- **自动覆盖升级（推荐，v0.19.0 新增）**：进入**浏览器当前加载的原扩展文件夹**，直接双击 `update.cmd`（macOS / Linux 运行 `update.sh`），脚本将自动下载对应版本并校验 SHA-256、原地覆盖文件并在失败时自动回滚；随后在设置页点**「重载扩展」**即可生效。**请勿先删除旧扩展或移动目录，也勿将脚本拖到其他目录运行**，以免扩展 ID 变化导致本机配置与历史丢失。
+- **自动覆盖升级（推荐）**：进入**浏览器当前加载的原扩展文件夹**，直接双击 `update.cmd`（macOS / Linux 运行 `update.sh`），脚本将自动下载对应版本并校验 SHA-256、原地覆盖文件并在失败时自动回滚；随后在设置页点**「重载扩展」**即可生效。**请勿先删除旧扩展或移动目录，也勿将脚本拖到其他目录运行**，以免扩展 ID 变化导致本机配置与历史丢失。
 - **手动覆盖升级**：下载新版本压缩包，直接解压覆盖原扩展文件夹，再到设置页点击「重载扩展」（或在浏览器扩展页点击刷新），已保存的配置、密钥与历史记录都会完整保留。
 
 ### 2. 先体验本地分析，无需 API Key
@@ -140,30 +150,30 @@
 
 ### 本地模型使用
 
-需要 Mortal / Akagi 时，再安装可选运行包。**解压、双击、在扩展设置页内直接接管并安装模型，不用自己搭建 Node.js、Python 或 Rust 环境。** 当前便携运行包适用于 Windows x64，首次安装模型仍需联网下载权重与必要依赖。
+需要 Mortal / Akagi / Hakugin 本地日麻引擎时，再安装可选运行包。**解压、双击、在扩展设置页内直接接管并安装模型，不用自己搭建 Node.js、Python 或 Rust 环境。** 当前便携运行包适用于 Windows x64，首次安装模型仍需联网下载权重与必要依赖。
 
-1. 先完成上方标准 Agent 的安装。下载上方 **Windows x64 本地模型运行包（v0.19.0）**，完整解压到可写目录。
+1. 先完成上方标准 Agent 的安装。下载上方 **Windows x64 本地模型运行包（v1.0.0）**，完整**解压**到可写目录。
 2. 双击解压目录中的 `start.cmd` 并保持运行窗口开启。
-3. 打开扩展设置页的「本地麻将模型」（或右侧「推荐：免费本地 Mortal 模型」卡片），点击**「连接并管理模型」**（或推荐卡片的一键启用按钮）授予本机权限并完成授权，即可**直接在扩展设置页内**安装、启停与切换本地模型，**无需手动复制分析 Token**。
+3. 打开扩展设置页的「本地麻将模型」（或右侧「推荐：免费本地 Mortal 模型」卡片），点击**「连接并管理模型」**（或推荐卡片的一键启用按钮）授予本机权限并完成授权，即可**直接在扩展设置页内**安装、启停与切换本地模型，**启动后自动保存并启用，无需手动点保存或复制 Token**。
    - **跨浏览器 / 无痕窗口快捷方式**：若不便跳转外页或未继承管理页会话，可展开「直接粘贴终端管理 Token」，粘贴 `start.cmd` 终端输出的 `Management bearer token` 即可页内直接接管。
    - 若重复双击 `start.cmd` 提示已有旧服务占用端口，请关闭原管理终端（或结束旧 `node.exe`）后重试，或直接粘贴原终端的管理 Token。
-4. 只看引擎动作时直接保存即可；需要 LLM 讲解时，先在「模型管理」保存自己的 LLM 服务，再在「本地麻将模型」开启**「用大模型讲解引擎建议」**并保存。
-5. 回到牌局，确认座位与采集状态完整，开启「调用模型」即可分析；同时配置了大模型与本地引擎时，可直接在悬浮分析卡顶栏**一键切换「大模型 / 本地引擎」模式**。本地引擎需要从开局采集的完整四麻事件；当前社区模型支持范围见下表。
+4. 只看引擎动作时直接开局即可；需要 LLM 讲解时，先在「模型管理」保存自己的 LLM 服务，再在「本地麻将模型」拨动开启**「用大模型讲解引擎建议」**（自动保存），或直接在牌局面板同时勾选**「调用模型」+「本地模型(mortal)」**。
+5. 回到牌局，确认座位与采集状态完整，勾选**「本地模型(mortal)」**即可免费无频次限制分析；纯本地引擎免受巡数、间隔与每局次数限制。
 
 **扩展「本地麻将模型」工作区显示服务已启动，并在牌局分析后显示对应模型来源，即可确认本地引擎路径已接通。**
 
-停止使用时，可在扩展设置页或独立管理页点击「停止服务」，再关闭运行窗口。仅关闭扩展「调用模型」会停止请求，本地服务仍在运行。
+停止使用时，可在扩展设置页或独立管理页点击「停止服务」，再关闭运行窗口。仅关闭扩展「本地模型(mortal)」会停止请求，本地服务仍在运行。
 
-| 可选模型 | 适用范围与特点 |
-| --- | --- |
-| [Yuchen1457/mortal-582500](https://huggingface.co/Yuchen1457/mortal-582500) | **推荐入门**，社区 Mortal v4，四人半庄（约 124.7 MiB） |
-| [VoidShine/mortal-298k](https://huggingface.co/VoidShine/mortal-298k) | 社区 Mortal v4，四人半庄；作者不推荐排位 |
-| Akagi v3 Native | 实验选项，四人半庄；约 2.64 MB 权重，独立 Rust CPU 运行包，无需 Python / PyTorch |
-| Akagi v2 附带的旧 Mortal 弱示例 | 保留的旧版起步与回归路径 |
+| 可选模型 | 人数与场景 | 适用范围与特点 |
+| --- | --- | --- |
+| [**Mortal-S42 ONNX**](https://huggingface.co/xzhe121/Mortal-S42-onnx) | 四人半庄 | **默认推荐**，雀魂高段位 + 天凤适配 Mortal v4（41.6 MiB），轻量 ONNX Runtime **免装 PyTorch** |
+| [Mortal-S42 PyTorch](https://huggingface.co/haor/Mortal-S42) | 四人半庄 | 同款雀魂 + 天凤适配 PyTorch 原版权重（41.6 MiB），与 Yuchen 共享 Python 环境 |
+| [Yuchen1457/mortal-582500](https://huggingface.co/Yuchen1457/mortal-582500) | 四人半庄 | 社区纯天凤路线 Mortal v4 582.5k 步续训权重（124.7 MiB） |
+| [Akagi v3 Native（四麻）](https://github.com/shinkuan/Akagi) | 四人半庄 | 轻量 **2.5 MiB**，Rust 原生 CPU 推理（免 Python / PyTorch），启动与响应最快 |
+| [Akagi v3 Native（三麻）](https://github.com/shinkuan/Akagi) | **三人麻将** | 轻量 **2.1 MiB**，Rust 原生 CPU 推理（免 Python），支持拔北与三麻对局/复盘 |
+| Hakugin V8（三麻复盘专用） | **三人牌谱复盘** | 24.8M 参数 27 牌同变强力三麻复盘引擎（95.2 MiB）；**仅限牌谱复盘（Replay-Only），严禁实时对局**，CC-BY-NC-SA 4.0 |
 
-社区 v4 不等于官网 Mortal 4.1；Akagi v3 是另一套行为克隆模型，版本号不代表牌力排名。两个 v4 共用模型运行环境，VoidShine 无需先安装 Akagi。
-
-资产默认保存在 `%LOCALAPPDATA%\MajsoulAgent\models`，重新解压新版运行包可复用已校验资产，旧版包内安装目录不会自动迁移。从 v0.14.0 升级时，请同时更新扩展和运行包。
+社区 Mortal v4 不等于官网 Mortal 4.1；Akagi v3 与 Hakugin V8 为各自独立架构，版本号不代表牌力排名。资产默认保存在 `%LOCALAPPDATA%\MajsoulAgent\models`，重新解压新版运行包可复用已校验资产。
 
 [完整安装、切换与故障排查](docs/guides/MODEL_MANAGER.md) · [引擎与 LLM 解释](docs/guides/MJAI.md) · [社区 v4 说明](docs/guides/MORTAL_V4.md)
 
@@ -171,14 +181,12 @@
 
 | 功能 | 对你有什么帮助 |
 | --- | --- |
-| 精简悬浮分析卡与一键模式切换 | 在游戏页面实时查看建议与依据，支持明暗主题、窄/宽切换、收起胶囊及大模型/本地引擎一键切换 |
-| 独立「工具与历史」页 | 聚合决策历史回跳、主题整理、整场结算记录、NAGA 导出与官方 Mortal 复盘，保持牌局主页专注清爽 |
+| 自由缩放悬浮分析卡与 4 模式组合 | FluffyStuff 高清 SVG 牌面、四边拖拽缩放与随窗自适应、同排备选牌点击看理由、「自动 / 调用模型 / 本地模型」自由组合与行内切换模型 |
+| 扁平化「工具与历史」与内联「对局历史」 | 对局历史、决策历史回跳、主题整理、NAGA 导出与官方 Mortal 复盘全部整合进悬浮面板，界面清爽不嵌套 |
+| 余额环、行内预算与五维用量仪表盘 | 面板余额环支持悬停直改每日预算与余额预警；设置页按次 / 整场（东风·南风）/ 24h / 7d / 30d 可视化统计 Token 与估算费用 |
 | 手牌位置提示与快捷校准 | 手动校准后，在手牌区域高对比标出建议牌与危险提示 |
-| 用量仪表盘与预算控制 | 分开统计引擎耗时与 LLM Token／估算费用，支持参考价、中转倍率、每日自动调用预算上限与数据导出 |
-| 对局历史与牌谱分析 | 查看已采集对局的结算记录；游戏载入牌谱后，可手动选择分析位置，游标不控制游戏画面 |
 | 可选整场记忆学习 | 在满足完整采集条件后整理本人实际动作，生成待确认观察；可手动保存讲解偏好、修正或删除记忆，默认关闭 |
-| 可选 NAGA 导出 | 将满足条件的完整四麻牌谱转换后预览、复制或下载，由你自行提交；不自动上传或付费 |
-| Mortal 官网复盘入口 | 用雀魂原生分享链接打开官网；另可导入有限旧版英文 Classic 1.5.3 / Mortal 3 报告，对齐后按需解释，不支持当前全部官网报告 |
+| 可选 NAGA 导出与 Mortal 官网复盘 | 转换四麻牌谱预览/下载，或用雀魂原生分享链接打开 Mortal 官网并支持导入旧版英文报告对齐解释 |
 | 独立 Collector | 只想记录时，可使用不含模型代码与模型主机权限的独立牌局获取器，查看结算历史并导出 |
 
 更多使用说明：[记忆学习](docs/guides/USER_MEMORY.md) · [会话与用量](docs/guides/AGENT_SESSIONS.md)。与其他实时 HUD、离线复盘及 LLM 助手的路线差异见[生态对照](docs/research/RIICHI_ECOSYSTEM_RESEARCH.md)和[参考索引](docs/REFERENCES.md)。

@@ -101,7 +101,7 @@ function syncHeaderState(dirty = null) {
   if ($('dirtyBadge')) $('dirtyBadge').hidden = !hasUnsavedChanges;
 }
 const providerOf = c => c?.provider === 'mjai' ? 'mjai' : 'chat';
-let currentProvider = 'chat', currentEnabled = false, drafts = {}, profiles, engineProfiles;
+let currentProvider = 'chat', currentEnabled = false, hasSavedChatConfig = false, drafts = {}, profiles, engineProfiles;
 let diagnosticGeneration = 0, diagnosticRequestId = null;
 let pairingController = null;
 function cancelPairing() {
@@ -450,6 +450,9 @@ function show(provider) {
   const activeEngineId = engineProfiles?.activeId || 'mortal-s42-onnx';
   engineSelect.value = activeEngineId;
   const isCustomEngine = engine && (activeEngineId === 'custom' || activeEngineId === 'legacy');
+  const needManualSave = !engine || isCustomEngine;
+  if ($('saveSettings')) $('saveSettings').hidden = !needManualSave;
+  if ($('saveShortcutHint')) $('saveShortcutHint').hidden = !needManualSave;
   if ($('manualConnection')) {
     $('manualConnection').hidden = engine && !isCustomEngine;
     $('manualConnection').open = !engine || isCustomEngine;
@@ -518,7 +521,9 @@ async function load(generation = configStore.generation) {
     initialProvider = action.provider;
     try { await ext?.storage?.local?.remove?.('pendingOptionsAction'); } catch (_) {}
   }
-  ({ profiles, drafts, engineProfiles } = state); renderProfiles(); show(initialProvider); syncHeaderState(false);
+  ({ profiles, drafts, engineProfiles } = state);
+  hasSavedChatConfig = Boolean(drafts?.chat?.endpoint && drafts?.chat?.model?.trim());
+  renderProfiles(); show(initialProvider); syncHeaderState(false);
 }
 load().catch(() => status('读取设置失败，请重新打开设置页。'));
 $('provider').onchange = () => {
@@ -547,7 +552,71 @@ $('engineProfile').onchange = () => {
   engineProfiles.activeId = next;
   const chosen = engineProfiles.profiles.find(p => p.id === next);
   drafts.mjai = { ...chosen.config, enabled: false, engineProfile: next };
-  show('mjai'); syncHeaderState(true); status('已切换草稿，分析关闭；请保存后明确开启。');
+  const isCustomNext = next === 'custom' || next === 'legacy';
+  show('mjai');
+  syncHeaderState(isCustomNext);
+  status(isCustomNext ? '已切换草稿，分析关闭；填写地址与 Token 后点「保存设置」启用。' : '已切换本地模型选项；点击「切换并连接」即可自动启用。');
+};
+if ($('engineExplain')) $('engineExplain').onchange = async () => {
+  if (currentProvider !== 'mjai') return;
+  const checkbox = $('engineExplain');
+  const wantExplain = checkbox.checked === true;
+  const nextWorkflow = wantExplain ? 'mortal-explain' : 'engine';
+  cancelDiagnostic();
+  const generation = configStore.invalidate();
+  try {
+    if (wantExplain) {
+      const llm = drafts.chat;
+      if (!hasSavedChatConfig || !llm?.endpoint || !llm?.model?.trim()) {
+        checkbox.checked = false;
+        status('请先在左侧「模型管理」配置并保存大模型 API，再开启大模型讲解。');
+        return;
+      }
+      MJModelEndpoint.outputOptions(llm);
+      if (typeof ext?.permissions?.request === 'function') {
+        const origin = MJModelEndpoint.permissionOrigin(MJModelEndpoint.endpoint(llm.endpoint, llm.apiProtocol).href, llm.apiProtocol);
+        const allowed = await ext.permissions.request({ origins: [origin] });
+        if (generation !== configStore.generation) return;
+        if (!allowed) {
+          checkbox.checked = false;
+          status('未授予大模型接口访问权限，已保持关闭。');
+          return;
+        }
+      }
+    }
+    const baseMjai = fields('mjai');
+    const updatedMjai = { ...baseMjai, workflow: nextWorkflow, enabled: currentEnabled };
+    drafts = { ...drafts, mjai: updatedMjai };
+    const activeId = engineProfiles?.activeId || updatedMjai.engineProfile || 'mortal-s42-onnx';
+    engineProfiles = {
+      ...engineProfiles,
+      activeId,
+      profiles: (engineProfiles?.profiles || []).map(p => (p.id === activeId ? { ...p, config: { ...p.config, ...updatedMjai, engineProfile: p.id } } : p))
+    };
+    if (updatedMjai.apiKey) {
+      const providers = await configStore.save({ config: updatedMjai, profiles, drafts, engineProfiles }, generation);
+      if (generation !== configStore.generation) return;
+      if (providers) drafts = providers;
+      syncHeaderState(false);
+      status(wantExplain ? '已自动保存：开启大模型讲解引擎建议。' : '已自动保存：仅使用本地引擎。');
+    } else {
+      await configStore.enqueue(async () => {
+        if (generation !== configStore.generation) return;
+        const stored = await ext.storage.local.get(['analysisProviders']);
+        if (generation !== configStore.generation) return;
+        const providers = { ...(stored?.analysisProviders || {}), mjai: { ...(stored?.analysisProviders?.mjai || {}), ...updatedMjai } };
+        await ext.storage.local.set({ analysisProviders: providers, mjaiEngineProfilesV1: structuredClone(engineProfiles) });
+      });
+      if (generation !== configStore.generation) return;
+      syncHeaderState(false);
+      status(wantExplain ? '已自动保存：连接本地模型后将使用大模型讲解。' : '已自动保存：已关闭大模型讲解。');
+    }
+  } catch (error) {
+    if (generation === configStore.generation) {
+      checkbox.checked = !wantExplain;
+      status(error?.message || '保存失败，请重试。');
+    }
+  }
 };
 if ($('providerPreset')) $('providerPreset').onchange = () => {
   const preset = LLM_PROVIDER_PRESETS.find(p => p.id === $('providerPreset').value);
@@ -658,10 +727,13 @@ $('config').onsubmit = async event => {
     if (providers && generation === configStore.generation) drafts = providers;
     if (generation === configStore.generation) {
       currentEnabled = true;
+      if (c.provider === 'chat') hasSavedChatConfig = true;
       if (currentProvider === c.provider) $('endpoint').value = c.provider === 'chat' ? (c.endpointInput || c.endpoint) : c.endpoint;
       if (c.provider === 'chat') renderProfiles();
       syncHeaderState(false);
-      status('已保存并启用。回到牌局面板勾选「调用模型」即可使用。');
+      status(c.provider === 'mjai'
+        ? '已保存并启用。回到牌局面板勾选「本地模型(mortal)」即可使用。'
+        : '已保存并启用。回到牌局面板勾选「调用模型」即可使用。');
     }
   } catch (error) { if (generation === configStore.generation) status(error.message); }
 };
@@ -1053,6 +1125,7 @@ if ($('usageSection')) {
 $('clear').onclick = async () => {
   let generation;
   cancelDiagnostic();
+  hasSavedChatConfig = false;
   profiles = MJModelProfiles.migrate({}); renderProfiles();
   drafts = {}; engineProfiles = MJModelConfigStore.engineProfiles({}); show('chat');
   try {
@@ -1179,7 +1252,10 @@ $('loadModels').onclick = () => modelOperation('models');
 $('loadCcSwitchModels').onclick = () => modelOperation('cc-switch-models');
 $('cancelDiagnostic').onclick = () => { cancelDiagnostic(); applyFeedback($('diagnosticStatus'), '测试已取消。'); };
 
-$('config').oninput = () => { cancelDiagnostic(); configStore.invalidate(); syncModelDirectory(); syncHeaderState(true); };
+$('config').oninput = event => {
+  if (event?.target?.id === 'engineExplain') return;
+  cancelDiagnostic(); configStore.invalidate(); syncModelDirectory(); syncHeaderState(true);
+};
 if ($('toggleKey')) $('toggleKey').onclick = () => {
   const input = $('key');
   if (!input) return;
@@ -1241,10 +1317,15 @@ if ($('themeToggle') && typeof document !== 'undefined' && document.documentElem
 if (typeof root.addEventListener === 'function') {
   root.addEventListener('keydown', event => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || String(event.key || '').toLowerCase() !== 's') return;
-    if ($('modelSettings')?.hidden) return;
+    if ($('modelSettings')?.hidden || $('saveSettings')?.hidden) return;
     event.preventDefault();
     if (typeof $('config')?.requestSubmit === 'function') $('config').requestSubmit();
     else $('config')?.onsubmit?.({ preventDefault() {} });
+  });
+  root.addEventListener('beforeunload', event => {
+    if (!hasUnsavedChanges) return;
+    event.preventDefault();
+    event.returnValue = '';
   });
 }
 
@@ -1365,7 +1446,7 @@ async function startRuntimePairing({ profile, autoEnableAndSave = false, openMan
       if (providers) drafts = providers;
       show('mjai');
       syncHeaderState(false);
-      report('已完成连接并开启推荐模型！回到牌局面板勾选「调用模型」即可使用。');
+      report('已完成连接并开启本地模型！回到牌局面板勾选「本地模型(mortal)」即可使用。');
       return;
     }
     show('mjai');
@@ -1390,7 +1471,7 @@ async function startRuntimePairing({ profile, autoEnableAndSave = false, openMan
 }
 if ($('connectRuntime')) $('connectRuntime').onclick = () => startRuntimePairing({
   profile: engineProfiles.activeId,
-  autoEnableAndSave: false,
+  autoEnableAndSave: true,
   openManager: true,
   feedbackEls: [$('enginePairStatus')]
 });
@@ -1511,7 +1592,7 @@ if ($('localManagerPanel') && typeof MJLocalRuntimePairing?.requestManage === 'f
       if (providers) drafts = providers;
       if (currentProvider === 'mjai') show('mjai');
       syncHeaderState(false);
-      const msg = '已启动并启用 ' + (modelName || profile) + '！回到牌局面板勾选「调用模型」即可使用。';
+      const msg = '已启动并启用 ' + (modelName || profile) + '！回到牌局面板勾选「本地模型(mortal)」即可使用。';
       if (isCurrent()) {
         status(msg);
         setManagerFeedback(msg);
