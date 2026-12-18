@@ -6,6 +6,7 @@
   const defaults = () => ({ danger: true, efficiency: true, strategy: true, automatic: false, useModel: false, modelFromTurn: 1, interval: 8, limit: 20 });
   let previousDiscards = 0;
   let discussionRecords = [], currentDiscussionId = null, discussionLoaded = false, discussionBusy = null, discussionError = '';
+  let latestCommittedId = 0;
   let historyOpen = false, historyFilter = '', historyAsked = false, selectedDecisionId = null;
   const ONBOARDING_KEY = 'mj-agent-onboarding-seen-v1';
   let reviewOpen = false, reviewKey = '', reviewError = '', settingsError = '', connectionError = '';
@@ -53,17 +54,19 @@
     } catch (e) { if (generation === lifecycle) { discussionLoaded = false; discussionError = e.message; } }
     if (generation === lifecycle) repaint?.();
   }
-  async function saveDecision(data, capturedContext, type, analysis, id, generation) {
+  async function saveDecision(data, capturedContext, type, analysis, id, generation, automatic = false) {
     if (!available) return;
     try {
       if (analysis.discussionRecord) {
         const record = { ...analysis.discussionRecord, analysis: { ...analysis, discussionRecord: undefined } }; mergeDiscussion(record);
-        if (id === requestId && generation === lifecycle) currentDiscussionId = record.id;
+        analysis.savedRecordId = record.id;
+        if (generation === lifecycle && id >= latestCommittedId) { currentDiscussionId = record.id; if (!automatic) selectedDecisionId = null; repaint?.(); }
         return;
       }
       const response = await discussionCall({ type: 'discussion:save', record: { snapshot: data, context: capturedContext || {}, type, analysis } });
-      if (id === requestId && generation === lifecycle) currentDiscussionId = response.record?.id || currentDiscussionId;
-    } catch (e) { discussionError = e.message; }
+      if (response.record?.id) analysis.savedRecordId = response.record.id;
+      if (generation === lifecycle && id >= latestCommittedId) { currentDiscussionId = response.record?.id || currentDiscussionId; if (!automatic) selectedDecisionId = null; repaint?.(); }
+    } catch (e) { discussionError = e.message; if (generation === lifecycle) repaint?.(); }
   }
   async function askDiscussion(record) {
     const question = (discussionDrafts.get(record.id) || '').trim();
@@ -71,7 +74,8 @@
     if (busy && pendingAutomatic) cancelWork();
     if (busy) { discussionError = '请先完成或取消当前手动分析。'; repaint?.(); return; }
     const generation = lifecycle, token = `${Date.now()}-${Math.random()}`;
-    selectedDecisionId = record.id;
+    if (record.id !== currentDiscussionId) selectedDecisionId = record.id;
+    detailsState['discussion-followup-' + record.id] = true;
     discussionBusy = record.id; busy = true; pendingAutomatic = false; pendingFingerprint = ''; discussionError = '';
     repaint?.();
     try {
@@ -101,22 +105,62 @@
   function explanationHtml(response) {
     const value = response?.explanation;
     if (!value) return '';
-    return value.status === 'completed' ? `<div class="engine-explanation"><strong>LLM 教学解读 · ${escape(value.model || '')}</strong><p>${escape(value.summary)}</p><p>${reasons(value.reasons)}</p><p class="muted">${reasons(value.limitations)} · 基于可见事实，不是引擎内部思考。</p></div>`
-      : `<p class="muted" role="status">${value.status === 'not-requested' ? '官方历史建议已导入；按需解释，不会自动逐手调用 LLM。' : value.status === 'pending' ? '建议已出，正在解释；可继续对局。' : '已有建议，解释未完成：' + (value.error || '请求中断，费用状态未知；不会自动重发。')}</p>`;
+    if (value.status !== 'completed') {
+      return `<p class="muted" role="status">${value.status === 'not-requested' ? '官方历史建议已导入；按需解释，不会自动逐手调用 LLM。' : value.status === 'pending' ? '建议已出，正在解释；可继续对局。' : '已有建议，解释未完成：' + (value.error || '请求中断，费用状态未知；不会自动重发。')}</p>`;
+    }
+    const limitItems = normalizeReasonItems(value.limitations);
+    return `<div class="engine-explanation"><strong title="${escape([value.model, '基于可见事实，不是引擎内部思考'].filter(Boolean).join(' · '))}">教学解读</strong><p class="analysis-reason-lead">${formatLines(value.summary)}</p>${reasonsBlockHtml(value.reasons, '', true)}${limitItems.length ? `<p class="muted analysis-explanation-note">${limitItems.map(formatLines).join('<br>')}</p>` : ''}</div>`;
   }
   function discussionLabel(record, full = false) {
     const snap = record.snapshot, round = snap.game?.round, identity = record.context?.identity;
-    return [full ? identity?.matchId || '未命名对局' : '', round ? `${['东','南','西','北'][round.wind] || '东'}${round.index + 1}局 ${snap.game?.honba || 0}本场` : '',
-      `巡目 ${turnNumber(snap) ?? '未知'}`, `事件 ${record.context?.position ?? snap.lastStep ?? '未知'}`, full ? record.type : ''].filter(Boolean).join(' · ');
+    const roundText = round ? `${['东','南','西','北'][round.wind] || '东'}${round.index + 1}局${snap.game?.honba ? ` ${snap.game.honba}本场` : ''}` : '';
+    const turn = turnNumber(snap);
+    if (!full) {
+      return [roundText, turn !== null ? `第${turn}巡` : ''].filter(Boolean).join(' · ');
+    }
+    const typeText = record.type === 'danger' ? '防守' : record.type === 'efficiency' ? '牌效' : '';
+    return [identity?.matchId || '未命名对局', roundText, turn !== null ? `第${turn}巡` : '巡目未知', typeText].filter(Boolean).join(' · ');
   }
   const matchKey = record => JSON.stringify(record.context?.identity?.matchId || 'unknown');
   const roundGroup = record => JSON.stringify([record.context?.identity?.roundStartId, record.snapshot.game?.round, record.snapshot.game?.honba]);
   function navigatorRecords() {
     if (context?.mode !== 'live' || current?.matchEnded === true) return discussionRecords;
     const identity = context.contextIdentity || {};
-    return discussionRecords.filter(r => identity.roundStartId
+    const inRound = discussionRecords.filter(r => identity.roundStartId
       ? r.context?.identity?.roundStartId === identity.roundStartId && r.context?.identity?.matchId === identity.matchId
       : JSON.stringify(r.snapshot.game?.round) === JSON.stringify(current.round));
+    if (selectedDecisionId) {
+      const chosen = discussionRecords.find(r => r.id === selectedDecisionId);
+      if (chosen && !inRound.includes(chosen)) return [...inRound, chosen];
+    }
+    return inRound;
+  }
+  function activeDiscussionRecord() {
+    const explicitId = selectedDecisionId || currentDiscussionId;
+    if (explicitId) {
+      const found = discussionRecords.find(r => r.id === explicitId);
+      if (found) return found;
+    }
+    if (context?.mode === 'live' && current?.round && context?.contextIdentity?.matchId) {
+      const matchId = context.contextIdentity.matchId;
+      const matched = discussionRecords.filter(r => !r.removed && r.context?.identity?.matchId === matchId);
+      return matched.at(-1) || null;
+    }
+    return null;
+  }
+  function stepRecords() {
+    if (context?.mode === 'live' && current?.matchEnded !== true) {
+      const matchId = context?.contextIdentity?.matchId;
+      if (matchId) return discussionRecords.filter(r => !r.removed && r.context?.identity?.matchId === matchId);
+      return navigatorRecords();
+    }
+    return discussionRecords;
+  }
+  function previousDecision(latest) {
+    if (!latest) return null;
+    const list = stepRecords();
+    const index = list.findIndex(r => r.id === latest.id);
+    return index > 0 ? list[index - 1] : null;
   }
   function navigationGroups(latest) {
     const records = navigatorRecords();
@@ -127,48 +171,77 @@
     const decisions = inMatch.filter(r => roundGroup(r) === roundGroup(selected));
     return { selected, matches, inMatch, rounds, decisions };
   }
+  function hasDecisionNavigator(latest) {
+    const records = navigatorRecords();
+    if (!records.length) return false;
+    if (context?.mode !== 'live' || current?.matchEnded === true || selectedDecisionId || previousDecision(latest)) return true;
+    const { matches, rounds, decisions } = navigationGroups(latest);
+    return matches.length > 1 || rounds.length > 1 || decisions.length > 1;
+  }
   function decisionNavigatorHtml(latest) {
-    if (!navigatorRecords().length) return '<p class="muted decision-navigator-empty">本小局暂无已记录分析决策点。</p>';
+    if (!hasDecisionNavigator(latest)) return '';
     const { selected, matches, inMatch, rounds, decisions } = navigationGroups(latest);
+    const prev = previousDecision(latest);
     const options = (values, label, chosen) => values.map((value, i) => `<option value="${i}" ${value === chosen ? 'selected' : ''}>${escape(label(value, i))}</option>`).join('');
-    return `<div class="decision-navigator" aria-label="巡目复盘选择器"><strong>切换已记录分析</strong>
-      ${context?.mode === 'live' && current?.matchEnded !== true ? '' : `<label>对局<select id="decision-match">${options(matches, (_,i) => `对局 ${i + 1}`, matchKey(selected))}</select></label>
-      <label>小局<select id="decision-round">${options(rounds, key => discussionLabel(inMatch.find(r => roundGroup(r) === key)).split(' · ')[0], roundGroup(selected))}</select></label>`}
-      <label>巡目 / 决策点<select id="decision-position">${options(decisions, r => `巡目 ${turnNumber(r.snapshot) ?? '未知'} · 事件 ${r.context.position ?? r.snapshot.lastStep ?? '未知'} · ${r.type}`, selected)}</select></label>
-      <button id="decision-current">回到当前</button><p class="muted">可回看所有已生成分析的决策点，包括未提问的分析；未分析巡目不在此列。</p></div>`;
+    const taskTag = type => type === 'danger' ? ' · 防守' : type === 'efficiency' ? ' · 牌效' : '';
+    const showScope = context?.mode !== 'live' || current?.matchEnded === true;
+    const decisionOptionLabel = (r, i) => {
+      const turn = turnNumber(r.snapshot);
+      const sameTurn = turn !== null ? decisions.filter(item => turnNumber(item.snapshot) === turn) : [];
+      const base = turn !== null
+        ? `第${turn}巡${sameTurn.length > 1 ? ` (${sameTurn.indexOf(r) + 1})` : ''}`
+        : `记录 ${i + 1}`;
+      const tile = r.analysis?.result?.decision?.tile;
+      const actionHint = tile ? `打${MJSnapshotContract.label(tile)}` : '';
+      return [base, actionHint].filter(Boolean).join(' · ') + taskTag(r.type);
+    };
+    return `<div class="decision-navigator" aria-label="巡目复盘选择器">
+      ${showScope ? `<div class="decision-navigator-scope"><label>对局<select id="decision-match">${options(matches, (_,i) => `对局 ${i + 1}`, matchKey(selected))}</select></label>
+      <label>小局<select id="decision-round">${options(rounds, key => discussionLabel(inMatch.find(r => roundGroup(r) === key)).split(' · ')[0], roundGroup(selected))}</select></label></div>` : ''}
+      <div class="decision-navigator-row"><select id="decision-position" aria-label="切换已记录分析">${options(decisions, decisionOptionLabel, selected)}</select>${prev ? '<button type="button" id="decision-prev" title="切换到上一次分析">上一次</button>' : ''}<button type="button" id="decision-current" ${selectedDecisionId ? '' : 'hidden'}>回到当前</button></div></div>`;
   }
   function wireDecisionNavigator($, render, latest) {
-    if (!navigatorRecords().length) return;
+    if (!hasDecisionNavigator(latest)) return;
     const { matches, inMatch, rounds, decisions } = navigationGroups(latest);
+    const prev = previousDecision(latest);
     const select = record => { selectedDecisionId = record?.id || null; render(); };
     if (context?.mode !== 'live' || current?.matchEnded === true) {
     $('decision-match').onchange = e => select(discussionRecords.filter(r => matchKey(r) === matches[Number(e.target.value)]).at(-1));
     $('decision-round').onchange = e => select(inMatch.filter(r => roundGroup(r) === rounds[Number(e.target.value)]).at(-1));
     }
     $('decision-position').onchange = e => select(decisions[Number(e.target.value)]);
+    if ($('decision-prev') && prev) $('decision-prev').onclick = () => select(prev);
     $('decision-current').onclick = () => { selectedDecisionId = null; render(); };
   }
   function discussionHtml() {
-    const latest = discussionRecords.find(r => r.id === (selectedDecisionId || currentDiscussionId));
+    const latest = activeDiscussionRecord();
     const cards = [...(latest ? [latest] : []), ...discussionRecords.filter(r => r.panel && r.id !== latest?.id).reverse()];
     const cardHtml = (record, index) => {
       const a = record.analysis;
-      return `<article class="decision-discussion" aria-label="${index === 0 && record === latest ? '最新决策讨论' : '保留的决策讨论'}"><header><div class="discussion-title"><strong>${record === latest ? selectedDecisionId ? '历史决策 · ' : '最新分析 · ' : '保留讨论 · '}${escape(discussionLabel(record))}</strong>${record.id === currentDiscussionId && result?.fingerprint && result.fingerprint !== fingerprint() ? '<small class="warn">上一份建议 · 非当前</small>' : ''}</div><div class="discussion-head-actions"><button id="discussion-collapse-${index}">${record.collapsed ? '展开讨论' : '折叠讨论'}</button>${record.panel ? `<button id="discussion-remove-${index}">移出面板（保留历史）</button>` : ''}</div></header>
-        ${record.collapsed ? '' : `<p class="analysis-meta muted">${escape(a.model)} · ${escape(a.time || '')} · 固定在该决策时点</p>
-        ${selectedDecisionId === record.id ? `<p class="warn">正在复盘该历史决策；实时采集继续，牌面提示暂停。</p><div class="analysis-global-hand" aria-label="所选决策手牌">${(record.snapshot.selfHand || []).map(face).join('')}</div>` : ''}<div class="analysis-decision"><span>${decisionHeading(a)}</span>${a.result.decision.tile ? face(a.result.decision.tile) : ''}${engineActionHtml(a)}<p>${reasons(a.result.decision.reasons)}</p></div>
+      const cardFingerprint = a?.fingerprint || (record.id === currentDiscussionId ? result?.fingerprint : '');
+      const isStaleCard = record === latest && !selectedDecisionId && !!cardFingerprint && cardFingerprint !== fingerprint();
+      const detailKey = 'discussion-detail-' + record.id;
+      const followupKey = 'discussion-followup-' + record.id;
+      const followupOpen = detailsState[followupKey] !== undefined ? !!detailsState[followupKey] : (record.chat.length > 0 || discussionBusy === record.id || !!(discussionDrafts.get(record.id) || '').trim());
+      const detailMeta = [a.model, a.time, discussionLabel(record, true)].filter(Boolean).join(' · ');
+      return `<article class="decision-discussion" aria-label="${index === 0 && record === latest ? '最新决策讨论' : '保留的决策讨论'}"><header><div class="discussion-title"><strong>${record === latest ? selectedDecisionId ? '历史决策 · ' : '最新分析 · ' : '保留讨论 · '}${escape(discussionLabel(record))}</strong>${isStaleCard ? '<span class="discussion-stale-badge" aria-label="暂无当前可用建议" title="局面已变化，暂无当前可用建议">非当前</span>' : ''}</div><div class="discussion-head-actions">${!record.collapsed ? `<button type="button" id="discussion-copy-${index}" title="复制建议">复制</button>` : ''}<button type="button" id="discussion-collapse-${index}">${record.collapsed ? '展开' : '折叠'}</button>${record.panel ? `<button type="button" id="discussion-remove-${index}" title="移出面板（仍保留在历史记录中）">移出</button>` : ''}</div></header>
+        ${record.collapsed ? '' : `${selectedDecisionId === record.id ? `<p class="warn discussion-history-note">正在复盘历史决策（牌面提示已暂停）</p><div class="analysis-global-hand" aria-label="所选决策手牌">${(record.snapshot.selfHand || []).map(face).join('')}</div>` : ''}<div class="analysis-decision"><div class="analysis-decision-head"><span>${decisionHeading(a)}</span>${a.result.decision.tile ? face(a.result.decision.tile) : ''}</div>${engineActionHtml(a)}${reasonsBlockHtml(a.result.decision.reasons)}</div>
         ${explanationHtml(a)}${['mortal-explain','official-mortal-review'].includes(a.workflow) && ['not-requested','failed','interrupted'].includes(a.explanation?.status) ? `<button id="explanation-retry-${index}" ${busy || !enabled ? 'disabled' : ''}>${a.explanation?.status === 'not-requested' ? '解释此决策（仅 LLM）' : '重试解释（仅 LLM）'}</button>` : ''}
-        <details><summary>原分析与当时局面</summary><p class="muted">${escape(discussionLabel(record, true))}</p>${resultHtml(a)}<pre>${escape(JSON.stringify(record.snapshot, null, 2))}</pre></details>
-        <div class="discussion-chat">${record.chat.map(t => `<div class="discussion-turn"><p class="discussion-q"><strong>你：</strong>${escape(t.question)}</p><div class="discussion-a">${t.status === 'completed' ? resultHtml(t.response) : `<p class="muted">${escape(t.status === 'pending' ? '正在回答…' : t.error)}</p>`}</div></div>`).join('')}</div>
-        <label for="discussion-question-${index}">追问该决策</label><textarea id="discussion-question-${index}" maxlength="4000" rows="2" placeholder="仅讨论该决策当时的局面">${escape(discussionDrafts.get(record.id) || '')}</textarea>
-        <div class="discussion-compose-bar"><button id="discussion-send-${index}" ${discussionBusy || record.analysis.explanation?.status === 'pending' || !enabled || (provider !== 'chat' && workflow !== 'mortal-explain') ? 'disabled' : ''}>${discussionBusy === record.id ? '正在追问…' : '发送追问并保留讨论'}</button><button type="button" id="discussion-copy-${index}">复制建议</button></div>${!enabled || (provider !== 'chat' && workflow !== 'mortal-explain') ? '<p class="muted">追问需在模型设置中开启 LLM 接口。</p>' : ''}`}</article>`;
+        <div class="discussion-disclosures">
+        <details data-section="${escape(followupKey)}" class="discussion-followup" ${followupOpen ? 'open' : ''}><summary>追问该决策${record.chat.length ? `（${record.chat.length}）` : ''}</summary>
+        ${record.chat.length ? `<div class="discussion-chat">${record.chat.map(t => `<div class="discussion-turn"><p class="discussion-q"><strong>你：</strong>${escape(t.question)}</p><div class="discussion-a">${t.status === 'completed' ? resultHtml(t.response) : `<p class="muted">${escape(t.status === 'pending' ? '正在回答…' : t.error)}</p>`}</div></div>`).join('')}</div>` : ''}
+        <textarea id="discussion-question-${index}" aria-label="追问该决策" maxlength="4000" rows="2" placeholder="针对该局面追问…">${escape(discussionDrafts.get(record.id) || '')}</textarea>
+        <div class="discussion-compose-bar"><button id="discussion-send-${index}" ${discussionBusy || record.analysis.explanation?.status === 'pending' || !enabled || (provider !== 'chat' && workflow !== 'mortal-explain') ? 'disabled' : ''}>${discussionBusy === record.id ? '正在追问…' : '发送追问'}</button></div>${!enabled || (provider !== 'chat' && workflow !== 'mortal-explain') ? '<p class="muted">追问需在模型设置中开启 LLM 接口。</p>' : ''}</details>
+        <details data-section="${escape(detailKey)}" class="discussion-detail" ${detailsState[detailKey] ? 'open' : ''}><summary>详细依据与局面</summary><p class="analysis-meta muted">${escape(detailMeta)}</p>${resultHtml(a)}<details class="discussion-raw-snapshot"><summary>原始局面 JSON</summary><pre>${escape(JSON.stringify(record.snapshot, null, 2))}</pre></details></details>
+        </div>`}</article>`;
     };
-    return `<section class="decision-discussions${!cards.length && !navigatorRecords().length && !discussionError ? ' is-empty' : ''}" aria-label="决策讨论">${decisionNavigatorHtml(latest)}${cards.map(cardHtml).join('')}${discussionError ? `<p class="warn">${escape(discussionError)}</p>` : ''}</section>`;
+    return `<section class="decision-discussions${!cards.length && !hasDecisionNavigator(latest) && !discussionError ? ' is-empty' : ''}" aria-label="决策讨论">${decisionNavigatorHtml(latest)}${cards.map(cardHtml).join('')}${discussionError ? `<p class="warn">${escape(discussionError)}</p>` : ''}</section>`;
   }
   function toolsHistoryHtml() {
     const matches = discussionRecords.filter(r => (!historyAsked || r.chat.length) && discussionLabel(r, true).toLowerCase().includes(historyFilter.toLowerCase())).slice().reverse();
     return `<section class="tools-card" aria-label="整盘整理与历史">${reviewHtml()}
       <div class="tools-history-block"><div class="tools-history-actions"><button id="discussion-history">${historyOpen ? '收起决策历史' : '查询决策历史'}</button><button type="button" id="analysis-history" title="在牌局获取器中展开按小局保存的结算快照">整场结算记录</button></div>
-      ${historyOpen ? `<label>筛选对局 / 小局 / 巡目 / 事件<input id="discussion-filter" value="${escape(historyFilter)}" placeholder="例如：东1局 或 巡目 7"></label><label class="analysis-official-check"><input id="discussion-asked" type="checkbox" ${historyAsked ? 'checked' : ''}><span>仅有追问</span></label><p class="muted">共 ${matches.length} 条。折叠和移出面板均保留历史；空间不足时优先淘汰未提问的旧分析。</p>${matches.map((r,i) => `<p>${escape(discussionLabel(r, true))} · ${r.chat.length} 次追问 <button id="discussion-open-${i}">重新打开讨论</button></p>`).join('')}` : ''}</div></section>`;
+      ${historyOpen ? `<label>筛选对局 / 小局 / 巡目<input id="discussion-filter" value="${escape(historyFilter)}" placeholder="例如：东1局 或 第7巡"></label><label class="analysis-official-check"><input id="discussion-asked" type="checkbox" ${historyAsked ? 'checked' : ''}><span>仅有追问</span></label><p class="muted">共 ${matches.length} 条。折叠和移出面板均保留历史；空间不足时优先淘汰未提问的旧分析。</p>${matches.map((r,i) => `<p>${escape(discussionLabel(r, true))} · ${r.chat.length} 次追问 <button id="discussion-open-${i}">重新打开讨论</button></p>`).join('')}` : ''}</div></section>`;
   }
   function switchPanelPage(node, targetPage) {
     try { node?.dispatchEvent?.(new CustomEvent('mj-panel-page', { bubbles: true, detail: targetPage })); } catch (_) {}
@@ -176,7 +249,7 @@
   const isEnterSubmit = e => e?.isTrusted && e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.isComposing && e.keyCode !== 229;
   function wireDiscussions($, render) {
     wireReview($, render);
-    const latest = discussionRecords.find(r => r.id === (selectedDecisionId || currentDiscussionId));
+    const latest = activeDiscussionRecord();
     const cards = [...(latest ? [latest] : []), ...discussionRecords.filter(r => r.panel && r.id !== latest?.id).reverse()];
     const patch = async (r, value) => { try { await discussionCall({ type: 'discussion:patch', id: r.id, patch: value }); } catch (e) { discussionError = e.message; } render(); };
     cards.forEach((record, i) => {
@@ -194,13 +267,13 @@
           const lines = [
             `${discussionLabel(record)}`,
             `${decisionLabel(a)}${a.result?.decision?.tile ? ' · 建议打 ' + MJSnapshotContract.label(a.result.decision.tile) : ''}`,
-            joinReasons(a.result?.decision?.reasons),
-            a.explanation?.status === 'completed' ? `教学解读：${a.explanation.summary} ${joinReasons(a.explanation.reasons)}` : ''
+            normalizeReasonItems(a.result?.decision?.reasons).join('\n'),
+            a.explanation?.status === 'completed' ? `教学解读：${a.explanation.summary}${a.explanation.reasons?.length ? '\n' + normalizeReasonItems(a.explanation.reasons).join('\n') : ''}` : ''
           ].filter(Boolean).join('\n');
           try {
             await globalThis.navigator?.clipboard?.writeText(lines);
             copyBtn.textContent = '已复制';
-            setTimeout(() => { if (copyBtn) copyBtn.textContent = '复制建议'; }, 1400);
+            setTimeout(() => { if (copyBtn) copyBtn.textContent = '复制'; }, 1400);
           } catch (_) {}
         };
       }
@@ -331,7 +404,7 @@
         try {
           await discussionCall({ type: 'discussion:patch', id: record.id, patch: { panel: true, collapsed: false } });
           if (generation !== lifecycle) return;
-          selectedDecisionId = record.id; reviewError = ''; switchPanelPage(button, 'analysis'); render();
+          selectedDecisionId = record.id; detailsState['discussion-followup-' + record.id] = true; reviewError = ''; switchPanelPage(button, 'analysis'); render();
           $('discussion-question-0')?.focus?.({ preventScroll: false });
         } catch (error) { if (generation === lifecycle) { reviewError = error.message + ' 可点击“刷新留存记录”更新整理。'; render(); } }
       };
@@ -408,8 +481,11 @@
         focusTile = null; focusExpanded = false;
       }
       const completed = { ...response, actualProvider, seatLabels, positionPhase: data.phase, fingerprint: captured, time: new Date().toLocaleTimeString('zh-CN'), position: capturedPosition };
+      latestCommittedId = id;
       if (automatic) result = completed; else globalResult = completed;
-      await saveDecision(data, capturedContext, requestedTask, completed, id, lifecycle);
+      busy = false; pendingFingerprint = '';
+      repaint?.();
+      await saveDecision(data, capturedContext, requestedTask, completed, id, lifecycle, automatic);
     } catch (e) { if (id === requestId) { if (automatic) failure = e.message; else globalFailure = e.message; } }
     finally { if (id === requestId) { busy = false; pendingFingerprint = ''; repaint?.(); } }
   }
@@ -530,7 +606,34 @@
   const face = t => /^(?:[0-9][mps]|[1-7]z)$/.test(t) ? `<img class="analysis-tile" src="${escape(tileBase + t + '.svg')}" alt="${escape(MJSnapshotContract.label(t))}" title="${escape(MJSnapshotContract.label(t))}">` : escape(t);
   const joinReasons = values => (values || []).map(value => String(value ?? '').trim().replace(/[；;]+$/u, '')).filter(Boolean)
     .reduce((text, value) => text ? text + (/[。！？!?.…][”’」』）)]?$/u.test(text) ? ' ' : '；') + value : value, '');
-  const reasons = values => escape(joinReasons(values));
+  const reasons = values => escape(joinReasons(values)).replace(/\r\n?|\n/g, '<br>');
+  function normalizeReasonItems(values) {
+    const items = [];
+    for (const raw of values || []) {
+      const text = String(raw ?? '').replace(/\r\n?/g, '\n').trim().replace(/[；;]+$/u, '');
+      if (!text) continue;
+      for (const block of text.split(/\n{2,}/).map(part => part.trim()).filter(Boolean)) {
+        if (!block.includes('\n') && block.length > 100) {
+          const sentences = block.match(/[^。！？]+[。！？][”’」』）)]?|[^。！？]+$/gu)?.map(s => s.trim()).filter(Boolean) || [block];
+          if (sentences.length > 1) {
+            items.push(...sentences);
+            continue;
+          }
+        }
+        items.push(block);
+      }
+    }
+    return items;
+  }
+  const stripLeadingBullet = text => text.replace(/^[-•·▪◦*]\s+/u, '');
+  const formatLines = text => escape(String(text ?? '').replace(/\r\n?/g, '\n').trim()).replace(/\n/g, '<br>');
+  function reasonsBlockHtml(values, fallback = '', listOnly = false) {
+    const items = normalizeReasonItems(values);
+    if (!items.length) return fallback ? `<div class="analysis-reasons"><p class="analysis-reason-lead">${formatLines(fallback)}</p></div>` : '';
+    if (listOnly) return `<ul class="analysis-reason-list">${items.map(item => `<li>${formatLines(stripLeadingBullet(item))}</li>`).join('')}</ul>`;
+    const [lead, ...rest] = items;
+    return `<div class="analysis-reasons"><p class="analysis-reason-lead">${formatLines(lead)}</p>${rest.length ? `<ul class="analysis-reason-list">${rest.map(item => `<li>${formatLines(stripLeadingBullet(item))}</li>`).join('')}</ul>` : ''}</div>`;
+  }
   const actionNames = { attack: '进攻', defend: '防守', fold: '弃和', unknown: '暂无法判断' };
   const riskNames = { safe: '对该家现物', low: '较低', medium: '中等', high: '较高', unknown: '未知' };
   const decisionLabel = response => response?.actualProvider === 'local' ? '本地分析' : response?.engine?.action?.type === 'hora' ? (response.engine.action.actor === response.engine.action.target ? '自摸' : '荣和') : ({ dahai: '弃牌', reach: '立直意向', none: '跳过响应', chi: '吃', pon: '碰', daiminkan: '大明杠', ankan: '暗杠', kakan: '加杠' })[response?.engine?.action?.type] || actionNames[response?.result?.decision?.action] || '暂无法判断';
@@ -556,7 +659,7 @@
     if (!r) return '';
     return `${explanationHtml(response)}${r.danger.length ? '<h4>逐对手危险牌</h4>' + r.danger.map(d => `<div class="analysis-card">${face(d.tile)}${d.opponents.map(o => `<p>${escape(response.seatLabels?.[o.seat] || ('座位 ' + o.seat))} · ${escape(riskNames[o.level])}：${reasons(o.reasons)}</p>`).join('')}</div>`).join('') : ''}
       ${r.efficiency.length ? '<h4>牌效率解释</h4>' + r.efficiency.map(e => `<div class="analysis-card">${face(e.tile)} ${reasons(e.reasons)}</div>`).join('') : ''}
-      <h4>建议</h4><p>${decisionHeading(response)} ${r.decision.tile ? face(r.decision.tile) : ''} ${reasons(r.decision.reasons)}</p>${engineActionHtml(response)}
+      <h4>建议</h4><div class="analysis-result-decision"><div class="analysis-result-decision-head"><strong>${decisionHeading(response)}</strong>${r.decision.tile ? face(r.decision.tile) : ''}</div>${reasonsBlockHtml(r.decision.reasons)}</div>${engineActionHtml(response)}
       ${r.limitations.length ? `<p class="warn">${reasons(r.limitations)}</p>` : ''}
       ${response.trace ? `<details data-section="trace"><summary>Agent 运行记录</summary><ol>${response.trace.events.map(event => `<li>${escape(event.tool)} · ${escape(event.status)} · ${escape(event.elapsedMs)} ms</li>`).join('')}</ol>${response.runtime ? `<p>${escape(response.runtime.name)} · ${escape(response.runtime.turns)} 次模型请求 · ${escape(response.runtime.toolCalls)} 次工具调用</p>` : ''}</details>` : ''}
       ${response.usage ? usageHtml(response) : ''}`;
@@ -631,6 +734,7 @@
       const completed = { ...message.analysis, actualProvider: capture.actualProvider, seatLabels: capture.seatLabels, positionPhase: capture.data.phase,
         fingerprint: capture.captured, time: new Date().toLocaleTimeString('zh-CN'), position: capture.capturedPosition, discussionRecord: message.record };
       capture.recordId = message.record.id;
+      latestCommittedId = capture.id;
       mergeDiscussion({ ...message.record, analysis: completed }); currentDiscussionId = message.record.id;
       if (capture.automatic) result = completed; else globalResult = completed;
       repaint?.(); return;
@@ -677,7 +781,7 @@
     onboardingSeen = readOnboardingSeen(); modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null;
     modeStatus = null; modeNotice = ''; modeSwitchBusy = false; lastSelfModeSwitchAt = 0;
     globalResult = null; globalFailure = ''; pendingAutomatic = false; questionDraft = '';
-    discussionRecords = []; currentDiscussionId = null; discussionLoaded = false; discussionBusy = null; discussionError = ''; discussionDrafts.clear(); historyOpen = false; selectedDecisionId = null;
+    discussionRecords = []; currentDiscussionId = null; latestCommittedId = 0; discussionLoaded = false; discussionBusy = null; discussionError = ''; discussionDrafts.clear(); historyOpen = false; selectedDecisionId = null;
     reviewOpen = false; reviewKey = ''; reviewError = '';
     reviewLimits = {}; reviewPlan = null;
     reviewWasEnded = false;
@@ -737,9 +841,11 @@
     try { const raw = snapshot(); if (preview) requestPreparation(raw); payload = preparation ? JSON.stringify(preparation, null, 2) : '正在整理当前局面数据…'; } catch (e) { error = e.message; }
     if (preview && preparationError) error = preparationError;
     const disclosure = (key, label, content) => `<details data-section="${key}" ${detailsState[key] ? 'open' : ''}><summary>${label}</summary>${content}</details>`;
-    const savedAutomatic = !!result && discussionRecords.some(record => record.analysis.fingerprint === result.fingerprint);
-    const savedGlobal = !!globalResult && discussionRecords.some(record => record.analysis.fingerprint === globalResult.fingerprint);
-    const r = savedAutomatic && (!selectedDecisionId || selectedDecisionId === currentDiscussionId) ? null : result?.result;
+    const activeDiscussion = activeDiscussionRecord();
+    const savedAutomatic = !!result && discussionRecords.some(record => (result.savedRecordId && record.id === result.savedRecordId) || record.analysis.fingerprint === result.fingerprint);
+    const savedGlobal = !!globalResult && discussionRecords.some(record => (globalResult.savedRecordId && record.id === globalResult.savedRecordId) || record.analysis.fingerprint === globalResult.fingerprint);
+    const hasSavedCard = !!(activeDiscussion || savedAutomatic || savedGlobal);
+    const r = savedAutomatic ? null : result?.result;
     const candidateTiles = [...new Set([...(r?.efficiency || []).map(e => e.tile), ...(r?.danger || []).map(d => d.tile)])].filter(t => t && t !== r?.decision?.tile).slice(0, 3);
     const hand = Array.isArray(current.selfHand) ? current.selfHand : [];
     const activeResult = live && !stale && !selectedDecisionId ? r : null;
@@ -762,16 +868,16 @@
     const roundLabel = current.round ? `${['东', '南', '西', '北'][current.round.wind] || '东'}${Number(current.round.index) + 1}局` : '等待开局';
     const previousPosition = result?.position;
     const previousLabel = previousPosition ? [previousPosition.round ? `${['东', '南', '西', '北'][previousPosition.round.wind] || '未知'}${previousPosition.round.index + 1}局` : '',
-      Number.isFinite(previousPosition.honba) ? `${previousPosition.honba}本场` : '', Number.isInteger(previousPosition.turn) ? `第${previousPosition.turn}巡` : '巡目未知',
-      Number.isInteger(previousPosition.lastStep) ? `事件 ${previousPosition.lastStep}` : ''].filter(Boolean).join(' · ') : '';
+      Number.isFinite(previousPosition.honba) ? `${previousPosition.honba}本场` : '', Number.isInteger(previousPosition.turn) ? `第${previousPosition.turn}巡` : '巡目未知'].filter(Boolean).join(' · ') : '';
     const selfLabel = Number.isInteger(current.selfSeat) ? current.seatLabels[current.selfSeat] : '';
     const replay = context?.mode === 'replay', recordCount = current.recordCount || 0, cursor = context?.cursor || 0;
+    const inLiveMatch = context?.mode === 'live' && !!current.round && current.matchEnded !== true && current.phase !== 'waiting';
     const modeControls = typeof current.onMode === 'function' ? `<div class="analysis-mode-bar"><span class="analysis-mode-label">数据源</span><div class="analysis-modes" role="group" aria-label="分析模式"><button id="analysis-mode-live" aria-pressed="${context?.mode === 'live'}">实时对局</button><button id="analysis-mode-replay" aria-pressed="${replay}">牌谱复盘</button></div></div>` : '';
     const replayControls = replay ? `<div class="analysis-replay">
-      ${recordCount ? `<div class="analysis-replay-heading"><label>复盘视角 <select id="analysis-replay-seat" aria-label="复盘视角"><option value="">请选择</option>${current.seatLabels.map((label, i) => `<option value="${i}">${escape(label)}</option>`).join('')}</select></label><span class="muted">事件 ${cursor} / ${recordCount}</span></div>
-      <input id="analysis-replay-cursor" aria-label="复盘事件游标" type="range" min="0" max="${recordCount}" value="${cursor}">
-      <div class="controls"><button id="analysis-replay-start">本局开局</button><button id="analysis-replay-prev" ${cursor <= 0 ? 'disabled' : ''}>上一事件</button><button id="analysis-replay-next" ${cursor >= recordCount ? 'disabled' : ''}>下一事件</button></div>
-      <p class="muted">按所选事件分析，游标需手动与游戏画面对齐。</p>` : '<p class="muted">请在雀魂中打开牌谱，载入后可选择视角和分析位置。</p>'}
+      ${recordCount ? `<div class="analysis-replay-heading"><label>复盘视角 <select id="analysis-replay-seat" aria-label="复盘视角"><option value="">请选择</option>${current.seatLabels.map((label, i) => `<option value="${i}">${escape(label)}</option>`).join('')}</select></label><span class="muted">进度 ${cursor} / ${recordCount}</span></div>
+      <input id="analysis-replay-cursor" aria-label="复盘进度游标" type="range" min="0" max="${recordCount}" value="${cursor}">
+      <div class="controls"><button id="analysis-replay-start">本局开局</button><button id="analysis-replay-prev" ${cursor <= 0 ? 'disabled' : ''}>上一步</button><button id="analysis-replay-next" ${cursor >= recordCount ? 'disabled' : ''}>下一步</button></div>
+      <p class="muted">按所选进度分析，游标需手动与游戏画面对齐。</p>` : '<p class="muted">请在雀魂中打开牌谱，载入后可选择视角和分析位置。</p>'}
       </div>` : '';
 
     const showModelPrompt = modelPromptNeeded && (!available || !enabled || !!modelPromptMessage);
@@ -796,7 +902,7 @@
     const previewOutputHtml = preview
       ? (error ? `<p class="${current.round ? 'warn' : 'muted'}">${escape(error)}</p>` : `<pre>${escape(payload)}</pre>`)
       : (error && current.round ? `<p class="warn">${escape(error)}</p>` : '');
-    const settings = `<div class="analysis-settings-actions"><button id="model-refresh" ${!available ? 'disabled' : ''}>刷新状态</button></div>${settingsError ? `<p class="warn analysis-settings-error" role="status">${escape(settingsError)}</p>` : ''}
+    const settings = `${inLiveMatch ? modeControls : ''}<div class="analysis-settings-actions"><button id="model-refresh" ${!available ? 'disabled' : ''}>刷新状态</button></div>${settingsError ? `<p class="warn analysis-settings-error" role="status">${escape(settingsError)}</p>` : ''}
       <div class="analysis-feature-head"><span>分析维度</span><button type="button" id="model-preset" ${preferences.danger && preferences.efficiency && preferences.strategy ? 'disabled' : ''}>全开</button></div>
       <div class="analysis-feature-group" role="group" aria-label="分析维度">
       ${[['danger', '危险牌提示'], ['efficiency', '手牌建议'], ['strategy', '攻守建议']].map(([key, label]) => `<label><input id="feature-${key}" type="checkbox" ${preferences[key] ? 'checked' : ''}> ${label}</label>`).join('')}
@@ -818,37 +924,41 @@
     const savedPosition = globalResult ? [globalResult.position.source === 'replay' ? '牌谱' : globalResult.position.source === 'live' ? '实时' : '历史',
       savedRound ? `${['东', '南', '西', '北'][savedRound.wind] || '东'}${savedRound.index + 1}局` : '',
       globalResult.seatLabels[globalResult.position.selfSeat] || '',
-      globalResult.position.source === 'replay' ? `事件 ${globalResult.position.cursor}` : '', globalResult.time].filter(Boolean).join(' · ') : '';
+      globalResult.time].filter(Boolean).join(' · ') : '';
     const canManualRun = !(busy || !!error || !preferencesLoaded || !liveAnalysisReady());
     const globalHtml = `<section class="analysis-global" aria-label="全局分析">
       ${provider === 'chat' && preferences.useModel ? `<label for="model-question">追问</label><div class="analysis-question-box"><textarea id="model-question" maxlength="4000" rows="2" placeholder="例如：为什么刚才建议打这张牌？">${escape(questionDraft)}</textarea><button type="button" id="model-question-send" ${!canManualRun || !questionDraft.trim() ? 'disabled' : ''}>发送</button></div>` : ''}
       <div class="analysis-actions"><button id="model-run" ${!canManualRun ? 'disabled' : ''}>${replay ? '分析所选局面' : '分析当前局面'}</button>${globalBusy ? '<button id="model-cancel">取消</button>' : ''}</div>
       ${globalResult && !savedGlobal ? `<p class="analysis-meta muted">${escape(savedPosition)} · ${escape(globalResult.model)}</p><div class="analysis-global-result">
-        <div class="analysis-decision"><span>${decisionHeading(globalResult)}</span>${globalResult.result.decision.tile ? face(globalResult.result.decision.tile) : ''}${engineActionHtml(globalResult)}<p>${escape(globalResult.result.decision.reasons?.[0] || '请展开分析依据。')}</p></div>
+        <div class="analysis-decision"><div class="analysis-decision-head"><span>${decisionHeading(globalResult)}</span>${globalResult.result.decision.tile ? face(globalResult.result.decision.tile) : ''}</div>${engineActionHtml(globalResult)}${reasonsBlockHtml(globalResult.result.decision.reasons, '请展开分析依据。')}</div>
         ${disclosure('global-details', '分析依据', `${resultHtml(globalResult)}${globalResult.position.hand.length ? `<div class="analysis-global-hand" aria-label="分析时手牌">${globalResult.position.hand.map(face).join('')}</div>` : ''}${localHtml(globalResult.localAnalysis, globalResult.positionPhase)}`)}</div>` : ''}
       ${failureHtml(globalFailure, 'global')}
       </section>`;
     const showLiveWarning = context?.mode === 'live' && !liveAnalysisReady() && (Boolean(current.round) || ['uncertain', 'recovering'].includes(context?.health?.state));
-    const headingText = result?.position?.round ? `${['东','南','西','北'][result.position.round.wind]}${result.position.round.index + 1}局 · 事件 ${result.discussionRecord?.context?.position ?? (result.position.source === 'replay' ? result.position.cursor : result.position.lastStep) ?? '未知'}` : current.round ? roundLabel : '';
+    const headingText = result?.position?.round ? `${['东','南','西','北'][result.position.round.wind]}${result.position.round.index + 1}局` : current.round ? roundLabel : '';
+    const showHeading = !!(headingText && (!hasSavedCard || r));
+    const riichiList = (current.riichiLabels || []).filter(Boolean);
+    const riichiHtml = riichiList.length
+      ? `<span class="analysis-riichi-group" role="status" aria-label="立直提示">${riichiList.map(label => `<span class="analysis-riichi"><span class="analysis-riichi-dot" aria-hidden="true"></span>${escape(label)}立直</span>`).join('')}</span>`
+      : '';
+    const busyHtml = busy ? `<p class="${live ? 'warn' : 'muted'}" role="status" aria-live="polite">${discussionBusy ? '正在回答该决策的追问，可继续对局。' : live ? '正在分析，可继续对局。' : '正在分析中…'}</p>` : '';
     const markup = `<section class="analysis" aria-label="模型分析">
       <div class="analysis-main-only">
-      ${modeControls}
+      ${inLiveMatch ? '' : modeControls}
       ${showLiveWarning ? `<p class="warn analysis-banner" role="status">${context?.health?.state === 'recovering' ? '正在同步局面，分析已暂停。' : '当前局面待确认，自动分析已暂停；已有建议仅供回看。'}</p>` : ''}
       ${context?.mode === 'live' && ['uncertain', 'recovering'].includes(context?.health?.state) ? `<p class="analysis-meta muted">${context.health.state === 'recovering' ? '请等待游戏同步完成，分析将在局面核对通过后恢复。' : '请先等待游戏自动重连。若游戏持续提示连接失败，请使用游戏内重连或刷新页面；恢复后会重新核对局面。'}</p>` : ''}
       ${context?.mode === 'live' && interruptedRound !== null && liveAnalysisReady() ? '<p class="analysis-meta muted" role="status">局面已重新确认。若游戏仍显示连接错误，请按游戏提示重连或刷新页面；插件无法关闭游戏弹窗。</p>' : ''}
       ${replayControls}${discussionHtml()}
-      ${headingText ? `<header class="analysis-heading"><strong>${escape(headingText)}${selfLabel ? ` · ${escape(selfLabel)}${replay ? '视角' : ''}` : ''}</strong></header>` : ''}
-      ${busy ? `<p class="${live ? 'warn' : 'muted'}" role="status" aria-live="polite">${discussionBusy ? '正在回答该决策的追问，可继续对局。' : live ? '正在分析，可继续对局。' : '正在分析中…'}</p>` : ''}
-      ${(current.riichiLabels || []).length ? `<p class="analysis-riichi">${replay ? '已立直' : '立直警戒'} · ${(current.riichiLabels || []).map(escape).join(' · ')}</p>` : ''}
+      ${showHeading ? `<header class="analysis-heading"><strong>${escape(headingText)}${selfLabel ? ` · ${escape(selfLabel)}${replay ? '视角' : ''}` : ''}</strong>${riichiHtml}</header>` : ''}
+      ${(!showHeading && riichiHtml) || busyHtml ? `<div class="analysis-status-strip">${!showHeading ? riichiHtml : ''}${busyHtml}</div>` : ''}
       <div class="analysis-main" role="status" aria-live="polite">
       ${stale && r ? `<p class="analysis-meta muted">上一份已完成建议 · ${escape(previousLabel)} · 旧结果，仅供回看；暂无当前可用建议。</p>` : ''}
-      ${stale && !r ? '<p class="warn analysis-stale">暂无当前可用建议；上方为上一份建议（非当前）。</p>' : ''}
-      ${stale && !busy ? '<p class="warn analysis-stale">局面或分析功能已变化，以下为旧结果，请重新分析。</p>' : ''}
-      ${r ? `<div class="analysis-decision"><span>${decisionHeading(result)}</span>${r.decision.tile ? face(r.decision.tile) : ''}${engineActionHtml(result)}<p>${escape(r.decision.reasons?.[0] || '请结合当前局面判断。')}</p></div>${explanationHtml(result)}${candidateHtml}` : busy || savedAutomatic ? '' : `<div class="analysis-empty"><strong>${!current.round ? '等待开局数据' : preferences.automatic ? '等待轮到你出牌' : '点击下方按钮开始分析'}</strong>${!current.round ? '<p class="muted">进入对局或打开牌谱后自动采集局面。</p>' : !hasFeatures() ? '<p class="muted">请在分析设置中开启至少一项维度。</p>' : preferences.useModel && !enabled ? '<p class="muted">请在模型设置中接入并开启模型。</p>' : ''}</div>`}
+      ${stale && !r && !activeDiscussion ? '<p class="warn analysis-stale">暂无当前可用建议</p>' : ''}
+      ${r ? `<div class="analysis-decision"><div class="analysis-decision-head"><span>${decisionHeading(result)}</span>${r.decision.tile ? face(r.decision.tile) : ''}</div>${engineActionHtml(result)}${reasonsBlockHtml(r.decision.reasons, '请结合当前局面判断。')}</div>${explanationHtml(result)}${candidateHtml}` : busy || hasSavedCard ? '' : `<div class="analysis-empty"><strong>${!current.round ? '等待开局数据' : preferences.automatic ? '等待轮到你出牌' : '点击下方按钮开始分析'}</strong>${!current.round ? '<p class="muted">进入对局或打开牌谱后自动采集局面。</p>' : !hasFeatures() ? '<p class="muted">请在分析设置中开启至少一项维度。</p>' : preferences.useModel && !enabled ? '<p class="muted">请在模型设置中接入并开启模型。</p>' : ''}</div>`}
       ${!replay && (current.phase === 'ended' || context?.mode === 'history') ? '<p class="muted">历史或结算局面 · 仅作复盘</p>' : ''}
       ${failureHtml(failure, 'automatic')}
       </div>
-      ${disclosure('reasons', '详细分析', `${handSection}${r ? `${resultHtml(result)}${localHtml(result.localAnalysis, result.positionPhase)}<p class="analysis-meta muted">${escape(result.model)} · ${escape(result.time)}${stale ? ' · 旧结果' : ' · 对应分析时快照'}</p>` : savedAutomatic ? '' : '<p class="muted">尚未生成分析结果。</p>'}`)}
+      ${disclosure('reasons', '详细分析', `${handSection}${r ? `${resultHtml(result)}${localHtml(result.localAnalysis, result.positionPhase)}<p class="analysis-meta muted">${escape(result.model)} · ${escape(result.time)}${stale ? ' · 旧结果' : ' · 对应分析时快照'}</p>` : hasSavedCard ? '' : '<p class="muted">尚未生成分析结果。</p>'}`)}
       ${globalHtml}
       <div class="analysis-switches" role="group" aria-label="快捷开关">
       <label><input id="model-auto" type="checkbox" ${preferences.automatic ? 'checked' : ''}> 自动分析</label>
@@ -868,7 +978,7 @@
       </section>`;
     // Native disclosure toggles already update the DOM; do not rebuild the form
     // on the next status update just to reflect the same open attribute.
-    const renderKey = markup.replace(/(<details data-section="[^"]+")\s*(?:open)?\s*>/g, '$1>');
+    const renderKey = markup.replace(/(<details\b[^>]*\bdata-section="[^"]+"[^>]*?)\s+\bopen\b([^>]*>)/g, '$1$2');
     if (rendered.get(container) !== renderKey) { container.innerHTML = markup; rendered.set(container, renderKey); }
     const $ = id => container.querySelector('#' + id);
     wireOfficial($, render);
@@ -895,7 +1005,7 @@
       $('analysis-replay-next').onclick = () => { if (cursor < recordCount) current.onCursor?.(cursor + 1); };
     }
     const section = container.querySelector('.analysis'); if (section) section.scrollTop = oldScroll;
-    for (const detail of container.querySelectorAll?.('details[data-section]') || []) { detail.open = !!detailsState[detail.dataset.section]; detail.ontoggle = () => { detailsState[detail.dataset.section] = detail.open; }; }
+    for (const detail of container.querySelectorAll?.('details[data-section]') || []) { if (detailsState[detail.dataset.section] !== undefined) detail.open = !!detailsState[detail.dataset.section]; detail.ontoggle = () => { detailsState[detail.dataset.section] = detail.open; }; }
     focusTiles.forEach((tile, index) => { $('model-candidate-' + index).onclick = () => { focusTile = tile; focusExpanded = false; render(); }; });
     focusResizeObserver?.disconnect(); focusResizeObserver = null;
     if (focusTile) {

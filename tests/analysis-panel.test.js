@@ -233,7 +233,8 @@ test('recorded decision selector distinguishes events, keeps live collection run
     p.state.lastStep = step; p.render();
     const run = p.element('model-run').onclick({ isTrusted: true }); await flush(); p.resolve(modelResult()); await run;
   }
-  assert.match(p.html(), /id="decision-position"[^]*事件 1[^]*事件 2/);
+  assert.match(p.html(), /id="decision-position"[^]*记录 1[^]*记录 2/);
+  assert.doesNotMatch(p.html(), /事件 \d+/);
   assert.doesNotMatch(p.html(), /id="decision-match"|id="decision-round"/);
   p.element('decision-position').onchange({ target: { value: '0' } });
   assert.match(p.html(), /历史决策/); assert.match(p.html(), /所选决策手牌/);
@@ -294,7 +295,7 @@ test('automatic pending and failed next-turn requests retain the completed card 
   for (const error of ['请求超时', '模型返回失败']) {
     p.state.lastStep++; p.render(); p.fireTimer(); await flush();
     assert.match(p.html(), /previous-completed-advice/);
-    assert.match(p.html(), /上一份已完成建议 · 东1局 · 0本场 · 巡目未知 · 事件 1 · 旧结果，仅供回看/);
+    assert.match(p.html(), /上一份已完成建议 · 东1局 · 0本场 · 巡目未知 · 旧结果，仅供回看/);
     assert.equal(p.hints.at(-1), null);
     p.resolve({ ok: false, error }); await flush();
     assert.match(p.html(), /previous-completed-advice/); assert.match(p.html(), new RegExp(error));
@@ -327,7 +328,7 @@ test('visible mode switch exposes replay navigation and preserves global analysi
   p.element('analysis-mode-replay').onclick();
   assert.equal(p.position.mode, 'replay');
   assert.match(p.html(), /id="analysis-mode-replay" aria-pressed="true"/);
-  assert.match(p.html(), /事件 1 \/ 3/); assert.match(p.html(), /分析所选局面/);
+  assert.match(p.html(), /进度 1 \/ 3/); assert.match(p.html(), /分析所选局面/);
   assert.match(globalSection(p), /测试结论/); assert.equal(p.hints.at(-1), null);
   p.element('analysis-replay-next').onclick(); assert.equal(p.position.cursor, 2);
   p.element('analysis-replay-prev').onclick(); assert.equal(p.position.cursor, 1);
@@ -347,7 +348,8 @@ test('global requests finish for their captured replay position after mode, repl
     change(p); p.resolve(modelResult()); await pending;
     assert.match(globalSection(p), /测试结论/); assert.doesNotMatch(p.html(), /正在分析…/);
     assert.equal(p.messages.some(m => m.type === 'model:cancel'), false);
-    assert.match(globalSection(p), /牌谱[^]*事件 1/);
+    assert.match(globalSection(p), /牌谱[^]*东1局/);
+    assert.doesNotMatch(globalSection(p), /事件 \d+/);
     assert.equal(p.hints.at(-1), null);
   }
 });
@@ -372,7 +374,9 @@ test('disclosures and scroll persist and utility entry points call supplied call
   p.state.lastStep++; p.render();
   assert.equal(p.details[0].open, true); assert.equal(p.section.scrollTop, 128);
   assert.equal(p.details[0].open, true);
-  assert.match(p.html(), /立直警戒 · 南家 · &lt;西家&gt;/);
+  assert.match(p.html(), /analysis-riichi-dot[^>]*><\/span>南家立直/);
+  assert.match(p.html(), /analysis-riichi-dot[^>]*><\/span>&lt;西家&gt;立直/);
+  assert.doesNotMatch(p.html(), /立直警戒/);
   for (const id of ['analysis-collector', 'analysis-history', 'analysis-calibrate']) p.element(id).onclick();
   assert.deepEqual(p.calls(), [1, 1, 1]);
   assert.equal(p.messages.some(m => m.type === 'model:analyze'), false);
@@ -842,13 +846,13 @@ test('a completed synchronization invalidates an earlier manual request even at 
   p.destroy();
 });
 
-test('live local result heading uses its captured step including zero', async () => {
+test('live local result heading shows captured round without exposing internal event numbers', async () => {
   for (const step of [13, 0]) {
     const p = panel({ manualTimers: true, preferences: { automatic: true, useModel: false } }); await flush();
     p.state.turn = p.state.selfSeat; p.state.lastStep = step;
     p.render(); p.fireTimer(); await flush();
-    assert.match(p.html(), new RegExp('analysis-heading[\\s\\S]*?事件 ' + step));
-    assert.doesNotMatch(p.html(), /事件 未知/);
+    assert.match(p.html(), /analysis-heading[\s\S]*?东1局/);
+    assert.doesNotMatch(p.html(), /事件 \d+|事件 未知/);
     p.destroy();
   }
 });
@@ -1260,4 +1264,231 @@ test('mjai failures and three-player games offer quick fallback to pure LLM, and
   assert.match(p.html(), /id="model-mode-mjai" aria-pressed="true"/);
   assert.match(p.html(), /最新分析/);
   p.destroy();
+});
+
+test('decision card hides redundant metadata, folds secondary tools, and preserves line breaks and bullet structure in advice', async () => {
+  const p = panel({ discussions: true, turnProgress: { status: 'known', source: 'events', bySeat: [3, 3, 3, 3], reason: null } });
+  await flush();
+  p.state.lastStep = 15;
+  p.render();
+
+  const first = p.element('model-run').onclick({ isTrusted: true });
+  await flush();
+  p.resolve({
+    ok: true,
+    model: 'deepseek-flash',
+    result: {
+      task: 'combined',
+      danger: [],
+      efficiency: [],
+      decision: {
+        action: 'attack',
+        tile: '1m',
+        reasons: [
+          '当前没有立直，优先以牌效率推进。\n保留二向听并兼顾听口。',
+          '1m 与 4z 同为二向听，进张上界并列。',
+          '- 保留高价值搭子，<script>bad</script> 不被解析。'
+        ]
+      },
+      limitations: []
+    }
+  });
+  await first;
+  await flush();
+
+  const html = p.html();
+  // Single live record hides the navigator completely and strips noisy boilerplate.
+  assert.doesNotMatch(html, /class="decision-navigator"|切换已记录分析|可回看所有已生成分析|固定在该决策时点|· combined/);
+  // Header stays concise (omits 0本场) while model/time live inside the collapsed detail disclosure.
+  const card = html.slice(html.indexOf('<article class="decision-discussion"'), html.indexOf('</article>'));
+  const cardHead = card.slice(0, card.indexOf('<div class="analysis-decision">'));
+  assert.match(cardHead, /最新分析 · 东1局 · 第3巡/);
+  assert.doesNotMatch(cardHead, /0本场|deepseek-flash/);
+  // Advice preserves line breaks (<br>) and separates supporting points into list items with HTML escaped.
+  const decisionBox = card.slice(card.indexOf('<div class="analysis-decision">'), card.indexOf('<div class="discussion-disclosures">'));
+  assert.match(decisionBox, /class="analysis-reason-lead">当前没有立直，优先以牌效率推进。<br>保留二向听并兼顾听口。<\/p>/);
+  assert.match(decisionBox, /<ul class="analysis-reason-list"><li>1m 与 4z 同为二向听，进张上界并列。<\/li><li>保留高价值搭子，&lt;script&gt;bad&lt;\/script&gt; 不被解析。<\/li><\/ul>/);
+  assert.doesNotMatch(decisionBox, /<script>/);
+  // Follow-up and full details start collapsed when no question has been asked.
+  assert.match(card, /<details data-section="discussion-followup-[^"]*" class="discussion-followup" >/);
+  assert.match(card, /<details data-section="discussion-detail-[^"]*" class="discussion-detail" >/);
+  assert.match(card, /class="discussion-raw-snapshot"/);
+
+  // Adding a second record reveals the compact single-row navigator with "回到当前" hidden until history is selected.
+  p.state.lastStep = 16;
+  p.render();
+  const second = p.element('model-run').onclick({ isTrusted: true });
+  await flush();
+  p.resolve(modelResult());
+  await second;
+  await flush();
+
+  const multiHtml = p.html();
+  const navSelect = multiHtml.slice(multiHtml.indexOf('id="decision-position"'), multiHtml.indexOf('</select>', multiHtml.indexOf('id="decision-position"')));
+  assert.match(multiHtml, /class="decision-navigator"/);
+  assert.match(navSelect, /第3巡 \(1\) · 打1万[^]*第3巡 \(2\) · 打1万/);
+  assert.doesNotMatch(navSelect, /事件|combined/);
+  assert.match(multiHtml, /id="decision-current" hidden>回到当前<\/button>/);
+
+  p.element('decision-position').onchange({ target: { value: '0' } });
+  assert.match(p.html(), /id="decision-current" >回到当前<\/button>/);
+  p.destroy();
+});
+
+test('data source mode bar stays folded in controls during a live match and returns at top outside play', async () => {
+  const p = panel();
+  await flush();
+  const splitControls = () => {
+    const html = p.html();
+    const idx = html.indexOf('data-section="controls"');
+    return { top: html.slice(0, idx), controls: html.slice(idx) };
+  };
+
+  // Active live match: mode bar is not shown at the top, folded inside controls.
+  let parts = splitControls();
+  assert.doesNotMatch(parts.top, /class="analysis-mode-bar"/);
+  assert.match(parts.controls, /class="analysis-mode-bar"/);
+
+  // Between rounds in the same match: still folded inside controls.
+  p.state.phase = 'ended';
+  p.render();
+  parts = splitControls();
+  assert.doesNotMatch(parts.top, /class="analysis-mode-bar"/);
+  assert.match(parts.controls, /class="analysis-mode-bar"/);
+
+  // After match ends: returns to top.
+  p.state.result = { gameEnded: true };
+  p.render();
+  parts = splitControls();
+  assert.match(parts.top, /class="analysis-mode-bar"/);
+  assert.doesNotMatch(parts.controls, /class="analysis-mode-bar"/);
+
+  // Lobby waiting state: shown at top.
+  p.state.result = null;
+  p.state.round = null;
+  p.state.phase = 'waiting';
+  p.render();
+  parts = splitControls();
+  assert.match(parts.top, /class="analysis-mode-bar"/);
+  assert.doesNotMatch(parts.controls, /class="analysis-mode-bar"/);
+
+  // Replay mode: shown at top.
+  p.state.round = { wind: 0, index: 0 };
+  p.state.phase = 'playing';
+  p.element('analysis-mode-replay').onclick();
+  parts = splitControls();
+  assert.match(parts.top, /class="analysis-mode-bar"/);
+  assert.doesNotMatch(parts.controls, /class="analysis-mode-bar"/);
+  p.destroy();
+});
+
+test('latest analysis stays visible after discarding (even during async save) and supports one-click prev/current switching', async () => {
+  let holdSave = false, releaseSave = null;
+  const storage = {
+    value: {},
+    async get() { return structuredClone(this.value); },
+    async set(v) {
+      if (holdSave) await new Promise(resolve => { releaseSave = resolve; });
+      this.value = structuredClone(v);
+    }
+  };
+  const p = automaticPanel({
+    discussions: true,
+    discussionStorage: storage,
+    analysisContext: () => ({ identity: { matchId: 'live-m1', roundStartId: 'r1' }, position: p.state.lastStep }),
+    turnProgress: { status: 'known', source: 'events', bySeat: [2, 2, 2, 2], reason: null }
+  });
+  p.position.contextIdentity = { matchId: 'live-m1', roundStartId: 'r1' };
+  await flush();
+
+  // First automatic analysis completes, and player discards while discussion:save is still pending.
+  p.state.turn = p.state.selfSeat;
+  p.state.lastStep = 10;
+  p.render();
+  p.fireTimer();
+  await flush();
+  holdSave = true;
+  const first = modelResult();
+  first.result.decision.reasons = ['第一份自动建议'];
+  p.resolve(first);
+  await flush();
+  // Player discards immediately while storage.set has not resolved yet.
+  p.state.lastStep = 11;
+  p.state.turn = 2;
+  p.state.selfHand = ['2m','3m','4m','5m','6m','7m','8m','9m','1s','2s','3s','4z','4z'];
+  p.render();
+  assert.match(p.html(), /第一份自动建议/);
+  assert.doesNotMatch(p.html(), /等待轮到你出牌/);
+
+  // Now storage save finishes; analysis stays visible in the discussion card without disappearing.
+  holdSave = false;
+  releaseSave?.();
+  await flush();
+  await flush();
+
+  assert.match(p.html(), /第一份自动建议/);
+  assert.doesNotMatch(p.html(), /等待轮到你出牌/);
+  assert.doesNotMatch(p.html(), /id="decision-prev"/);
+
+  // Second automatic analysis completes on next turn -> "上一次" button appears while "回到当前" stays hidden.
+  p.state.turn = p.state.selfSeat;
+  p.state.lastStep = 15;
+  p.state.selfHand = ['1m','2m','3m','4m','5m','6m','7m','8m','9m','1s','2s','3s','4z','4z'];
+  p.state.turnProgress.bySeat = [3, 3, 3, 3];
+  p.render();
+  p.fireTimer();
+  await flush();
+  const second = modelResult();
+  second.result.decision.reasons = ['第二份自动建议'];
+  p.resolve(second);
+  await flush();
+  await flush();
+
+  // Player discards again -> latest analysis remains visible, no empty waiting state.
+  p.state.lastStep = 16;
+  p.state.turn = 2;
+  p.state.selfHand = ['2m','3m','4m','5m','6m','7m','8m','9m','1s','2s','3s','4z','4z'];
+  p.render();
+  assert.match(p.html(), /最新分析/);
+  assert.match(p.html(), /第二份自动建议/);
+  assert.doesNotMatch(p.html(), /等待轮到你出牌/);
+  assert.match(p.html(), /id="decision-prev"[^>]*>上一次<\/button>/);
+  assert.match(p.html(), /id="decision-current" hidden>回到当前<\/button>/);
+
+  // Click "上一次" -> switches to first analysis and reveals "回到当前" (and hides "上一次" at oldest).
+  p.element('decision-prev').onclick();
+  assert.match(p.html(), /历史决策/);
+  assert.match(p.html(), /第一份自动建议/);
+  assert.doesNotMatch(p.html(), /id="decision-prev"/);
+  assert.match(p.html(), /id="decision-current" >回到当前<\/button>/);
+
+  // Click "回到当前" -> returns to latest analysis and hides "回到当前".
+  p.element('decision-current').onclick();
+  assert.match(p.html(), /最新分析/);
+  assert.match(p.html(), /第二份自动建议/);
+  assert.match(p.html(), /id="decision-prev"[^>]*>上一次<\/button>/);
+  assert.match(p.html(), /id="decision-current" hidden>回到当前<\/button>/);
+  p.destroy();
+
+  // Remounting during the same live match restores the latest analysis of that match instead of showing waiting state.
+  const sameMatch = automaticPanel({ discussions: true, discussionStorage: storage });
+  sameMatch.position.contextIdentity = { matchId: 'live-m1', roundStartId: 'r2' };
+  sameMatch.state.turn = 2;
+  sameMatch.render();
+  await flush();
+  await flush();
+  assert.match(sameMatch.html(), /第二份自动建议/);
+  assert.doesNotMatch(sameMatch.html(), /等待轮到你出牌/);
+  sameMatch.destroy();
+
+  // A different match never resurrects the old match's analysis.
+  const newMatch = automaticPanel({ discussions: true, discussionStorage: storage });
+  newMatch.position.contextIdentity = { matchId: 'live-m2', roundStartId: 'r1' };
+  newMatch.state.turn = 2;
+  newMatch.render();
+  await flush();
+  await flush();
+  assert.doesNotMatch(newMatch.html(), /第二份自动建议/);
+  assert.match(newMatch.html(), /等待轮到你出牌/);
+  newMatch.destroy();
 });
