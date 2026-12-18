@@ -204,7 +204,7 @@ test('border and corner handles freely resize width and height, clamp bounds, pe
   assert.equal(f.host.dataset.customHeight, 'true');
 
   // Saved size survives reload.
-  const savedSize = JSON.parse(f.store.get('r-pos-size'));
+  const savedSize = JSON.parse(f.store.get('r-pos-size-v2'));
   assert.equal(savedSize.width, 460);
   assert.equal(savedSize.height, 520);
 
@@ -212,6 +212,7 @@ test('border and corner handles freely resize width and height, clamp bounds, pe
   f.handles.se.emit('dblclick', { preventDefault() {} });
   assert.equal(f.host.style.width, 'min(352px, calc(100vw - 16px))');
   assert.equal(f.host.style.height, 'auto');
+  assert.equal(f.host.style.maxHeight, 'min(68dvh, calc(100dvh - 16px))');
   assert.equal(f.host.dataset.customHeight, undefined);
   f.panel.destroy();
 
@@ -221,7 +222,7 @@ test('border and corner handles freely resize width and height, clamp bounds, pe
     innerHeight: 1000,
     stored: {
       'r-pos': JSON.stringify({ left: 1182, top: 20 }),
-      'r-pos-size': JSON.stringify({ width: 400, height: 600, ratios: null })
+      'r-pos-size-v2': JSON.stringify({ width: 400, height: 600, ratios: null })
     }
   });
   // Enable auto-scale (captures w=400/1600=0.25, h=600/1000=0.60, right-pinned).

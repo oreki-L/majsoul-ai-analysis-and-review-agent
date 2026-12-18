@@ -334,7 +334,7 @@ test('usage ring links daily budget limits and triggers low-balance alert badge 
   p.destroy();
 });
 
-test('usage ring popover supports inline budget and low-balance alert editing synced via model:update-budget', async () => {
+test('standalone rate-and-budget card displays outside folded controls and syncs budget/alert via model:update-budget', async () => {
   const p = mountPanel({
     balance: {
       ok: true,
@@ -352,18 +352,18 @@ test('usage ring popover supports inline budget and low-balance alert editing sy
   });
   await flush();
 
-  // Clicking the ring pins the popover and opens integrated rate-limit + budget/alert fields.
-  p.element('model-usage-trigger').onclick({ stopPropagation() {} });
-  await flush();
-  assert.match(p.html(), /analysis-usage-wrap is-pinned/);
-  assert.match(p.html(), /id="usage-settings-editor">/);
-  assert.match(p.html(), /id="model-from-turn"/);
-  assert.match(p.html(), /id="model-interval"/);
-  assert.match(p.html(), /id="model-limit"/);
-  assert.match(p.html(), /id="usage-budget-cost"/);
-  assert.match(p.html(), /id="usage-budget-tokens"/);
-  assert.match(p.html(), /id="usage-budget-alert"/);
-  assert.doesNotMatch(p.html(), /class="analysis-rate-card/);
+  // Standalone card renders directly before folded controls, without needing to click the usage ring.
+  const html = p.html();
+  const cardIdx = html.indexOf('id="analysis-rate-budget-card"');
+  const controlsIdx = html.indexOf('data-section="controls"');
+  assert.ok(cardIdx > 0 && controlsIdx > cardIdx);
+  assert.match(html, /id="model-from-turn"/);
+  assert.match(html, /id="model-interval"/);
+  assert.match(html, /id="model-limit"/);
+  assert.match(html, /id="usage-budget-cost"/);
+  assert.match(html, /id="usage-budget-tokens"/);
+  assert.match(html, /id="usage-budget-alert"/);
+  assert.doesNotMatch(html, /id="usage-budget-toggle"/);
 
   // Invalid negative input is rejected locally without sending message.
   p.element('usage-budget-alert').oninput({ target: { value: '-3' } });
@@ -385,10 +385,5 @@ test('usage ring popover supports inline budget and low-balance alert editing sy
   assert.match(p.html(), /今日预算：50% 已用（剩余 50%）/);
   assert.match(p.html(), /余额预警：剩余余额已低于阈值 CNY 5\.00/);
   assert.match(p.html(), /class="analysis-usage-badge"/);
-
-  // Clicking close unpins and hides editor.
-  p.element('usage-budget-close').onclick({ stopPropagation() {} });
-  assert.doesNotMatch(p.html(), /analysis-usage-wrap is-pinned/);
-  assert.match(p.html(), /id="usage-settings-editor" hidden>/);
   p.destroy();
 });

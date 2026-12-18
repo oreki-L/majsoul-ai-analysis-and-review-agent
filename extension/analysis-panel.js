@@ -21,14 +21,16 @@
   let sessionUsage = emptyUsageBucket(), roundUsage = emptyUsageBucket();
   let balanceState = { status: 'idle', data: null, error: '', loading: false, fetchedAt: 0 };
   let balanceRequestSeq = 0;
-  let usagePopoverPinned = false, usageBudgetEditing = false, usageBudgetSaving = false, usageBudgetError = '', usageBudgetSavedNote = '';
+  let usageBudgetSaving = false, usageBudgetError = '', usageBudgetSavedNote = '';
   let usageBudgetDraft = { dailyCost: '', dailyTokensW: '', lowBalanceAlert: '' };
+  let usageBudgetDirty = false;
   function syncUsageBudgetDraft() {
     usageBudgetDraft = {
       dailyCost: Number.isFinite(budgetStatus?.dailyCost) && budgetStatus.dailyCost > 0 ? String(budgetStatus.dailyCost) : '',
       dailyTokensW: Number.isFinite(budgetStatus?.dailyTokens) && budgetStatus.dailyTokens > 0 ? String(Math.round((budgetStatus.dailyTokens / 10000) * 1000) / 1000) : '',
       lowBalanceAlert: Number.isFinite(budgetStatus?.lowBalanceAlert) && budgetStatus.lowBalanceAlert > 0 ? String(budgetStatus.lowBalanceAlert) : '',
     };
+    usageBudgetDirty = false;
   }
   async function saveInlineBudget() {
     if (!available || usageBudgetSaving) return;
@@ -183,6 +185,7 @@
   let reviewLimits = {}, reviewPlan = null;
   let reviewWasEnded = false;
   const discussionDrafts = new Map();
+  const cardFocusTiles = new Map();
   const clone = value => JSON.parse(JSON.stringify(value));
   function mergeDiscussion(record) {
     if (!record?.id) return;
@@ -270,7 +273,7 @@
     if (value.status !== 'completed') {
       return `<p class="muted" role="status">${value.status === 'not-requested' ? '官方历史建议已导入；按需解释，不会自动逐手调用 LLM。' : value.status === 'pending' ? '建议已出，正在解释；可继续对局。' : '已有建议，解释未完成：' + (value.error || '请求中断，费用状态未知；不会自动重发。')}</p>`;
     }
-    const limitItems = normalizeReasonItems(value.limitations);
+    const limitItems = filterActionableLimitations(value.limitations);
     return `<div class="engine-explanation"><strong title="${escape([value.model, '基于可见事实，不是引擎内部思考'].filter(Boolean).join(' · '))}">教学解读</strong><p class="analysis-reason-lead">${formatLines(value.summary)}</p>${reasonsBlockHtml(value.reasons, '', true)}${limitItems.length ? `<p class="muted analysis-explanation-note">${limitItems.map(formatLines).join('<br>')}</p>` : ''}</div>`;
   }
   function discussionLabel(record, full = false) {
@@ -406,11 +409,30 @@
       const titleHint = isStaleCard ? '局面已变化，暂无当前可用建议' : discussionLabel(record);
       const reasonsCollapsed = !!record.collapsed;
       const toggleLabel = reasonsCollapsed ? '展开解释' : '折叠解释';
-      const modelName = decisionModelName(a);
       const showEngineAction = !reasonsCollapsed || (a.engine?.action?.type && a.engine.action.type !== 'dahai');
       const showExplanation = !reasonsCollapsed || (a.explanation && a.explanation.status !== 'completed');
-      return `<article class="decision-discussion${isStaleCard ? ' is-stale' : ''}" aria-label="${index === 0 && record === latest ? '最新决策讨论' : '保留的决策讨论'}"><header><div class="discussion-title"><strong${isStaleCard ? ' aria-label="暂无当前可用建议"' : ''} title="${escape(titleHint)}">${escape(compactTitle)}</strong>${showInlineNav ? inlineNavHtml : ''}</div>${record.panel ? `<div class="discussion-head-actions"><button type="button" id="discussion-remove-${index}" title="移出面板（仍保留在历史记录中）">移出</button></div>` : ''}</header>
-        ${selectedDecisionId === record.id ? `<p class="warn discussion-history-note">正在复盘历史决策（牌面提示已暂停）</p><div class="analysis-global-hand" aria-label="所选决策手牌">${(record.snapshot.selfHand || []).map(face).join('')}</div>` : ''}<div class="analysis-decision${reasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(a)}</span>${a.result.decision.tile ? face(a.result.decision.tile) : ''}<span class="analysis-decision-head-end">${modelName ? `<span class="analysis-decision-model" title="${escape(modelName)}">${escape(modelName)}</span>` : ''}<button type="button" id="discussion-collapse-${index}" class="decision-reasons-toggle" aria-expanded="${!reasonsCollapsed}" title="${toggleLabel}" aria-label="${toggleLabel}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${showEngineAction ? engineActionHtml(a) : ''}${reasonsCollapsed ? '' : reasonsBlockHtml(a.result.decision.reasons)}</div>
+      const isLiveFresh = record === latest && !selectedDecisionId && !isStaleCard;
+      const liveDotHtml = isLiveFresh ? '<span class="discussion-status-dot is-live" aria-hidden="true"></span>' : '';
+      const primaryTile = a.result?.decision?.tile || null;
+      const { candidates: allCandidates } = extractCandidates(a);
+      const alternatives = primaryTile ? allCandidates.filter(item => !item.isRecommended && item.meaningful).slice(0, 2) : [];
+      const activeFocus = cardFocusTiles.get(record.id);
+      const selectedAlt = alternatives.find(item => item.tile === activeFocus) || null;
+      const primaryTileHtml = primaryTile
+        ? (alternatives.length
+          ? `<button type="button" id="discussion-alt-${index}-primary" class="decision-tile-btn is-primary" aria-pressed="${!selectedAlt}" title="首选建议：打${escape(MJSnapshotContract.label(primaryTile))}" aria-label="查看首选建议${escape(MJSnapshotContract.label(primaryTile))}的理由">${face(primaryTile)}</button>`
+          : face(primaryTile))
+        : '';
+      const alternativesHtml = alternatives.length
+        ? `<span class="decision-alt-group" role="group" aria-label="备选出牌"><span class="decision-alt-label">备选</span>${alternatives.map((alt, altIndex) => `<button type="button" id="discussion-alt-${index}-${altIndex}" class="decision-tile-btn is-alt" data-alt-tile="${escape(alt.tile)}" aria-pressed="${selectedAlt?.tile === alt.tile}" title="点击查看备选：打${escape(MJSnapshotContract.label(alt.tile))}" aria-label="查看备选${escape(MJSnapshotContract.label(alt.tile))}的理由">${face(alt.tile)}</button>`).join('')}</span>`
+        : '';
+      const decisionBodyHtml = reasonsCollapsed
+        ? (a.engine?.action?.type && a.engine.action.type !== 'dahai' ? engineActionHtml(a) : '')
+        : selectedAlt
+          ? alternativeReasonHtml(a, selectedAlt)
+          : `${showEngineAction ? engineActionHtml(a) : ''}${reasonsBlockHtml(a.result.decision.reasons)}`;
+      return `<article class="decision-discussion${isStaleCard ? ' is-stale' : ''}" aria-label="${index === 0 && record === latest ? '最新决策讨论' : '保留的决策讨论'}"><header><div class="discussion-title">${liveDotHtml}<strong${isStaleCard ? ' aria-label="暂无当前可用建议"' : ''} title="${escape(titleHint)}">${escape(compactTitle)}</strong>${showInlineNav ? inlineNavHtml : ''}</div>${record.panel ? `<div class="discussion-head-actions"><button type="button" id="discussion-remove-${index}" title="移出面板（仍保留在历史记录中）">移出</button></div>` : ''}</header>
+        ${selectedDecisionId === record.id ? `<p class="warn discussion-history-note">正在复盘历史决策（牌面提示已暂停）</p><div class="analysis-global-hand" aria-label="所选决策手牌">${(record.snapshot.selfHand || []).map(face).join('')}</div>` : ''}<div class="analysis-decision${reasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(a)}</span>${primaryTileHtml}${alternativesHtml}<span class="analysis-decision-head-end"><button type="button" id="discussion-collapse-${index}" class="decision-reasons-toggle" aria-expanded="${!reasonsCollapsed}" title="${toggleLabel}" aria-label="${toggleLabel}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${decisionBodyHtml}</div>
         ${showExplanation ? explanationHtml(a) : ''}${['mortal-explain','official-mortal-review'].includes(a.workflow) && ['not-requested','failed','interrupted'].includes(a.explanation?.status) ? `<button id="explanation-retry-${index}" ${busy || !enabled ? 'disabled' : ''}>${a.explanation?.status === 'not-requested' ? '解释此决策（仅 LLM）' : '重试解释（仅 LLM）'}</button>` : ''}
         <div class="discussion-disclosures">
         <details data-section="${escape(followupKey)}" class="discussion-followup" ${followupOpen ? 'open' : ''}><summary>追问该决策${record.chat.length ? `（${record.chat.length}）` : ''}</summary>
@@ -440,6 +462,26 @@
     const patch = async (r, value) => { try { await discussionCall({ type: 'discussion:patch', id: r.id, patch: value }); } catch (e) { discussionError = e.message; } render(); };
     cards.forEach((record, i) => {
       $('discussion-collapse-' + i).onclick = () => patch(record, { collapsed: !record.collapsed });
+      const primaryTile = record.analysis?.result?.decision?.tile || null;
+      const alternatives = primaryTile
+        ? extractCandidates(record.analysis).candidates.filter(item => !item.isRecommended && item.meaningful).slice(0, 2)
+        : [];
+      const primaryBtn = $('discussion-alt-' + i + '-primary');
+      if (primaryBtn && alternatives.length) primaryBtn.onclick = () => {
+        cardFocusTiles.delete(record.id);
+        if (record.collapsed) return patch(record, { collapsed: false });
+        render();
+      };
+      alternatives.forEach((alt, altIndex) => {
+        const altBtn = $('discussion-alt-' + i + '-' + altIndex);
+        if (!altBtn) return;
+        altBtn.onclick = () => {
+          if (cardFocusTiles.get(record.id) === alt.tile && !record.collapsed) cardFocusTiles.delete(record.id);
+          else cardFocusTiles.set(record.id, alt.tile);
+          if (record.collapsed) return patch(record, { collapsed: false });
+          render();
+        };
+      });
       if (record.panel) $('discussion-remove-' + i).onclick = () => { if (record.id === currentDiscussionId) currentDiscussionId = null; if (record.id === selectedDecisionId) selectedDecisionId = null; return patch(record, { panel: false }); };
       if ($('explanation-retry-' + i)) $('explanation-retry-' + i).onclick = e => { if (e.isTrusted) return retryExplanation(record); };
       const qBox = $('discussion-question-' + i);
@@ -925,6 +967,12 @@
   }
   const stripLeadingBullet = text => text.replace(/^[-•·▪◦*]\s+/u, '');
   const formatLines = text => escape(String(text ?? '').replace(/\r\n?/g, '\n').trim()).replace(/\n/g, '<br>');
+  const isBoilerplateLimitation = text => {
+    const s = String(text ?? '').trim();
+    if (!s) return true;
+    return /(?:未见枚数上界|并非牌山剩余枚数|后续可达性|现物仅表示当前快照|筋仅参考两面|壁仅限制部分顺子|风险依据只覆盖现物|不代表绝对安全|未出现这些依据不等于安全|不核验役种|不等于已确认可以和牌|宝牌不能单独成役|未授权对手暗牌|推断对手手牌|引擎策略分值不是放铳概率|此结果仅供参考|不会自动执行动作|荣和\/自摸需同一步)/.test(s);
+  };
+  const filterActionableLimitations = values => normalizeReasonItems(values).filter(item => !isBoilerplateLimitation(item));
   function reasonsBlockHtml(values, fallback = '', listOnly = false) {
     const items = normalizeReasonItems(values);
     if (!items.length) return fallback ? `<div class="analysis-reasons"><p class="analysis-reason-lead">${formatLines(fallback)}</p></div>` : '';
@@ -936,18 +984,6 @@
   const riskNames = { safe: '对该家现物', low: '较低', medium: '中等', high: '较高', unknown: '未知' };
   const decisionLabel = response => response?.actualProvider === 'local' ? '本地分析' : response?.engine?.action?.type === 'hora' ? (response.engine.action.actor === response.engine.action.target ? '自摸' : '荣和') : ({ dahai: '弃牌', reach: '立直意向', none: '跳过响应', chi: '吃', pon: '碰', daiminkan: '大明杠', ankan: '暗杠', kakan: '加杠' })[response?.engine?.action?.type] || actionNames[response?.result?.decision?.action] || '暂无法判断';
   const decisionHeading = response => escape(decisionLabel(response)) + (response?.result?.decision?.tile ? ' · 建议打' : '');
-  const decisionModelName = response => {
-    if (!response) return '';
-    if (response.actualProvider === 'local' || response.model === '本地分析 · 未调用模型') return '纯规则';
-    const rawModel = String(response.model || '').trim();
-    const engineModel = String(response.engineIdentity?.model || '').trim();
-    const base = engineModel && engineModel !== 'mjai'
-      ? engineModel
-      : rawModel.replace(/^(?:mjai|官方报告)\s*·\s*/, '').trim();
-    const explainModel = String(response.explanation?.model || '').trim();
-    if (explainModel && base && explainModel !== base) return `${base} + ${explainModel}`;
-    return base || explainModel;
-  };
   function engineActionHtml(response) {
     const e = response?.engine, a = e?.action;
     if (!a) return '';
@@ -964,9 +1000,9 @@
     if (a.type === 'reach') details.push(e.followUp?.type === 'dahai' ? `已验证立直配套弃牌：${tile(e.followUp.pai)}` : '尚无已验证的立直配套弃牌，请勿据此选择弃牌。');
     return details.length ? `<div class="analysis-engine-action" aria-label="专业引擎动作详情">${details.map(detail => `<p class="muted">${detail}</p>`).join('')}</div>` : '';
   }
-  function resultHtml(response, { includeDecision = true, includeExplanation = true, rawSnapshot = null } = {}) {
-    const r = response.result;
-    if (!r) return '';
+  function extractCandidates(response) {
+    const r = response?.result;
+    if (!r) return { candidates: [], keyCandidates: [], hiddenCount: 0, hasFilteredOpponents: false };
     const shortSeat = seat => String(response.seatLabels?.[seat] || ('座位 ' + seat)).replace(/\s*·\s*座位\s*\d+$/, '').trim();
     const isNegativeRef = text => /(?:无|没有|暂无|未见|无法)[^。；;]*(?:筋|壁|现物|依据)/.test(text);
     const classifyOpponent = o => {
@@ -974,11 +1010,11 @@
       const joined = joinReasons(o.reasons);
       if (o.level === 'high') return { kind: 'high', priority: 5, tag: `⚠ ${seat}高危`, detail: joined ? `${seat}高危：${joined}` : '' };
       if (o.level === 'medium') return { kind: 'medium', priority: 4, tag: `⚠ ${seat}中危`, detail: joined ? `${seat}中危：${joined}` : '' };
-      if (o.level === 'safe') return { kind: 'safe', priority: 3, tag: `✓ ${seat}现物`, detail: '' };
-      if (o.level === 'low') return { kind: 'safe', priority: 2, tag: `${seat}低危`, detail: '' };
+      if (o.level === 'safe') return { kind: 'safe', priority: 3, tag: `✓ ${seat}现物`, detail: joined ? `${seat}现物：${joined}` : '' };
+      if (o.level === 'low') return { kind: 'safe', priority: 2, tag: `${seat}低危`, detail: joined ? `${seat}低危：${joined}` : '' };
       if (joined && !isNegativeRef(joined)) {
-        if (/筋/.test(joined)) return { kind: 'hint', priority: 1, tag: `${seat}筋参考`, detail: '' };
-        if (/壁/.test(joined)) return { kind: 'hint', priority: 1, tag: `${seat}壁参考`, detail: '' };
+        if (/筋/.test(joined)) return { kind: 'hint', priority: 1, tag: `${seat}筋参考`, detail: `${seat}：${joined}` };
+        if (/壁/.test(joined)) return { kind: 'hint', priority: 1, tag: `${seat}壁参考`, detail: `${seat}：${joined}` };
       }
       return null;
     };
@@ -1001,13 +1037,42 @@
       const hasSafe = signals.some(s => s.kind === 'safe');
       const score = (isRecommended ? 1000 : 0) + (hasHigh ? 40 : 0) + (effReasons.length ? 30 : 0) + (hasSafe ? 25 : 0) + (signals.length ? 10 : 0);
       return { tile, order, isRecommended, effReasons, dangerEntry, signals, score, meaningful: isRecommended || effReasons.length > 0 || signals.length > 0 };
-    });
-    const keyCandidates = candidates
-      .filter(item => item.meaningful)
-      .sort((a, b) => b.score - a.score || a.order - b.order)
-      .slice(0, 3);
+    }).sort((a, b) => b.score - a.score || a.order - b.order);
+    const keyCandidates = candidates.filter(item => item.meaningful).slice(0, 3);
     const hiddenCount = Math.max(0, candidates.length - keyCandidates.length);
     const hasFilteredOpponents = candidates.some(item => (item.dangerEntry?.opponents?.length || 0) > item.signals.length);
+    return { candidates, keyCandidates, hiddenCount, hasFilteredOpponents };
+  }
+  function alternativeReasonHtml(response, alt) {
+    const label = MJSnapshotContract.label(alt.tile);
+    const badges = alt.signals.length
+      ? alt.signals.map(s => `<span class="analysis-risk-pill is-${s.kind}">${escape(s.tag)}</span>`).join('')
+      : (alt.dangerEntry ? '<span class="analysis-risk-pill is-neutral">无现物/高危依据</span>' : '');
+    const items = [];
+    const pushUnique = text => {
+      const clean = String(text ?? '').trim();
+      if (clean && !items.includes(clean)) items.push(clean);
+    };
+    for (const text of alt.effReasons) pushUnique(text);
+    const decisionMention = (response.result?.decision?.reasons || []).filter(text => {
+      const s = String(text || '');
+      return s.includes(alt.tile) || (label && label.length > 1 && s.includes(label));
+    });
+    for (const text of decisionMention) pushUnique(text);
+    for (const s of alt.signals) {
+      if ((s.kind === 'high' || s.kind === 'medium') && s.detail) pushUnique(s.detail);
+    }
+    if (!items.length) {
+      for (const s of alt.signals) {
+        if (s.detail) pushUnique(s.detail);
+      }
+    }
+    return `<div class="analysis-reasons analysis-alt-reasons"><div class="analysis-alt-head"><span class="analysis-evidence-role">备选 · 打${escape(label)}</span><div class="analysis-evidence-tags">${badges}</div></div>${reasonsBlockHtml(items, '暂无该备选牌的额外说明。', false)}</div>`;
+  }
+  function resultHtml(response, { includeDecision = true, includeExplanation = true, rawSnapshot = null } = {}) {
+    const r = response.result;
+    if (!r) return '';
+    const { candidates, keyCandidates, hiddenCount, hasFilteredOpponents } = extractCandidates(response);
     const candidateCardHtml = item => {
       const roleTag = `<span class="analysis-evidence-role${item.isRecommended ? ' is-recommended' : ''}">${item.isRecommended ? '推荐' : '备选'}</span>`;
       const badges = item.signals.length
@@ -1015,7 +1080,7 @@
         : (item.dangerEntry ? '<span class="analysis-risk-pill is-neutral">无现物/高危依据</span>' : '');
       const notes = [
         ...item.effReasons.map(text => `<p class="analysis-evidence-text">${reasons([text])}</p>`),
-        ...item.signals.filter(s => s.detail).map(s => `<p class="analysis-evidence-text is-risk">${escape(s.detail)}</p>`)
+        ...item.signals.filter(s => (s.kind === 'high' || s.kind === 'medium') && s.detail).map(s => `<p class="analysis-evidence-text is-risk">${escape(s.detail)}</p>`)
       ].join('');
       return `<div class="analysis-evidence-card${item.isRecommended ? ' is-recommended' : ''}"><div class="analysis-evidence-head">${face(item.tile)}${roleTag}<div class="analysis-evidence-tags">${badges}</div></div>${notes}</div>`;
     };
@@ -1044,8 +1109,9 @@
     const decisionBlock = includeDecision
       ? `<h4>建议</h4><div class="analysis-result-decision"><div class="analysis-result-decision-head"><strong>${decisionHeading(response)}</strong>${r.decision.tile ? face(r.decision.tile) : ''}</div>${reasonsBlockHtml(r.decision.reasons)}</div>${engineActionHtml(response)}`
       : '';
+    const actionableLimitations = filterActionableLimitations(r.limitations);
     return `${includeExplanation ? explanationHtml(response) : ''}${keySectionHtml}${decisionBlock}
-      ${r.limitations.length ? `<p class="warn analysis-evidence-limit">${reasons(r.limitations)}</p>` : ''}
+      ${actionableLimitations.length ? `<p class="warn analysis-evidence-limit">${reasons(actionableLimitations)}</p>` : ''}
       ${response.usage ? usageHtml(response) : ''}${moreHtml}`;
   }
   function usageHtml(response) {
@@ -1164,53 +1230,24 @@
       balanceHtml = `<p class="analysis-usage-note">悬停或点击刷新查询 ${escape(balanceProvider.label)} 剩余额度${lowBalanceThreshold !== null ? `（预警阈值 ${escape(lowBalanceThreshold)}）` : ''}</p>`;
     }
     const triggerLabel = `用量与剩余额度：${headline}${isLowBalance ? ' · 余额预警' : ''}`;
-    const rateControlsHtml = `<div class="analysis-usage-subhead"><strong>限制模型调用</strong>${!preferences.useModel ? '<span class="analysis-usage-note">未开启调用模型</span>' : ''}</div>
-        <div class="analysis-usage-form-grid${!preferences.useModel ? ' is-inactive' : ''}">
-          <label title="按自家出牌次数计巡，补牌不加巡；复盘仅手动分析。"><span>调用时机</span><select id="model-from-turn" ${!preferences.useModel ? 'disabled' : ''}><option value="1">每巡</option><option value="7">第 N 巡起</option></select></label>
-          ${preferences.modelFromTurn > 1 ? `<label><span>开始巡数</span><input id="model-turn-number" type="number" min="2" max="18" value="${preferences.modelFromTurn}" ${!preferences.useModel ? 'disabled' : ''}></label>` : ''}
-          <label><span>调用间隔（秒）</span><input id="model-interval" type="number" min="1" max="60" value="${preferences.interval}" ${!preferences.useModel ? 'disabled' : ''}></label>
-          <label class="${preferences.modelFromTurn > 1 ? '' : 'is-wide'}" title="仅限制自动调用，手动分析不受限。"><span>每局调用上限</span><span class="analysis-usage-limit-row"><input id="model-limit" type="number" min="1" max="100" value="${preferences.limit}" ${!preferences.useModel ? 'disabled' : ''}><span class="analysis-usage-note">已用 ${autoCalls} 次</span></span></label>
-        </div>
-        ${preferences.modelFromTurn > 1 ? '<p class="analysis-usage-note">未达指定巡数或巡目未知时，仅本地分析。</p>' : ''}`;
-    const budgetInputsHtml = available ? `<div class="analysis-usage-subhead analysis-usage-subhead-gap"><strong>每日预算与余额预警</strong></div>
-        <div class="analysis-usage-form-grid">
-          <label><span>每日费用上限${budgetCur ? ` (${escape(budgetCur)})` : ''}</span><input type="number" id="usage-budget-cost" min="0" step="any" placeholder="${budgetStatus?.pricingReady === false ? '需先配单价' : '不限'}" value="${escape(usageBudgetDraft.dailyCost)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
-          <label><span>每日 Token（万）</span><input type="number" id="usage-budget-tokens" min="0" step="any" placeholder="不限" value="${escape(usageBudgetDraft.dailyTokensW)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
-          <label class="is-wide"><span>余额预警阈值${balanceProvider ? ` (${escape(balanceProvider.label)})` : '（仅白名单供应商）'}</span><input type="number" id="usage-budget-alert" min="0" step="any" placeholder="不预警，如 5" value="${escape(usageBudgetDraft.lowBalanceAlert)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
-        </div>
-        ${usageBudgetError ? `<p class="analysis-usage-warn">${escape(usageBudgetError)}</p>` : ''}
-        ${usageBudgetSavedNote ? `<p class="analysis-usage-ok">${escape(usageBudgetSavedNote)}</p>` : ''}` : '';
-    const editorActionsHtml = `<div class="analysis-usage-form-actions">
-          ${available ? `<button type="button" id="usage-budget-save" class="analysis-usage-save" ${usageBudgetSaving ? 'disabled' : ''}>${usageBudgetSaving ? '保存中…' : '保存预算'}</button>` : ''}
-          <button type="button" id="usage-budget-close" class="analysis-usage-refresh">收起</button>
-        </div>`;
-    const budgetFormHtml = `<div class="analysis-usage-section analysis-usage-editor" id="usage-settings-editor"${usageBudgetEditing ? '' : ' hidden'}>
-        ${rateControlsHtml}
-        ${budgetInputsHtml}
-        ${editorActionsHtml}
-      </div>`;
-    return `<span class="analysis-usage-wrap${usagePopoverPinned ? ' is-pinned' : ''}" id="model-usage-wrap">
-      <button type="button" id="model-usage-trigger" class="analysis-usage-trigger${isWarn ? ' is-warn' : ''}" aria-label="${escape(triggerLabel)}" aria-expanded="${usagePopoverPinned}" aria-describedby="model-usage-popover">
+    return `<span class="analysis-usage-wrap" id="model-usage-wrap">
+      <button type="button" id="model-usage-trigger" class="analysis-usage-trigger${isWarn ? ' is-warn' : ''}" aria-label="${escape(triggerLabel)}" aria-describedby="model-usage-popover">
         <svg class="analysis-usage-ring" width="18" height="18" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
           <circle class="analysis-usage-track" cx="11" cy="11" r="${radius}" fill="none" stroke-width="2.4"/>
           <circle class="analysis-usage-arc" cx="11" cy="11" r="${radius}" fill="none" stroke-width="2.4" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" stroke-linecap="round" transform="rotate(-90 11 11)"/>
         </svg>
         ${hasAlertBadge ? '<span class="analysis-usage-badge" aria-hidden="true"></span>' : ''}
       </button>
-      <div class="analysis-usage-popover" id="model-usage-popover" role="${usagePopoverPinned ? 'dialog' : 'tooltip'}" aria-label="用量、调用限制与余额设置">
+      <div class="analysis-usage-popover" id="model-usage-popover" role="tooltip">
         <div class="analysis-usage-head">
           <span class="analysis-usage-title">${escape(headerModel)}</span>
-          <span class="analysis-usage-head-actions">
-            ${available && balanceProvider ? `<button type="button" id="model-balance-refresh" class="analysis-usage-refresh" ${balanceState.loading ? 'disabled' : ''}>${balanceState.loading ? '查询中…' : '刷新余额'}</button>` : ''}
-            <button type="button" id="usage-budget-toggle" class="analysis-usage-refresh">${usageBudgetEditing ? '完成' : '设置'}</button>
-          </span>
+          ${available && balanceProvider ? `<button type="button" id="model-balance-refresh" class="analysis-usage-refresh" ${balanceState.loading ? 'disabled' : ''}>${balanceState.loading ? '查询中…' : '刷新余额'}</button>` : ''}
         </div>
         <div class="analysis-usage-section">
           <strong class="analysis-usage-headline${dailyBudgetExceeded ? ' is-warn' : ''}">${escape(headline)}</strong>
           ${usageLines.map(line => `<p class="analysis-usage-sub">${escape(line)}</p>`).join('')}
         </div>
         <div class="analysis-usage-section analysis-usage-balance">${balanceHtml}</div>
-        ${budgetFormHtml}
       </div>
     </span>`;
   }
@@ -1257,7 +1294,7 @@
       if (nextBalanceProvider?.provider !== balanceProvider?.provider) resetBalanceState();
       balanceProvider = nextBalanceProvider;
       budgetStatus = status?.budgetStatus && typeof status.budgetStatus === 'object' ? { ...status.budgetStatus } : null;
-      if (!usageBudgetEditing) syncUsageBudgetDraft();
+      if (!usageBudgetDirty) syncUsageBudgetDraft();
       if (enabled !== !!status?.enabled || provider !== nextProvider) { result = null; preparationKey = ''; preparation = null; }
       if (!preferencesLoaded) { preferences = { ...defaults(), ...status?.preferences }; preferencesLoaded = true; task = selectedTask(); }
       provider = nextProvider;
@@ -1304,8 +1341,8 @@
     modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null; modeSwitchBusy = false; lastSelfModeSwitchAt = 0;
     lastAutoKey = ''; preparationKey = ''; preparation = null; preparationError = ''; preparationBusy = false;
     officialReport = null; officialError = '';
-    hooks.onHints?.(null); globalResult = null; discussionRecords = []; currentDiscussionId = null; selectedDecisionId = null; discussionLoaded = false;
-    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; budgetStatus = null; usagePopoverPinned = false; usageBudgetEditing = false; usageBudgetError = ''; usageBudgetSavedNote = ''; resetBalanceState();
+    hooks.onHints?.(null); globalResult = null; discussionRecords = []; currentDiscussionId = null; selectedDecisionId = null; discussionLoaded = false; cardFocusTiles.clear();
+    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; budgetStatus = null; usageBudgetDirty = false; usageBudgetError = ''; usageBudgetSavedNote = ''; resetBalanceState();
     // Block requests using the previous configuration while status is refreshed.
     enabled = false;
     refresh(); repaint?.();
@@ -1332,9 +1369,9 @@
     connected = false; enabled = false; busy = false; result = null; failure = ''; settingsError = ''; connectionError = ''; preview = false; provider = 'chat'; workflow = 'llm'; interruptedRound = null;
     onboardingSeen = readOnboardingSeen(); modelPromptNeeded = false; modelPromptMessage = ''; modelPromptTab = null;
     modeStatus = null; modeNotice = ''; modeSwitchBusy = false; lastSelfModeSwitchAt = 0;
-    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; budgetStatus = null; usagePopoverPinned = false; usageBudgetEditing = false; usageBudgetSaving = false; usageBudgetError = ''; usageBudgetSavedNote = ''; usageBudgetDraft = { dailyCost: '', dailyTokensW: '', lowBalanceAlert: '' }; sessionUsage = emptyUsageBucket(); roundUsage = emptyUsageBucket(); resetBalanceState();
+    activeModelName = ''; chatModelName = ''; availableModels = []; modelListBusy = false; balanceProvider = null; budgetStatus = null; usageBudgetDirty = false; usageBudgetSaving = false; usageBudgetError = ''; usageBudgetSavedNote = ''; usageBudgetDraft = { dailyCost: '', dailyTokensW: '', lowBalanceAlert: '' }; sessionUsage = emptyUsageBucket(); roundUsage = emptyUsageBucket(); resetBalanceState();
     globalResult = null; globalFailure = ''; pendingAutomatic = false; questionDraft = '';
-    discussionRecords = []; currentDiscussionId = null; latestCommittedId = 0; discussionLoaded = false; discussionBusy = null; discussionError = ''; discussionDrafts.clear(); historyOpen = false; selectedDecisionId = null;
+    discussionRecords = []; currentDiscussionId = null; latestCommittedId = 0; discussionLoaded = false; discussionBusy = null; discussionError = ''; discussionDrafts.clear(); cardFocusTiles.clear(); historyOpen = false; selectedDecisionId = null;
     reviewOpen = false; reviewKey = ''; reviewError = '';
     reviewLimits = {}; reviewPlan = null;
     reviewWasEnded = false;
@@ -1435,7 +1472,7 @@
     const selfLabel = Number.isInteger(current.selfSeat) ? current.seatLabels[current.selfSeat] : '';
     const replay = context?.mode === 'replay', recordCount = current.recordCount || 0, cursor = context?.cursor || 0;
     const inLiveMatch = context?.mode === 'live' && !!current.round && current.matchEnded !== true && current.phase !== 'waiting';
-    const modeControls = typeof current.onMode === 'function' ? `<div class="analysis-mode-bar"><span class="analysis-mode-label">数据源</span><div class="analysis-modes" role="group" aria-label="分析模式"><button id="analysis-mode-live" aria-pressed="${context?.mode === 'live'}">实时对局</button><button id="analysis-mode-replay" aria-pressed="${replay}">牌谱复盘</button></div></div>` : '';
+    const modeControls = typeof current.onMode === 'function' ? `<div class="analysis-mode-bar"><div class="analysis-modes" role="group" aria-label="切换模式"><button type="button" id="analysis-mode-live" aria-pressed="${context?.mode === 'live'}"><span class="analysis-mode-dot" aria-hidden="true"></span><span>实时对局</span></button><button type="button" id="analysis-mode-replay" aria-pressed="${replay}"><span class="analysis-mode-dot" aria-hidden="true"></span><span>牌谱复盘</span></button></div></div>` : '';
     const replayControls = replay ? `<div class="analysis-replay">
       ${recordCount ? `<div class="analysis-replay-heading"><label>复盘视角 <select id="analysis-replay-seat" aria-label="复盘视角"><option value="">请选择</option>${current.seatLabels.map((label, i) => `<option value="${i}">${escape(label)}</option>`).join('')}</select></label><span class="muted">进度 ${cursor} / ${recordCount}</span></div>
       <input id="analysis-replay-cursor" aria-label="复盘进度游标" type="range" min="0" max="${recordCount}" value="${cursor}">
@@ -1482,7 +1519,7 @@
       ${provider === 'chat' && preferences.useModel ? `<label for="model-question">追问</label><div class="analysis-question-box"><textarea id="model-question" maxlength="4000" rows="2" placeholder="例如：为什么刚才建议打这张牌？">${escape(questionDraft)}</textarea><button type="button" id="model-question-send" ${!canManualRun || !questionDraft.trim() ? 'disabled' : ''}>发送</button></div>` : ''}
       <div class="analysis-actions"><button id="model-run" ${!canManualRun ? 'disabled' : ''}>${replay ? '分析所选局面' : '分析当前局面'}</button>${globalBusy ? '<button id="model-cancel">取消</button>' : ''}</div>
       ${globalResult && !savedGlobal ? `<p class="analysis-meta muted">${escape(savedPosition)} · ${escape(globalResult.model)}</p><div class="analysis-global-result">
-        <div class="analysis-decision${globalReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(globalResult)}</span>${globalResult.result.decision.tile ? face(globalResult.result.decision.tile) : ''}<span class="analysis-decision-head-end">${decisionModelName(globalResult) ? `<span class="analysis-decision-model" title="${escape(decisionModelName(globalResult))}">${escape(decisionModelName(globalResult))}</span>` : ''}<button type="button" id="global-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!globalReasonsCollapsed}" title="${globalReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${globalReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${!globalReasonsCollapsed || (globalResult.engine?.action?.type && globalResult.engine.action.type !== 'dahai') ? engineActionHtml(globalResult) : ''}${globalReasonsCollapsed ? '' : reasonsBlockHtml(globalResult.result.decision.reasons, '请展开分析依据。')}</div>
+        <div class="analysis-decision${globalReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(globalResult)}</span>${globalResult.result.decision.tile ? face(globalResult.result.decision.tile) : ''}<span class="analysis-decision-head-end"><button type="button" id="global-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!globalReasonsCollapsed}" title="${globalReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${globalReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${!globalReasonsCollapsed || (globalResult.engine?.action?.type && globalResult.engine.action.type !== 'dahai') ? engineActionHtml(globalResult) : ''}${globalReasonsCollapsed ? '' : reasonsBlockHtml(globalResult.result.decision.reasons, '请展开分析依据。')}</div>
         ${disclosure('global-details', '分析依据', `${resultHtml(globalResult, { includeDecision: false, includeExplanation: false })}${globalResult.position.hand.length ? `<div class="analysis-global-hand" aria-label="分析时手牌">${globalResult.position.hand.map(face).join('')}</div>` : ''}${localHtml(globalResult.localAnalysis, globalResult.positionPhase)}`)}</div>` : ''}
       ${failureHtml(globalFailure, 'global')}
       </section>`;
@@ -1516,7 +1553,7 @@
       <div class="analysis-main" role="status" aria-live="polite">
       ${stale && r ? `<p class="analysis-meta muted">上一份已完成建议 · ${escape(previousLabel)} · 旧结果，仅供回看；暂无当前可用建议。</p>` : ''}
       ${stale && !r && !activeDiscussion ? '<p class="warn analysis-stale">暂无当前可用建议</p>' : ''}
-      ${r ? `<div class="analysis-decision${decisionReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(result)}</span>${r.decision.tile ? face(r.decision.tile) : ''}<span class="analysis-decision-head-end">${decisionModelName(result) ? `<span class="analysis-decision-model" title="${escape(decisionModelName(result))}">${escape(decisionModelName(result))}</span>` : ''}<button type="button" id="decision-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!decisionReasonsCollapsed}" title="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${!decisionReasonsCollapsed || (result.engine?.action?.type && result.engine.action.type !== 'dahai') ? engineActionHtml(result) : ''}${decisionReasonsCollapsed ? '' : reasonsBlockHtml(r.decision.reasons, '请结合当前局面判断。')}</div>${!decisionReasonsCollapsed || (result.explanation && result.explanation.status !== 'completed') ? explanationHtml(result) : ''}${candidateHtml}` : busy || hasSavedCard ? '' : `<div class="analysis-empty${showLiveWarning ? ' is-warning' : ''}"><div class="analysis-empty-head"><strong${showLiveWarning ? ' class="warn"' : ''}>${emptyTitle}</strong></div>${emptyDesc ? `<p class="muted">${emptyDesc}</p>` : ''}</div>`}
+      ${r ? `<div class="analysis-decision${decisionReasonsCollapsed ? ' is-reasons-collapsed' : ''}"><div class="analysis-decision-head"><span class="analysis-decision-label">${decisionHeading(result)}</span>${r.decision.tile ? face(r.decision.tile) : ''}<span class="analysis-decision-head-end"><button type="button" id="decision-reasons-toggle" class="decision-reasons-toggle" aria-expanded="${!decisionReasonsCollapsed}" title="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}" aria-label="${decisionReasonsCollapsed ? '展开解释' : '折叠解释'}"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 3.2L5 7.2L8 3.2Z"/></svg></button></span></div>${!decisionReasonsCollapsed || (result.engine?.action?.type && result.engine.action.type !== 'dahai') ? engineActionHtml(result) : ''}${decisionReasonsCollapsed ? '' : reasonsBlockHtml(r.decision.reasons, '请结合当前局面判断。')}</div>${!decisionReasonsCollapsed || (result.explanation && result.explanation.status !== 'completed') ? explanationHtml(result) : ''}${candidateHtml}` : busy || hasSavedCard ? '' : `<div class="analysis-empty${showLiveWarning ? ' is-warning' : ''}"><div class="analysis-empty-head"><strong${showLiveWarning ? ' class="warn"' : ''}>${emptyTitle}</strong></div>${emptyDesc ? `<p class="muted">${emptyDesc}</p>` : ''}</div>`}
       ${!replay && (current.phase === 'ended' || context?.mode === 'history') ? '<p class="muted">历史或结算局面 · 仅作复盘</p>' : ''}
       ${failureHtml(failure, 'automatic')}
       </div>
@@ -1524,11 +1561,11 @@
       ${globalHtml}
       <div class="analysis-switches" role="group" aria-label="快捷控制">
       <div class="analysis-engine-switches">
+      <label class="analysis-toggle-switch analysis-auto-toggle" title="轮到你出牌时自动分析"><input id="model-auto" type="checkbox" ${preferences.automatic ? 'checked' : ''}><span class="analysis-switch-track" aria-hidden="true"></span><span>自动</span></label>
       <label class="analysis-toggle-switch${modeSwitchBusy ? ' is-disabled' : ''}" title="开启大模型分析；同时开启「本地模型」时为本地定牌 + 大模型讲解；都关闭时默认纯规则"><input id="model-use-llm" type="checkbox" ${llmOn ? 'checked' : ''} ${modeSwitchBusy ? 'disabled' : ''}><span class="analysis-switch-track" aria-hidden="true"></span><span>调用模型</span></label>
       <label class="analysis-toggle-switch${modeSwitchBusy ? ' is-disabled' : ''}" title="开启本地麻将模型定牌（免费，仅四麻）；同时开启「调用模型」时附带大模型讲解；都关闭时默认纯规则"><input id="model-use-mortal" type="checkbox" ${mortalOn ? 'checked' : ''} ${modeSwitchBusy ? 'disabled' : ''}><span class="analysis-switch-track" aria-hidden="true"></span><span>本地模型(mortal)</span></label>
       </div>
       <div class="analysis-control-row">
-      <label class="analysis-toggle-switch analysis-auto-toggle" title="轮到你出牌时自动分析"><input id="model-auto" type="checkbox" ${preferences.automatic ? 'checked' : ''}><span class="analysis-switch-track" aria-hidden="true"></span><span>自动</span></label>
       ${modelBarHtml()}
       <span class="analysis-control-end">${usageRingHtml(currentModeValue)}<span class="analysis-model-config-wrap">${modelPromptHtml}<button type="button" id="model-settings" class="analysis-model-config${showOnboarding || showModelPrompt ? ' is-highlighted' : ''}" title="模型配置" aria-label="模型配置" ${!available ? 'disabled' : ''}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></span></span>
       </div>
@@ -1536,6 +1573,24 @@
       ${modeNoticesHtml}
       ${connectionError ? `<p class="warn analysis-settings-error analysis-connection-error" role="status">${escape(connectionError)}</p>` : ''}
       ${coachHtml}
+      <section class="analysis-rate-card${!preferences.useModel ? ' is-inactive' : ''}" id="analysis-rate-budget-card" aria-label="限制模型调用与预算预警">
+      <div class="analysis-rate-head"><strong>限制模型调用</strong>${!preferences.useModel ? '<span class="muted">未开启调用模型</span>' : ''}</div>
+      <div class="analysis-settings-grid">
+      <label title="按自家出牌次数计巡，补牌不加巡；复盘仅手动分析。"><span>调用时机</span><select id="model-from-turn" ${!preferences.useModel ? 'disabled' : ''}><option value="1">每巡</option><option value="7">第 N 巡起</option></select></label>
+      ${preferences.modelFromTurn > 1 ? `<label><span>开始巡数</span><input id="model-turn-number" type="number" min="2" max="18" value="${preferences.modelFromTurn}" ${!preferences.useModel ? 'disabled' : ''}></label>` : ''}
+      <label><span>调用间隔（秒）</span><input id="model-interval" type="number" min="1" max="60" value="${preferences.interval}" ${!preferences.useModel ? 'disabled' : ''}></label>
+      <label class="${preferences.modelFromTurn > 1 ? '' : 'is-wide'}" title="仅限制自动调用，手动分析不受限。"><span>每局调用上限</span><span class="limit-row"><input id="model-limit" type="number" min="1" max="100" value="${preferences.limit}" ${!preferences.useModel ? 'disabled' : ''}><span class="muted">已用 ${autoCalls} 次</span></span></label>
+      </div>
+      ${preferences.modelFromTurn > 1 ? '<p class="muted analysis-rate-note">未达指定巡数或巡目未知时，仅本地分析。</p>' : ''}
+      ${available ? `<div class="analysis-rate-divider"><strong>预算限制与余额预警</strong><button type="button" id="usage-budget-save" class="analysis-budget-save" ${usageBudgetSaving ? 'disabled' : ''}>${usageBudgetSaving ? '保存中…' : '保存'}</button></div>
+      <div class="analysis-settings-grid">
+      <label><span>每日费用上限${budgetStatus?.currency ? ` (${escape(budgetStatus.currency)})` : ''}</span><input type="number" id="usage-budget-cost" min="0" step="any" placeholder="${budgetStatus?.pricingReady === false ? '需先配单价' : '不限'}" value="${escape(usageBudgetDraft.dailyCost)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
+      <label><span>每日 Token（万）</span><input type="number" id="usage-budget-tokens" min="0" step="any" placeholder="不限" value="${escape(usageBudgetDraft.dailyTokensW)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
+      <label class="is-wide"><span>余额预警阈值${balanceProvider ? ` (${escape(balanceProvider.label)})` : '（仅白名单供应商）'}</span><input type="number" id="usage-budget-alert" min="0" step="any" placeholder="不预警，如 5" value="${escape(usageBudgetDraft.lowBalanceAlert)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
+      </div>
+      ${usageBudgetError ? `<p class="warn analysis-rate-note" role="status">${escape(usageBudgetError)}</p>` : ''}
+      ${usageBudgetSavedNote ? `<p class="analysis-budget-ok" role="status">${escape(usageBudgetSavedNote)}</p>` : ''}` : ''}
+      </section>
       ${disclosure('controls', '分析设置', settings)}
       <footer class="analysis-footer"><button id="analysis-collector">牌局获取器</button><button type="button" id="analysis-open-tools" class="analysis-tools-jump">工具与历史 →</button></footer>
       </div>
@@ -1613,53 +1668,10 @@
       usageWrap.onfocusin = triggerBalanceFetch;
     }
     if ($('model-balance-refresh')) $('model-balance-refresh').onclick = event => { event?.stopPropagation?.(); requestBalance(true); };
-    if ($('model-usage-trigger')) $('model-usage-trigger').onclick = event => {
-      event?.stopPropagation?.();
-      if (usagePopoverPinned) {
-        usagePopoverPinned = false;
-        usageBudgetEditing = false;
-        usageBudgetError = '';
-        usageBudgetSavedNote = '';
-      } else {
-        usagePopoverPinned = true;
-        usageBudgetEditing = true;
-        usageBudgetError = '';
-        usageBudgetSavedNote = '';
-        syncUsageBudgetDraft();
-        if (available && balanceProvider && !balanceState.loading && (balanceState.status === 'idle' || Date.now() - balanceState.fetchedAt >= BALANCE_CLIENT_TTL_MS)) {
-          requestBalance(false);
-        }
-      }
-      render();
-    };
-    if ($('usage-budget-toggle')) $('usage-budget-toggle').onclick = event => {
-      event?.stopPropagation?.();
-      if (usageBudgetEditing) {
-        usageBudgetEditing = false;
-        usagePopoverPinned = false;
-        usageBudgetError = '';
-        usageBudgetSavedNote = '';
-      } else {
-        usagePopoverPinned = true;
-        usageBudgetEditing = true;
-        usageBudgetError = '';
-        usageBudgetSavedNote = '';
-        syncUsageBudgetDraft();
-      }
-      render();
-    };
-    if ($('usage-budget-cost')) $('usage-budget-cost').oninput = e => { usageBudgetDraft.dailyCost = e.target.value; usageBudgetError = ''; usageBudgetSavedNote = ''; };
-    if ($('usage-budget-tokens')) $('usage-budget-tokens').oninput = e => { usageBudgetDraft.dailyTokensW = e.target.value; usageBudgetError = ''; usageBudgetSavedNote = ''; };
-    if ($('usage-budget-alert')) $('usage-budget-alert').oninput = e => { usageBudgetDraft.lowBalanceAlert = e.target.value; usageBudgetError = ''; usageBudgetSavedNote = ''; };
+    if ($('usage-budget-cost')) $('usage-budget-cost').oninput = e => { usageBudgetDraft.dailyCost = e.target.value; usageBudgetDirty = true; usageBudgetError = ''; usageBudgetSavedNote = ''; };
+    if ($('usage-budget-tokens')) $('usage-budget-tokens').oninput = e => { usageBudgetDraft.dailyTokensW = e.target.value; usageBudgetDirty = true; usageBudgetError = ''; usageBudgetSavedNote = ''; };
+    if ($('usage-budget-alert')) $('usage-budget-alert').oninput = e => { usageBudgetDraft.lowBalanceAlert = e.target.value; usageBudgetDirty = true; usageBudgetError = ''; usageBudgetSavedNote = ''; };
     if ($('usage-budget-save')) $('usage-budget-save').onclick = event => { event?.stopPropagation?.(); return saveInlineBudget(); };
-    if ($('usage-budget-close')) $('usage-budget-close').onclick = event => {
-      event?.stopPropagation?.();
-      usagePopoverPinned = false;
-      usageBudgetEditing = false;
-      usageBudgetError = '';
-      usageBudgetSavedNote = '';
-      render();
-    };
     if (available) hooks.settingsActions?.($('model-refresh'), error => { settingsError = error; render(); });
     $('model-refresh').onclick = refresh;
     for (const key of ['danger', 'efficiency', 'strategy']) $('feature-' + key).onchange = e => { if (e.isTrusted) { modeNotice = ''; changePreferences({ [key]: e.target.checked }); } };

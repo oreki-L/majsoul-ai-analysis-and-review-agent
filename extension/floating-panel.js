@@ -10,7 +10,7 @@
     const cleanup = [];
     const baseKey = options.positionKey || 'mj-panel';
     const widthKey = baseKey + '-wide';
-    const sizeKey = baseKey + '-size';
+    const sizeKey = baseKey + '-size-v2';
     const autoScaleKey = baseKey + '-autoscale';
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
     const maxBounds = () => ({
@@ -71,6 +71,7 @@
         delete host.dataset.customHeight;
         host.style.width = 'auto';
         host.style.height = 'auto';
+        host.style.maxHeight = 'none';
         return;
       }
       delete host.dataset.collapsed;
@@ -82,11 +83,13 @@
         if (Number.isFinite(ratios.h)) {
           const nextH = clamp(Math.round(ratios.h * innerHeight), minH, maxH);
           host.dataset.customHeight = 'true';
+          host.style.maxHeight = `calc(100dvh - ${MARGIN * 2}px)`;
           host.style.height = nextH + 'px';
           size.height = nextH;
         } else {
           delete host.dataset.customHeight;
           host.style.height = 'auto';
+          host.style.maxHeight = `min(68dvh, calc(100dvh - ${MARGIN * 2}px))`;
         }
         if (fromWindowResize && ready) {
           const rect = host.getBoundingClientRect();
@@ -106,10 +109,12 @@
       if (Number.isFinite(size.height)) {
         const h = clamp(Math.round(size.height), minH, maxH);
         host.dataset.customHeight = 'true';
+        host.style.maxHeight = `calc(100dvh - ${MARGIN * 2}px)`;
         host.style.height = `min(${h}px, calc(100dvh - ${MARGIN * 2}px))`;
       } else {
         delete host.dataset.customHeight;
         host.style.height = 'auto';
+        host.style.maxHeight = `min(68dvh, calc(100dvh - ${MARGIN * 2}px))`;
       }
     }
     function place(value = position) {
@@ -168,7 +173,7 @@
           }
         }
       } catch (_) {}
-      Object.assign(host.style, { position: 'fixed', inset: 'auto', right: '18px', top: '18px', height: 'auto', minHeight: '0', zIndex: '2147483646', margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible', visibility: 'hidden' });
+      Object.assign(host.style, { position: 'fixed', inset: 'auto', right: '18px', top: '18px', bottom: 'auto', height: 'auto', minHeight: '0', maxHeight: `min(68dvh, calc(100dvh - ${MARGIN * 2}px))`, zIndex: '2147483646', margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible', visibility: 'hidden' });
       applySize();
       shadow = host.attachShadow({ mode: 'open' });
       shadow.innerHTML = `<style>
@@ -338,7 +343,7 @@
             nextTop = resizing.bottom - nextH;
           }
           if (hasH) { size.width = nextW; host.style.width = nextW + 'px'; }
-          if (hasV) { size.height = nextH; host.dataset.customHeight = 'true'; host.style.height = nextH + 'px'; }
+          if (hasV) { size.height = nextH; host.dataset.customHeight = 'true'; host.style.maxHeight = `calc(100dvh - ${MARGIN * 2}px)`; host.style.height = nextH + 'px'; }
           position = {
             left: Math.max(MARGIN, Math.min(nextLeft, innerWidth - (hasH ? nextW : resizing.width) - MARGIN)),
             top: Math.max(MARGIN, Math.min(nextTop, innerHeight - (hasV ? nextH : resizing.height) - MARGIN))

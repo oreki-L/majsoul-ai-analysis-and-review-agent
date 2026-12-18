@@ -1144,7 +1144,7 @@ test('independent LLM and Mortal toggles cover all four modes, fall back to pure
   await flush();
 
   // Defaults: automatic ON, both 调用模型 and 本地模型(mortal) OFF (pure rules fallback).
-  assert.match(p.html(), /id="model-auto" type="checkbox" checked/);
+  assert.match(p.html(), /class="analysis-engine-switches"[\s\S]*id="model-auto" type="checkbox" checked[\s\S]*id="model-use-llm" type="checkbox"  >[\s\S]*id="model-use-mortal" type="checkbox"  >/);
   assert.match(p.html(), /id="model-use-llm" type="checkbox"  >[\s\S]*<span>调用模型<\/span>/);
   assert.match(p.html(), /id="model-use-mortal" type="checkbox"  >[\s\S]*<span>本地模型\(mortal\)<\/span>/);
   assert.doesNotMatch(p.html(), /id="model-quick-select"/);
@@ -1178,7 +1178,7 @@ test('independent LLM and Mortal toggles cover all four modes, fall back to pure
   assert.match(p.html(), /id="model-use-mortal" type="checkbox" checked/);
   assert.match(p.html(), /已自动开启「攻守建议」以配合本地 Mortal/);
   assert.match(p.html(), /id="feature-strategy" type="checkbox" checked/);
-  assert.match(p.html(), /id="model-auto" type="checkbox" checked/);
+  assert.match(p.html(), /class="analysis-engine-switches"[\s\S]*id="model-auto" type="checkbox" checked[\s\S]*id="model-use-llm" type="checkbox" checked[\s\S]*id="model-use-mortal" type="checkbox" checked/);
   assert.match(p.html(), /id="model-quick-select"/);
   assert.doesNotMatch(p.html(), /<label for="model-question">追问<\/label>/);
   assert.match(p.html(), /上次分析/);
@@ -1355,11 +1355,12 @@ test('decision card hides redundant metadata, folds secondary tools, and preserv
   // Header stays concise (omits round & honba by default) while model/time/round live inside collapsed detail.
   const card = html.slice(html.indexOf('<article class="decision-discussion"'), html.indexOf('</article>'));
   const cardHead = card.slice(0, card.indexOf('<div class="analysis-decision">'));
+  assert.match(cardHead, /class="discussion-status-dot is-live"/);
   assert.match(cardHead, />最新分析 · 第3巡<\/strong>/);
   assert.doesNotMatch(cardHead, />[^<]*(?:东1局|0本场|deepseek-flash)[^<]*<\/strong>/);
-  // Advice preserves line breaks (<br>) and separates supporting points into list items with HTML escaped, and shows static model name on the decision header.
+  // Advice preserves line breaks (<br>) and separates supporting points into list items with HTML escaped, without duplicating the model name shown in the control bar.
   const decisionBox = card.slice(card.indexOf('<div class="analysis-decision">'), card.indexOf('<div class="discussion-disclosures">'));
-  assert.match(decisionBox, /class="analysis-decision-model" title="deepseek-flash">deepseek-flash<\/span>/);
+  assert.doesNotMatch(decisionBox, /class="analysis-decision-model"|deepseek-flash/);
   assert.match(decisionBox, /class="analysis-reason-lead">当前没有立直，优先以牌效率推进。<br>保留二向听并兼顾听口。<\/p>/);
   assert.match(decisionBox, /<ul class="analysis-reason-list"><li>1m 与 4z 同为二向听，进张上界并列。<\/li><li>保留高价值搭子，&lt;script&gt;bad&lt;\/script&gt; 不被解析。<\/li><\/ul>/);
   assert.doesNotMatch(decisionBox, /<script>/);
@@ -1422,10 +1423,12 @@ test('data source mode bar stays folded in controls during a live match and retu
     return { top: html.slice(0, idx), controls: html.slice(idx) };
   };
 
-  // Active live match: mode bar is not shown at the top, folded inside controls.
+  // Active live match: mode bar is not shown at the top, folded inside controls, without developer "数据源" jargon.
   let parts = splitControls();
   assert.doesNotMatch(parts.top, /class="analysis-mode-bar"/);
   assert.match(parts.controls, /class="analysis-mode-bar"/);
+  assert.doesNotMatch(p.html(), /数据源/);
+  assert.match(parts.controls, /id="analysis-mode-live" aria-pressed="true"[\s\S]*实时对局[\s\S]*id="analysis-mode-replay" aria-pressed="false"[\s\S]*牌谱复盘/);
 
   // Between rounds in the same match: still folded inside controls.
   p.state.phase = 'ended';
@@ -1528,7 +1531,7 @@ test('latest analysis stays visible after discarding (even during async save) an
   p.state.selfHand = ['2m','3m','4m','5m','6m','7m','8m','9m','1s','2s','3s','4z','4z'];
   p.render();
   assert.match(p.html(), /上次分析/);
-  assert.doesNotMatch(p.html(), /最新分析|非当前/);
+  assert.doesNotMatch(p.html(), /最新分析|非当前|discussion-status-dot/);
   assert.match(p.html(), /第二份自动建议/);
   assert.doesNotMatch(p.html(), /等待轮到你出牌/);
   assert.match(p.html(), /id="decision-prev"[^>]*>前一条<\/button>/);
@@ -1650,13 +1653,13 @@ test('control bar model switcher lists discovered models, fetches models via ref
   assert.match(p.html(), /class="analysis-model-bar"[\s\S]*id="model-quick-select"[\s\S]*id="model-list-refresh"/);
   assert.match(p.html(), /<option value="deepseek-chat" selected>deepseek-chat<\/option><option value="deepseek-reasoner" >deepseek-reasoner<\/option>/);
 
-  // Trigger manual analysis so a decision card renders with the static model label while switcher stays in the control bar.
+  // Trigger manual analysis so a decision card renders cleanly without duplicating the model name already shown in the control bar.
   const run = p.element('model-run').onclick({ isTrusted: true });
   await flush();
   p.resolve({ ...modelResult(), model: 'deepseek-chat' });
   await run;
   await flush();
-  assert.match(p.html(), /class="analysis-decision-model" title="deepseek-chat">deepseek-chat<\/span>/);
+  assert.doesNotMatch(p.html(), /class="analysis-decision-model"/);
 
   // Clicking the refresh button calls model:list-models and populates the newly fetched model.
   await p.element('model-list-refresh').onclick({ isTrusted: true });
@@ -1699,7 +1702,13 @@ test('detail evidence aggregates key candidates up to top 3, filters unknown noi
         { tile: '4z', reasons: ['弃牌后仍为4向听，有效牌未见总数上界68。'] }
       ],
       decision: { action: 'attack', tile: '4z', reasons: ['优先推进手牌。'] },
-      limitations: []
+      limitations: [
+        '有效牌数均为未见枚数上界，并非牌山剩余枚数；同一摸牌路径的后续可达性没有完整搜索。',
+        '风险依据只覆盖现物、部分筋和壁；未出现这些依据不等于安全或确定高危，三家均尚未立直。',
+        '效率计算不核验役种、振听与计分；形状完成不等于已确认可以和牌或获得确定打点。',
+        '当前未授权对手暗牌，不能据此推断对手手牌或牌山。',
+        '尚未采集到对家的完整牌河，风险判断有限。'
+      ]
     }
   });
   await run;
@@ -1718,8 +1727,44 @@ test('detail evidence aggregates key candidates up to top 3, filters unknown noi
   assert.match(keyPart, /9m\.svg[\s\S]*备选[\s\S]*✓ 东家现物/);
   assert.match(keyPart, /5m\.svg[\s\S]*备选[\s\S]*✓ 西家现物[\s\S]*北家筋参考/);
   assert.doesNotMatch(keyPart, /7z\.svg|6p\.svg|无现物、筋或壁依据可比较|无充分风险比较依据/);
+  // Generic math/rule boilerplate limitations are stripped while genuine data-gap warnings stay visible.
+  assert.doesNotMatch(detail, /未见枚数上界，并非牌山剩余枚数|风险依据只覆盖现物|不核验役种、振听与计分|当前未授权对手暗牌/);
+  assert.match(keyPart, /class="warn analysis-evidence-limit">尚未采集到对家的完整牌河，风险判断有限。<\/p>/);
   // Secondary disclosure preserves full raw breakdown and raw snapshot JSON.
   assert.match(detail, /查看全部 5 张候选与调试信息/);
   assert.match(detail, /class="discussion-raw-snapshot"/);
+
+  // Main decision header renders up to 2 smaller alternative tile buttons on the same row after the recommended tile, without model name.
+  const headHtml = html.slice(html.indexOf('<div class="analysis-decision-head">'), html.indexOf('<div class="discussion-disclosures">'));
+  assert.doesNotMatch(headHtml, /class="analysis-decision-model"|deepseek-flash/);
+  assert.match(headHtml, /id="discussion-alt-0-primary" class="decision-tile-btn is-primary" aria-pressed="true"[\s\S]*4z\.svg/);
+  assert.match(headHtml, /class="decision-alt-group"[\s\S]*<span class="decision-alt-label">备选<\/span>[\s\S]*id="discussion-alt-0-0" class="decision-tile-btn is-alt" data-alt-tile="9m" aria-pressed="false"[\s\S]*id="discussion-alt-0-1" class="decision-tile-btn is-alt" data-alt-tile="5m" aria-pressed="false"/);
+  assert.match(headHtml, /优先推进手牌。/);
+
+  // Clicking an alternative tile swaps the explanation body to that alternative's risk badges and reasons.
+  p.element('discussion-alt-0-0').onclick();
+  await flush();
+  const alt0Box = p.html().slice(p.html().indexOf('<div class="analysis-decision-head">'), p.html().indexOf('<div class="discussion-disclosures">'));
+  assert.match(alt0Box, /id="discussion-alt-0-primary"[^>]*aria-pressed="false"/);
+  assert.match(alt0Box, /id="discussion-alt-0-0"[^>]*aria-pressed="true"/);
+  assert.match(alt0Box, /备选 · 打9万[\s\S]*✓ 东家现物[\s\S]*东家现物：下家牌河已有9m/);
+
+  // Clicking the primary tile returns to the primary recommendation reasons.
+  p.element('discussion-alt-0-primary').onclick();
+  await flush();
+  const backBox = p.html().slice(p.html().indexOf('<div class="analysis-decision-head">'), p.html().indexOf('<div class="discussion-disclosures">'));
+  assert.match(backBox, /id="discussion-alt-0-primary"[^>]*aria-pressed="true"/);
+  assert.match(backBox, /优先推进手牌。/);
+
+  // Clicking an alternative while explanations are collapsed expands the card and displays that alternative's reasons.
+  await p.element('discussion-collapse-0').onclick();
+  await flush();
+  assert.match(p.html(), /class="analysis-decision is-reasons-collapsed"/);
+  await p.element('discussion-alt-0-1').onclick();
+  await flush();
+  const alt1Box = p.html().slice(p.html().indexOf('<div class="analysis-decision-head">'), p.html().indexOf('<div class="discussion-disclosures">'));
+  assert.doesNotMatch(p.html(), /class="analysis-decision is-reasons-collapsed"/);
+  assert.match(alt1Box, /id="discussion-alt-0-1"[^>]*aria-pressed="true"/);
+  assert.match(alt1Box, /备选 · 打5万[\s\S]*✓ 西家现物[\s\S]*北家筋参考/);
   p.destroy();
 });
