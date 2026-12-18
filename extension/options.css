@@ -2221,3 +2221,224 @@ pre {
   font-size: 12.5px;
   color: var(--muted);
 }
+
+.usage-range-bar {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.usage-range-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease;
+}
+
+.usage-range-btn:hover {
+  color: var(--ink);
+}
+
+.usage-range-btn.is-active {
+  background: var(--surface, #fff);
+  border-color: var(--line);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+}
+
+.usage-viz-card {
+  grid-column: 1 / -1;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.usage-viz-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.usage-viz-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.usage-progress-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.usage-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.usage-stat-value.is-warn {
+  color: #dc2626;
+}
+
+.usage-progress-track {
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--line) 85%, transparent);
+  overflow: hidden;
+}
+
+.usage-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2563eb, #0ea5e9);
+  transition: width .25s ease;
+}
+
+.usage-progress-fill.is-warn {
+  background: linear-gradient(90deg, #f97316, #ef4444);
+}
+
+.usage-stack-bar {
+  display: flex;
+  height: 9px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--line) 80%, transparent);
+  gap: 1px;
+}
+
+.usage-stack-seg {
+  height: 100%;
+  min-width: 3px;
+}
+
+.usage-stack-seg.is-input,
+.usage-legend-dot.is-input {
+  background: #3b82f6;
+}
+
+.usage-stack-seg.is-cache,
+.usage-legend-dot.is-cache {
+  background: #10b981;
+}
+
+.usage-stack-seg.is-output,
+.usage-legend-dot.is-output {
+  background: #8b5cf6;
+}
+
+.usage-stack-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.usage-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+}
+
+.usage-legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.usage-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+  padding-top: 2px;
+}
+
+.usage-chart.is-dense {
+  gap: 2px;
+}
+
+.usage-chart.is-dense .usage-chart-bar-wrap {
+  padding: 0;
+}
+
+.usage-chart.is-dense .usage-chart-bar {
+  border-radius: 2px 2px 1px 1px;
+}
+
+.usage-chart.is-dense .usage-chart-day {
+  font-size: 9px;
+}
+
+.usage-chart-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.usage-chart-bar-wrap {
+  width: 100%;
+  height: 54px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 2px;
+}
+
+.usage-chart-bar {
+  width: 100%;
+  max-width: 22px;
+  border-radius: 4px 4px 2px 2px;
+  background: color-mix(in srgb, var(--line) 85%, transparent);
+  transition: height .25s ease, background-color .15s ease;
+}
+
+.usage-chart-bar.has-data {
+  background: #93c5fd;
+}
+
+.usage-chart-col.is-today .usage-chart-bar.has-data {
+  background: linear-gradient(180deg, #2563eb, #3b82f6);
+}
+
+.usage-chart-col:hover .usage-chart-bar.has-data {
+  filter: brightness(0.92);
+}
+
+.usage-chart-day {
+  font-size: 10px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.usage-chart-col.is-today .usage-chart-day {
+  color: var(--ink);
+  font-weight: 700;
+}

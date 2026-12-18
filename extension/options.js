@@ -658,6 +658,7 @@ function formatUsageCost(bucket) {
     return approxVal > 0 ? `≤ ${cur} ${formatted}` : `${cur} ${formatted}`;
   }).join(' · ');
 }
+let usageChartRange = '7d', lastUsageSummary = null;
 function emptyUsageBucket() {
   return { requests: 0, calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheHitRate: null, costByCurrency: {}, approxByCurrency: {} };
 }
@@ -703,10 +704,186 @@ function renderUsageDashboard(summary) {
     }
     return card;
   };
-  container.replaceChildren(
+  lastUsageSummary = summary;
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const setStyle = (node, prop, val) => { if (node?.style) node.style[prop] = val; };
+  const sumBuckets = list => {
+    const out = { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheHitRate: null, costByCurrency: {}, approxByCurrency: {} };
+    for (const item of list || []) {
+      out.requests += item.requests || 0;
+      out.inputTokens += item.inputTokens || 0;
+      out.outputTokens += item.outputTokens || 0;
+      out.cacheReadTokens += item.cacheReadTokens || 0;
+      for (const [c, v] of Object.entries(item.costByCurrency || {})) out.costByCurrency[c] = (out.costByCurrency[c] || 0) + v;
+      for (const [c, v] of Object.entries(item.approxByCurrency || {})) out.approxByCurrency[c] = (out.approxByCurrency[c] || 0) + v;
+    }
+    if (out.inputTokens > 0) out.cacheHitRate = Math.min(100, Math.round((out.cacheReadTokens / out.inputTokens) * 1000) / 10);
+    return out;
+  };
+  const views = [
+    ['7d', '7天'],
+    ['24h', '24小时'],
+    ['30d', '30天'],
+    ['runs', '最近决策']
+  ];
+  const switcher = el('div', 'usage-range-bar');
+  for (const [id, label] of views) {
+    const btn = el('button', `usage-range-btn${usageChartRange === id ? ' is-active' : ''}`, label);
+    btn.type = 'button';
+    btn.setAttribute?.('aria-pressed', usageChartRange === id ? 'true' : 'false');
+    btn.onclick = () => {
+      if (usageChartRange === id) return;
+      usageChartRange = id;
+      renderUsageDashboard(lastUsageSummary);
+    };
+    switcher.appendChild(btn);
+  }
+  const cards = [
+    switcher,
     buildCard('今日', summary?.todayKey || '', today),
     buildCard('近 90 天', days > 0 ? `${days} 天` : '累计', total)
-  );
+  ];
+  // 1. Optional today budget progress bar
+  const b = budgetFields();
+  const todayTokens = (today.inputTokens || 0) + (today.outputTokens || 0);
+  const priceCur = $('priceCurrency')?.value?.trim() || '';
+  const todayCost = priceCur ? ((today.costByCurrency?.[priceCur] || 0) + (today.approxByCurrency?.[priceCur] || 0)) : 0;
+  const budgetItems = [];
+  if (b?.dailyCost > 0 && priceCur) {
+    const pct = Math.min(100, Math.round((todayCost / b.dailyCost) * 100));
+    budgetItems.push({ label: `今日费用 (${priceCur} ${todayCost.toFixed(4)} / ${b.dailyCost})`, pct });
+  }
+  if (b?.dailyTokens > 0) {
+    const pct = Math.min(100, Math.round((todayTokens / b.dailyTokens) * 100));
+    budgetItems.push({ label: `今日 Token (${formatUsageTokens(todayTokens)} / ${formatUsageTokens(b.dailyTokens)})`, pct });
+  }
+  if (budgetItems.length) {
+    const budgetCard = el('div', 'usage-viz-card');
+    budgetCard.appendChild(el('div', 'usage-viz-title', '今日预算进度'));
+    for (const item of budgetItems) {
+      const row = el('div', 'usage-progress-item');
+      const head = el('div', 'usage-progress-head');
+      head.appendChild(el('span', 'usage-stat-label', item.label));
+      head.appendChild(el('span', `usage-stat-value${item.pct >= 80 ? ' is-warn' : ''}`, `${item.pct}%`));
+      const track = el('div', 'usage-progress-track');
+      const fill = el('div', `usage-progress-fill${item.pct >= 80 ? ' is-warn' : ''}`);
+      setStyle(fill, 'width', `${item.pct}%`);
+      track.appendChild(fill);
+      row.appendChild(head);
+      row.appendChild(track);
+      budgetCard.appendChild(row);
+    }
+    cards.push(budgetCard);
+  }
+  // Prepare series for selected dimension
+  let series = [], chartTitle = '近 7 天用量（按天）', dense = false;
+  if (usageChartRange === '24h') {
+    series = (Array.isArray(summary?.recent24Hours) ? summary.recent24Hours : []).map((h, i, arr) => ({
+      tick: i % 6 === 0 || i === arr.length - 1 ? h.hour.slice(0, 2) + '时' : '',
+      tooltip: `${h.label}\n请求：${h.requests || 0} 次\nToken：${formatUsageTokens((h.inputTokens || 0) + (h.outputTokens || 0))}\n估算费用：${formatUsageCost(h)}`,
+      highlight: i === arr.length - 1,
+      ...h
+    }));
+    chartTitle = '近 24 小时用量（按小时）';
+    dense = true;
+  } else if (usageChartRange === '30d') {
+    series = (Array.isArray(summary?.recent30Days) ? summary.recent30Days : []).map((d, i, arr) => ({
+      tick: i === 0 || i === 14 || i === arr.length - 1 ? String(d.date || '').slice(5) : '',
+      tooltip: `${d.date}\n请求：${d.requests || 0} 次\nToken：${formatUsageTokens((d.inputTokens || 0) + (d.outputTokens || 0))}\n估算费用：${formatUsageCost(d)}`,
+      highlight: d.date === summary?.todayKey,
+      ...d
+    }));
+    chartTitle = '近 30 天用量（按天）';
+    dense = true;
+  } else if (usageChartRange === 'runs') {
+    series = (Array.isArray(summary?.recentRuns) ? summary.recentRuns : []).map((r, i, arr) => ({
+      tick: i === 0 || i === arr.length - 1 || arr.length <= 6 ? r.time : '',
+      tooltip: `${r.time}（${r.mode}）\nToken：${formatUsageTokens((r.inputTokens || 0) + (r.outputTokens || 0))}\n缓存命中：${r.cacheHitRate !== null && r.cacheHitRate !== undefined ? r.cacheHitRate + '%' : '—'}\n估算费用：${formatUsageCost(r)}`,
+      highlight: i === arr.length - 1,
+      ...r
+    }));
+    chartTitle = '最近决策消耗（按次）';
+  } else {
+    series = (Array.isArray(summary?.recentDays) ? summary.recentDays : []).map(d => ({
+      tick: String(d.date || '').slice(5),
+      tooltip: `${d.date}\n请求：${d.requests || 0} 次\nToken：${formatUsageTokens((d.inputTokens || 0) + (d.outputTokens || 0))}\n估算费用：${formatUsageCost(d)}`,
+      highlight: d.date === summary?.todayKey,
+      ...d
+    }));
+  }
+  // 2. Token composition stacked bar for current range (fallback to total/today)
+  const rangeSum = series.length ? sumBuckets(series) : null;
+  const compBucket = rangeSum && (rangeSum.inputTokens + rangeSum.outputTokens) > 0
+    ? rangeSum
+    : (((total.inputTokens || 0) + (total.outputTokens || 0)) > 0 ? total : today);
+  const compTotal = (compBucket.inputTokens || 0) + (compBucket.outputTokens || 0);
+  if (compTotal > 0) {
+    const cacheRead = Math.min(compBucket.inputTokens || 0, compBucket.cacheReadTokens || 0);
+    const uncachedIn = Math.max(0, (compBucket.inputTokens || 0) - cacheRead);
+    const outTok = compBucket.outputTokens || 0;
+    const pctOf = v => Math.round((v / compTotal) * 1000) / 10;
+    const compCard = el('div', 'usage-viz-card');
+    const head = el('div', 'usage-viz-head');
+    head.appendChild(el('span', 'usage-viz-title', 'Token 构成'));
+    head.appendChild(el('span', 'usage-stat-sub', formatUsageTokens(compTotal)));
+    compCard.appendChild(head);
+    const bar = el('div', 'usage-stack-bar');
+    const segs = [
+      ['is-input', uncachedIn, '未缓存输入'],
+      ['is-cache', cacheRead, '缓存读取'],
+      ['is-output', outTok, '输出']
+    ];
+    for (const [cls, val, name] of segs) {
+      if (val <= 0) continue;
+      const seg = el('div', `usage-stack-seg ${cls}`);
+      setStyle(seg, 'width', `${pctOf(val)}%`);
+      seg.title = `${name}：${formatUsageTokens(val)}（${pctOf(val)}%）`;
+      bar.appendChild(seg);
+    }
+    compCard.appendChild(bar);
+    const legend = el('div', 'usage-stack-legend');
+    for (const [cls, val, name] of segs) {
+      const item = el('span', 'usage-legend-item');
+      item.appendChild(el('span', `usage-legend-dot ${cls}`));
+      item.appendChild(el('span', '', `${name} ${pctOf(val)}%`));
+      legend.appendChild(item);
+    }
+    compCard.appendChild(legend);
+    cards.push(compCard);
+  }
+  // 3. Trend bar chart for active dimension
+  if (series.length) {
+    const totals = series.map(d => (d.inputTokens || 0) + (d.outputTokens || 0));
+    const peak = Math.max(...totals, 0);
+    const chartCard = el('div', 'usage-viz-card');
+    const head = el('div', 'usage-viz-head');
+    head.appendChild(el('span', 'usage-viz-title', chartTitle));
+    head.appendChild(el('span', 'usage-stat-sub', peak > 0 ? `峰值 ${formatUsageTokens(peak)}` : '暂无记录'));
+    chartCard.appendChild(head);
+    const chart = el('div', `usage-chart${dense ? ' is-dense' : ''}`);
+    setStyle(chart, 'gridTemplateColumns', `repeat(${series.length}, minmax(0, 1fr))`);
+    series.forEach((d, idx) => {
+      const tok = totals[idx];
+      const hPct = peak > 0 && tok > 0 ? Math.max(10, Math.round((tok / peak) * 100)) : 4;
+      const col = el('div', `usage-chart-col${d.highlight ? ' is-today' : ''}`);
+      col.title = d.tooltip;
+      const barWrap = el('div', 'usage-chart-bar-wrap');
+      const barEl = el('div', `usage-chart-bar${tok > 0 ? ' has-data' : ''}`);
+      setStyle(barEl, 'height', `${hPct}%`);
+      barWrap.appendChild(barEl);
+      col.appendChild(barWrap);
+      col.appendChild(el('span', 'usage-chart-day', d.tick || ''));
+      chart.appendChild(col);
+    });
+    chartCard.appendChild(chart);
+    cards.push(chartCard);
+  }
+  container.replaceChildren(...cards);
 }
 async function refreshUsageDashboard() {
   if (!$('usageDashboard')) return;

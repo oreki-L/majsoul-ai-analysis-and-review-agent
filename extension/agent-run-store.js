@@ -144,8 +144,87 @@
       const daily = savedDaily && typeof savedDaily === 'object' && !Array.isArray(savedDaily) && Object.keys(savedDaily).length
         ? cleanDailyMap(savedDaily)
         : seedDailyFromRuns(stored?.[key]);
-      const todayKey = localDateKey(Date.now());
+      const now = Date.now();
+      const todayKey = localDateKey(now);
       const today = summarizeBucket(daily[todayKey]);
+      const buildRecentDays = count => {
+        const list = [];
+        for (let offset = count - 1; offset >= 0; offset--) {
+          const dk = localDateKey(now - offset * 86400000);
+          const b = summarizeBucket(daily[dk]);
+          list.push({
+            date: dk,
+            requests: b.requests,
+            inputTokens: b.inputTokens,
+            outputTokens: b.outputTokens,
+            cacheReadTokens: b.cacheReadTokens,
+            cacheHitRate: b.cacheHitRate,
+            costByCurrency: b.costByCurrency,
+            approxByCurrency: b.approxByCurrency
+          });
+        }
+        return list;
+      };
+      const recentDays = buildRecentDays(7);
+      const recent30Days = buildRecentDays(30);
+      const hourBucketStart = ts => {
+        const d = new Date(ts);
+        d.setMinutes(0, 0, 0);
+        return d.getTime();
+      };
+      const currentHourStart = hourBucketStart(now);
+      const hourMap = new Map();
+      const runsList = Array.isArray(stored?.[key]) ? stored[key] : [];
+      for (let i = 23; i >= 0; i--) {
+        const hStart = currentHourStart - i * 3600000;
+        hourMap.set(hStart, emptyBucket());
+      }
+      for (const entry of runsList) {
+        if (!entry || typeof entry !== 'object') continue;
+        const ts = numeric(entry.at);
+        if (ts === null) continue;
+        const hStart = hourBucketStart(ts);
+        if (hourMap.has(hStart)) applyEntry(hourMap.get(hStart), entry, 1);
+      }
+      const recent24Hours = [...hourMap.entries()].map(([hStart, rawBucket]) => {
+        const d = new Date(hStart);
+        const hh = String(d.getHours()).padStart(2, '0');
+        const label = `${localDateKey(hStart).slice(5)} ${hh}:00`;
+        const b = summarizeBucket(rawBucket);
+        return {
+          hour: `${hh}:00`,
+          label,
+          requests: b.requests,
+          inputTokens: b.inputTokens,
+          outputTokens: b.outputTokens,
+          cacheReadTokens: b.cacheReadTokens,
+          cacheHitRate: b.cacheHitRate,
+          costByCurrency: b.costByCurrency,
+          approxByCurrency: b.approxByCurrency
+        };
+      });
+      const recentRuns = runsList
+        .filter(item => item && typeof item === 'object' && item.stage !== 'engine')
+        .slice(-12)
+        .map(item => {
+          const b = emptyBucket();
+          applyEntry(b, item, 1);
+          const s = summarizeBucket(b);
+          const d = new Date(numeric(item.at) ?? now);
+          const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+          return {
+            at: numeric(item.at),
+            time,
+            mode: item.mode === 'round' ? '小局' : '快照',
+            requests: s.requests,
+            inputTokens: s.inputTokens,
+            outputTokens: s.outputTokens,
+            cacheReadTokens: s.cacheReadTokens,
+            cacheHitRate: s.cacheHitRate,
+            costByCurrency: s.costByCurrency,
+            approxByCurrency: s.approxByCurrency
+          };
+        });
       const totalRaw = emptyBucket();
       const dayKeys = Object.keys(daily);
       for (const dk of dayKeys) {
@@ -156,7 +235,7 @@
         for (const [cur, val] of Object.entries(b.costByCurrency || {})) totalRaw.costByCurrency[cur] = (totalRaw.costByCurrency[cur] || 0) + val;
         for (const [cur, val] of Object.entries(b.approxByCurrency || {})) totalRaw.approxByCurrency[cur] = (totalRaw.approxByCurrency[cur] || 0) + val;
       }
-      return { todayKey, today, total: summarizeBucket(totalRaw), days: dayKeys.length };
+      return { todayKey, today, total: summarizeBucket(totalRaw), days: dayKeys.length, recentDays, recent30Days, recent24Hours, recentRuns };
     }); }
     return { append, clear, list, summary, epoch: () => generation };
   }
