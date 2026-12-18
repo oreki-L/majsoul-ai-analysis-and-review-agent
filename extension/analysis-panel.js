@@ -157,10 +157,15 @@
     if (value >= 1000) return (value / 1000).toFixed(value >= 100000 ? 0 : 1).replace(/\.0$/, '') + 'k';
     return String(Math.round(value));
   }
+  function formatCurrencyUnit(currency) {
+    const raw = String(currency || '').trim();
+    return raw.toUpperCase() === 'CNY' ? '元' : raw;
+  }
   function formatMoney(currency, amount) {
     if (!Number.isFinite(amount)) return '未知';
     const fixed = Math.abs(amount) >= 1 ? amount.toFixed(2) : Math.abs(amount) >= 0.01 ? amount.toFixed(4) : amount.toFixed(6);
-    return `${currency} ${fixed}`;
+    const unit = formatCurrencyUnit(currency);
+    return unit === '元' ? `${fixed} 元` : `${unit} ${fixed}`;
   }
   function formatBucketCost(bucket) {
     const exact = Object.entries(bucket.costByCurrency || {});
@@ -463,11 +468,50 @@
     const standaloneNav = hasNav && !latest ? decisionPositionControlsHtml(latest) : '';
     return `<section class="decision-discussions${!cards.length && !hasNav && !discussionError ? ' is-empty' : ''}" aria-label="决策讨论">${decisionScopeHtml(latest)}${standaloneNav}${cards.map(cardHtml).join('')}${discussionError ? `<p class="warn">${escape(discussionError)}</p>` : ''}</section>`;
   }
+  function historyItemTitle(record) {
+    const base = discussionLabel(record, false) || '未命名局面';
+    const tile = record.analysis?.result?.decision?.tile;
+    const tileText = tile ? `打${MJSnapshotContract.label(tile)}` : '';
+    return [base, tileText].filter(Boolean).join(' · ');
+  }
+  function shortMatchGroupLabel(record) {
+    const id = String(record.context?.identity?.matchId || '').trim();
+    if (!id) return '未归属对局';
+    if (context?.contextIdentity?.matchId && id === context.contextIdentity.matchId) return '当前对局';
+    const liveMatch = id.match(/^live-([0-9a-f]{6})/i);
+    if (liveMatch) return `历史对局 · #${liveMatch[1]}`;
+    return id.length > 20 ? `历史对局 · ${id.slice(0, 14)}…` : `历史对局 · ${id}`;
+  }
   function toolsHistoryHtml() {
     const matches = discussionRecords.filter(r => (!historyAsked || r.chat.length) && discussionLabel(r, true).toLowerCase().includes(historyFilter.toLowerCase())).slice().reverse();
-    return `<section class="tools-card" aria-label="整盘整理与历史">${reviewHtml()}
-      <div class="tools-history-block"><div class="tools-history-actions"><button id="discussion-history">${historyOpen ? '收起决策历史' : '查询决策历史'}</button><button type="button" id="analysis-history" title="在牌局获取器中展开按小局保存的结算快照">整场结算记录</button></div>
-      ${historyOpen ? `<label>筛选对局 / 小局 / 巡目<input id="discussion-filter" value="${escape(historyFilter)}" placeholder="例如：东1局 或 第7巡"></label><label class="analysis-official-check"><input id="discussion-asked" type="checkbox" ${historyAsked ? 'checked' : ''}><span>仅有追问</span></label><p class="muted">共 ${matches.length} 条。折叠和移出面板均保留历史；空间不足时优先淘汰未提问的旧分析。</p>${matches.map((r,i) => `<p>${escape(discussionLabel(r, true))} · ${r.chat.length} 次追问 <button id="discussion-open-${i}">重新打开讨论</button></p>`).join('')}` : ''}</div></section>`;
+    const hasReview = reviewAvailable();
+    const reviewBody = hasReview ? reviewHtml() : '';
+    let lastGroup = '';
+    const historyItemsHtml = matches.length
+      ? `<ul class="tools-history-list">${matches.map((r, i) => {
+        const group = shortMatchGroupLabel(r);
+        const groupHeader = group !== lastGroup ? `<li class="tools-history-group">${escape(group)}</li>` : '';
+        lastGroup = group;
+        const badge = r.chat.length ? `<span class="tools-history-badge">${r.chat.length} 追问</span>` : '';
+        return `${groupHeader}<li class="tools-history-item" title="${escape(discussionLabel(r, true))}"><span class="tools-history-item-main"><span class="tools-history-item-title">${escape(historyItemTitle(r))}</span>${badge}</span><button type="button" id="discussion-open-${i}" class="tools-history-open">重新打开讨论</button></li>`;
+      }).join('')}</ul>`
+      : '<p class="muted tools-history-empty">没有匹配的决策历史。</p>';
+    return `<section class="tools-section tools-history-section" aria-label="历史与整理">
+      <div class="tools-history-actions">
+        <button type="button" id="discussion-history" aria-expanded="${historyOpen}">${historyOpen ? '收起决策历史' : '决策历史'}</button>
+        <button type="button" id="analysis-history" title="在牌局获取器中查看保存的历史对局与每小局记录">对局历史</button>
+        ${hasReview ? `<button type="button" id="review-toggle" class="tools-review-btn" aria-expanded="${reviewOpen}">${reviewOpen ? '收起整盘整理' : '整盘整理'}</button>` : ''}
+      </div>
+      ${reviewBody}
+      ${historyOpen ? `<div class="tools-history-panel">
+        <div class="tools-history-toolbar">
+          <input id="discussion-filter" type="text" aria-label="筛选对局、小局或巡目" value="${escape(historyFilter)}" placeholder="筛选小局或巡目，如 东1局">
+          <label class="tools-history-check"><input id="discussion-asked" type="checkbox" ${historyAsked ? 'checked' : ''}><span>仅追问</span></label>
+          <span class="tools-history-count muted" title="折叠和移出面板均保留历史；空间不足时优先淘汰未提问的旧分析。">${matches.length} 条</span>
+        </div>
+        ${historyItemsHtml}
+      </div>` : ''}
+    </section>`;
   }
   function switchPanelPage(node, targetPage) {
     try { node?.dispatchEvent?.(new CustomEvent('mj-panel-page', { bubbles: true, detail: targetPage })); } catch (_) {}
@@ -517,10 +561,10 @@
   }
   function officialHtml() {
     if (context?.mode !== 'replay') {
-      return `<div class="tools-card tools-mortal-hint"><strong>官方 Mortal 复盘</strong><p class="muted">仅在「牌谱复盘」模式下可用。在雀魂中打开四麻牌谱并切换模式后，可在此预填分享链接或导入本地 HTML 报告。</p>${typeof current.onMode === 'function' ? '<button type="button" id="tools-switch-replay">切换到牌谱复盘</button>' : ''}</div>`;
+      return `<section class="tools-section tools-mortal-hint" aria-label="官方 Mortal 复盘"><div class="tools-section-head"><strong>官方 Mortal 复盘</strong>${typeof current.onMode === 'function' ? '<button type="button" id="tools-switch-replay" class="tools-inline-btn">切到牌谱复盘</button>' : ''}</div><p class="muted">牌谱复盘模式下可预填分享链接或导入旧版 HTML 报告。</p></section>`;
     }
     const isOpen = detailsState.official !== undefined ? detailsState.official : true;
-    return `<details class="tools-card" data-section="official" ${isOpen ? 'open' : ''}><summary>官方 Mortal 复盘</summary><div class="analysis-official-block">
+    return `<details class="tools-section" data-section="official" ${isOpen ? 'open' : ''}><summary>官方 Mortal 复盘</summary><div class="analysis-official-block">
       <p class="muted">官网仅支持四麻标准半庄。自行确认起始座位与模型、完成验证和提交；报告超过 15 天可能删除，请自行保存。</p>
       <label>雀魂原生分享链接<input id="official-share" type="url" value="${escape(officialShare)}" placeholder="https://game.maj-soul.com/1/?paipu=..."></label><button id="official-open">前往官方复盘（预填链接）</button>
       <p class="muted">此入口只打开官网；不会自动提交、读取或导入官方建议。</p>
@@ -581,15 +625,14 @@
   }
   function reviewHtml() {
     if (!reviewAvailable()) { reviewOpen = false; reviewLimits = {}; reviewPlan = null; return ''; }
-    const toggle = `<button id="review-toggle" aria-expanded="${reviewOpen}">${reviewOpen ? '收起整盘整理' : '打开整盘整理'}</button>`;
-    if (!reviewOpen) { reviewPlan = null; return `<section class="postgame-review" aria-label="整盘整理">${toggle}</section>`; }
+    if (!reviewOpen) { reviewPlan = null; return ''; }
     const groups = reviewGroups(), group = chosenReview(groups);
     const summary = group && MJPostgameReview.summarize(discussionRecords, group.key);
     reviewPlan = { groups, group, summary, references: [] };
     const records = new Map(discussionRecords.map(record => [record.id, record]));
     let referenceIndex = 0;
-    return `<section class="postgame-review" aria-label="整盘整理">${toggle}
-      <p class="muted">仅整理留存分析，不新增模型调用。</p><button id="review-refresh">刷新留存记录</button>
+    return `<section class="postgame-review" aria-label="整盘整理">
+      <div class="postgame-review-bar"><p class="muted">仅整理留存分析，不新增模型调用。</p><button type="button" id="review-refresh">刷新记录</button></div>
       ${summary ? `<label>整理范围<select id="review-match">${groups.map((item, index) => `<option value="${index}" ${item.key === group.key ? 'selected' : ''}>${escape(item.matchId ? '对局 · ' + item.matchId : '归属未确认 · ' + (index + 1))}</option>`).join('')}</select></label>
         ${summary.verified ? '' : '<p class="warn">归属未确认：这些记录可能不属于同一盘对局。</p>'}
         <p class="review-overview">采样概览：${summary.roundCount} 个有记录小局 · ${summary.decisionCount} 个分析决策 · ${summary.questionCount} 次追问</p>
@@ -1145,10 +1188,11 @@
     const hitRate = Number.isFinite(u.inputTokens) && u.inputTokens > 0 && Number.isFinite(u.cacheReadTokens)
       ? Math.min(100, Math.round((u.cacheReadTokens / u.inputTokens) * 1000) / 10)
       : null;
+    const costUnit = formatCurrencyUnit(response.cost?.currency);
     const costText = Number.isFinite(response.cost?.totalCost)
-      ? `${escape(response.cost.currency)} ${escape(response.cost.totalCost.toFixed(6))}`
+      ? (costUnit === '元' ? `${escape(response.cost.totalCost.toFixed(6))} 元` : `${escape(costUnit)} ${escape(response.cost.totalCost.toFixed(6))}`)
       : Number.isFinite(response.cost?.approxTotalCost)
-        ? `≤ ${escape(response.cost.currency)} ${escape(response.cost.approxTotalCost.toFixed(6))}（按输入价估算）`
+        ? (costUnit === '元' ? `≤ ${escape(response.cost.approxTotalCost.toFixed(6))} 元（按输入价估算）` : `≤ ${escape(costUnit)} ${escape(response.cost.approxTotalCost.toFixed(6))}（按输入价估算）`)
         : '未知（需接口返回用量并配置价格）';
     return `<details data-section="usage"><summary>用量与费用</summary><p class="muted">${response.contextMode === 'round' ? '小局上下文' : '当前快照'} · ${show(response.calls)} 次请求 · ${show(response.elapsedMs)} ms</p><p>输入 ${show(u.inputTokens)} · 缓存读取 ${show(u.cacheReadTokens)}${hitRate !== null ? `（命中 ${escape(hitRate)}%）` : ''} · 缓存写入 ${show(u.cacheWriteTokens)} · 输出 ${show(u.outputTokens)} · 思考 ${show(u.reasoningTokens)}</p><p>估算费用：${costText}</p></details>`;
   }
@@ -1201,10 +1245,10 @@
             : totalTokens > 0
               ? `本会话已用 ${formatCompactTokens(totalTokens)} tokens`
               : '本会话尚无模型调用';
-    const budgetCur = budgetStatus?.currency || '';
+    const budgetCur = formatCurrencyUnit(budgetStatus?.currency || '');
     const formatWan = n => (Math.round((n / 10000) * 100) / 100) + '万';
     const usageLines = [
-      dailyCostLimit !== null ? `今日费用：${budgetCur ? budgetCur + ' ' : ''}${todayCost.toFixed(4)} / ${dailyCostLimit}` : '',
+      dailyCostLimit !== null ? `今日费用：${budgetCur === '元' ? `${todayCost.toFixed(4)} 元 / ${dailyCostLimit} 元` : `${budgetCur ? budgetCur + ' ' : ''}${todayCost.toFixed(4)} / ${dailyCostLimit}`}` : '',
       dailyTokensLimit !== null ? `今日 Token：${formatWan(todayTokens)} / ${formatWan(dailyTokensLimit)}` : '',
       totalTokens > 0
         ? `本会话：输入 ${formatCompactTokens(sessionUsage.inputTokens)} · 输出 ${formatCompactTokens(sessionUsage.outputTokens)}${cacheHit !== null ? ` · 缓存 ${cacheHit}%` : ''}`
@@ -1575,6 +1619,7 @@
       ? `<div class="analysis-balance-alert" id="model-balance-alert" role="alert"><span>${escape(lowBalanceAlert.text)}</span><button type="button" id="balance-alert-dismiss" class="analysis-balance-alert-btn" aria-label="解除余额预警">解除</button></div>`
       : '';
     const markup = `<section class="analysis" aria-label="模型分析">
+      ${connectionError ? `<p class="warn analysis-settings-error analysis-connection-error" role="alert">${escape(connectionError)}</p>` : ''}
       <div class="analysis-main-only">
       ${inLiveMatch ? '' : modeControls}
       ${balanceAlertHtml}
@@ -1604,7 +1649,6 @@
       </div>
       </div>
       ${modeNoticesHtml}
-      ${connectionError ? `<p class="warn analysis-settings-error analysis-connection-error" role="status">${escape(connectionError)}</p>` : ''}
       ${coachHtml}
       <section class="analysis-rate-card${!preferences.useModel || isLocalEngineOnly() ? ' is-inactive' : ''}" id="analysis-rate-budget-card" aria-label="限制模型调用与预算预警">
       <div class="analysis-rate-head"><strong>限制模型调用</strong>${!preferences.useModel ? '<span class="muted">未开启调用模型</span>' : isLocalEngineOnly() ? '<span class="muted">本地模型不限流</span>' : ''}</div>
@@ -1617,7 +1661,7 @@
       ${preferences.modelFromTurn > 1 && !isLocalEngineOnly() ? '<p class="muted analysis-rate-note">未达指定巡数或巡目未知时，仅本地分析。</p>' : ''}
       ${available ? `<div class="analysis-rate-divider"><strong>预算限制与余额预警</strong><button type="button" id="usage-budget-save" class="analysis-budget-save" ${usageBudgetSaving ? 'disabled' : ''}>${usageBudgetSaving ? '保存中…' : '保存'}</button></div>
       <div class="analysis-settings-grid">
-      <label><span>每日费用上限${budgetStatus?.currency ? ` (${escape(budgetStatus.currency)})` : ''}</span><input type="number" id="usage-budget-cost" min="0" step="any" placeholder="${budgetStatus?.pricingReady === false && budgetStatus?.hasReferencePricing !== true ? '需先配单价' : '不限'}" value="${escape(usageBudgetDraft.dailyCost)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
+      <label><span>每日费用上限${budgetStatus?.currency ? ` (${escape(formatCurrencyUnit(budgetStatus.currency))})` : ''}</span><input type="number" id="usage-budget-cost" min="0" step="any" placeholder="${budgetStatus?.pricingReady === false && budgetStatus?.hasReferencePricing !== true ? '需先配单价' : '不限'}" value="${escape(usageBudgetDraft.dailyCost)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
       <label><span>每日 Token（万）</span><input type="number" id="usage-budget-tokens" min="0" step="any" placeholder="不限" value="${escape(usageBudgetDraft.dailyTokensW)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
       <label class="is-wide"><span>余额预警阈值${balanceProvider ? ` (${escape(balanceProvider.label)})` : '（仅白名单供应商）'}</span><input type="number" id="usage-budget-alert" min="0" step="any" placeholder="不预警，如 5" value="${escape(usageBudgetDraft.lowBalanceAlert)}" ${usageBudgetSaving ? 'disabled' : ''}></label>
       </div>
@@ -1628,7 +1672,6 @@
       <footer class="analysis-footer"><button id="analysis-collector">牌局获取器</button><button type="button" id="analysis-open-tools" class="analysis-tools-jump">工具与历史 →</button></footer>
       </div>
       <div class="analysis-tools-only">
-      <div class="analysis-tools-header"><div><strong>工具与历史</strong><p class="muted">官方 Mortal 复盘、NAGA 牌谱导出与历史记录</p></div></div>
       ${officialHtml()}${toolsHistoryHtml()}
       </div>
       </section>`;

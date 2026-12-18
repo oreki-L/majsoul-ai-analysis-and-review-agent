@@ -224,6 +224,9 @@ test('remove during question response preserves hidden chat and history can reop
   assert.doesNotMatch(p.html(), /保留问题/);
   p.element('discussion-history').onclick();
   assert.match(p.html(), /重新打开讨论/);
+  assert.match(p.html(), /id="analysis-history"[^>]*>对局历史<\/button>/);
+  assert.doesNotMatch(p.html(), /整场结算记录|class="tools-card"/);
+  assert.match(p.html(), /class="tools-history-badge">1 追问<\/span>/);
   await p.element('discussion-open-0').onclick();
   assert.match(p.html(), /保留问题/);
   p.destroy();
@@ -1048,7 +1051,7 @@ test('usage disclosure shows cache hit rate and falls back to approxTotalCost wh
   });
   await run;
   assert.match(p.html(), /缓存读取 800（命中 80%）/);
-  assert.match(p.html(), /≤ CNY 0\.002600（按输入价估算）/);
+  assert.match(p.html(), /≤ 0\.002600 元（按输入价估算）/);
   p.destroy();
 });
 
@@ -1072,9 +1075,9 @@ test('model-settings catches synchronous Extension context invalidated throws an
   await flush();
 
   const html = p.html();
-  const switchesToControls = html.slice(html.indexOf('class="analysis-switches"'), html.indexOf('data-section="controls"'));
+  const topBlock = html.slice(html.indexOf('<section class="analysis"'), html.indexOf('class="analysis-main-only"'));
   const controlsBlock = html.slice(html.indexOf('data-section="controls"'));
-  assert.match(switchesToControls, /class="warn analysis-settings-error analysis-connection-error"[^>]*>扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。/);
+  assert.match(topBlock, /class="warn analysis-settings-error analysis-connection-error"[^>]*>扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。/);
   assert.doesNotMatch(controlsBlock, /扩展已重新加载/);
   p.destroy();
 });
@@ -1093,18 +1096,18 @@ test('model-settings surfaces runtime.id loss and failed background openOptionsP
   p.element('model-settings').onclick({ isTrusted: true });
   await flush();
   let html = p.html();
-  let switchesToControls = html.slice(html.indexOf('class="analysis-switches"'), html.indexOf('data-section="controls"'));
-  assert.match(switchesToControls, /无法打开模型配置页，请前往浏览器扩展页打开。/);
+  let topBlock = html.slice(html.indexOf('<section class="analysis"'), html.indexOf('class="analysis-main-only"'));
+  assert.match(topBlock, /无法打开模型配置页，请前往浏览器扩展页打开。/);
 
-  // Dropping runtime.id also triggers visible reload guidance without throwing.
+  // Dropping runtime.id also triggers visible reload guidance at the top without throwing.
   delete p.chrome.runtime.id;
   assert.doesNotThrow(() => {
     p.element('model-settings').onclick({ isTrusted: true });
   });
   await flush();
   html = p.html();
-  switchesToControls = html.slice(html.indexOf('class="analysis-switches"'), html.indexOf('data-section="controls"'));
-  assert.match(switchesToControls, /扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。/);
+  topBlock = html.slice(html.indexOf('<section class="analysis"'), html.indexOf('class="analysis-main-only"'));
+  assert.match(topBlock, /扩展已重新加载，当前页面连接失效，请刷新游戏页面后再点击。/);
   p.destroy();
 });
 

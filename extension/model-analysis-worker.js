@@ -158,7 +158,9 @@
               if (cur) {
                 const spent = (today.costByCurrency?.[cur] || 0) + (today.approxByCurrency?.[cur] || 0);
                 if (spent >= dailyCostLimit) {
-                  throw new Error(`今日自动调用已达费用上限（${cur} ${spent.toFixed(4)} / ${dailyCostLimit}），已暂停自动分析；手动点击分析仍可使用。`);
+                  const unit = cur.toUpperCase() === 'CNY' ? '元' : cur;
+                  const amountText = unit === '元' ? `${spent.toFixed(4)} 元 / ${dailyCostLimit} 元` : `${unit} ${spent.toFixed(4)} / ${dailyCostLimit}`;
+                  throw new Error(`今日自动调用已达费用上限（${amountText}），已暂停自动分析；手动点击分析仍可使用。`);
                 }
               }
             }

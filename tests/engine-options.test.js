@@ -1001,7 +1001,7 @@ test('reference pricing fill, price multiplier, daily budget validation and usag
   assert.match(dashText, /今日/);
   assert.match(dashText, /4 次/);
   assert.match(dashText, /66\.7%/);
-  assert.match(dashText, /CNY 0\.0320/);
+  assert.match(dashText, /0\.0320 元/);
   assert.match(dashText, /近 90 天/);
   assert.match(dashText, /≤ USD 0\.0100/);
 

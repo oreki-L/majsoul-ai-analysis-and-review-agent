@@ -645,6 +645,10 @@ function formatUsageTokens(count) {
   if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
   return String(Math.round(n));
 }
+function formatCurrencyUnit(cur) {
+  const raw = String(cur || '').trim();
+  return raw.toUpperCase() === 'CNY' ? '元' : raw;
+}
 function formatUsageCost(bucket) {
   const exact = bucket?.costByCurrency || {};
   const approx = bucket?.approxByCurrency || {};
@@ -655,7 +659,9 @@ function formatUsageCost(bucket) {
     const approxVal = Number.isFinite(approx[cur]) ? approx[cur] : 0;
     const total = exactVal + approxVal;
     const formatted = total >= 1 ? total.toFixed(2) : total.toFixed(4);
-    return approxVal > 0 ? `≤ ${cur} ${formatted}` : `${cur} ${formatted}`;
+    const unit = formatCurrencyUnit(cur);
+    const amountText = unit === '元' ? `${formatted} 元` : `${unit} ${formatted}`;
+    return approxVal > 0 ? `≤ ${amountText}` : amountText;
   }).join(' · ');
 }
 let usageChartRange = '7d', lastUsageSummary = null;
@@ -756,7 +762,11 @@ function renderUsageDashboard(summary) {
   const budgetItems = [];
   if (b?.dailyCost > 0 && priceCur) {
     const pct = Math.min(100, Math.round((todayCost / b.dailyCost) * 100));
-    budgetItems.push({ label: `今日费用 (${priceCur} ${todayCost.toFixed(4)} / ${b.dailyCost})`, pct });
+    const unit = formatCurrencyUnit(priceCur);
+    const label = unit === '元'
+      ? `今日费用 (${todayCost.toFixed(4)} 元 / ${b.dailyCost} 元)`
+      : `今日费用 (${unit} ${todayCost.toFixed(4)} / ${b.dailyCost})`;
+    budgetItems.push({ label, pct });
   }
   if (b?.dailyTokens > 0) {
     const pct = Math.min(100, Math.round((todayTokens / b.dailyTokens) * 100));

@@ -253,7 +253,7 @@ test('usage ring popover accumulates session/round tokens and fetches DeepSeek b
 
   assert.match(p.html(), /本会话已用 2\.5k tokens/);
   assert.match(p.html(), /本会话：输入 2k · 输出 500 · 缓存 60%/);
-  assert.match(p.html(), /本会话估算费用：CNY 0\.004200/);
+  assert.match(p.html(), /本会话估算费用：0\.004200 元/);
 
   // Hovering usage ring fetches DeepSeek balance once.
   p.element('model-usage-wrap').onmouseenter();
@@ -261,7 +261,7 @@ test('usage ring popover accumulates session/round tokens and fetches DeepSeek b
   assert.equal(p.messages.filter(m => m.type === 'model:balance').length, 1);
   assert.equal(p.messages.find(m => m.type === 'model:balance').force, false);
   assert.match(p.html(), /DeepSeek 剩余余额/);
-  assert.match(p.html(), /CNY 12\.34/);
+  assert.match(p.html(), /12\.34 元/);
   assert.match(p.html(), /充值 10\.34 · 赠金 2\.00/);
 
   // Clicking refresh forces a fresh DeepSeek balance query.
@@ -313,12 +313,12 @@ test('usage ring links daily budget limits and triggers low-balance alert badge 
   // Auto-fetched DeepSeek balance once because lowBalanceAlert is configured.
   assert.equal(p.messages.filter(m => m.type === 'model:balance').length, 1);
   assert.match(p.html(), /今日预算：45% 已用（剩余 55%）/);
-  assert.match(p.html(), /今日费用：CNY 4\.5000 \/ 10/);
+  assert.match(p.html(), /今日费用：4\.5000 元 \/ 10 元/);
   assert.match(p.html(), /今日 Token：2万 \/ 10万/);
   assert.match(p.html(), /class="analysis-usage-trigger is-warn"/);
   assert.match(p.html(), /class="analysis-usage-badge"/);
-  assert.match(p.html(), /余额预警：剩余余额已低于阈值 CNY 5\.00/);
-  assert.match(p.html(), /id="model-balance-alert"[^>]*><span>DeepSeek余额偏低（CNY 3\.20）<\/span>/);
+  assert.match(p.html(), /余额预警：剩余余额已低于阈值 5\.00 元/);
+  assert.match(p.html(), /id="model-balance-alert"[^>]*><span>DeepSeek余额偏低（3\.20 元）<\/span>/);
 
   // Manual dismiss hides the persistent top banner cleanly.
   p.element('balance-alert-dismiss').onclick({ stopPropagation() {} });
@@ -393,7 +393,7 @@ test('standalone rate-and-budget card displays outside folded controls and syncs
   assert.deepEqual({ ...savedCalls[0].budget }, { dailyCost: 5, dailyTokens: null, lowBalanceAlert: 5 });
   assert.match(p.html(), /已保存并同步到扩展设置/);
   assert.match(p.html(), /今日预算：50% 已用（剩余 50%）/);
-  assert.match(p.html(), /余额预警：剩余余额已低于阈值 CNY 5\.00/);
+  assert.match(p.html(), /余额预警：剩余余额已低于阈值 5\.00 元/);
   assert.match(p.html(), /class="analysis-usage-badge"/);
   p.destroy();
 });
