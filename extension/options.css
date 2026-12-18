@@ -2374,12 +2374,12 @@ pre {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
-  align-items: end;
-  padding-top: 2px;
+  align-items: stretch;
+  padding-top: 6px;
 }
 
 .usage-chart.is-dense {
-  gap: 2px;
+  gap: 3px;
 }
 
 .usage-chart.is-dense .usage-chart-bar-wrap {
@@ -2387,40 +2387,48 @@ pre {
 }
 
 .usage-chart.is-dense .usage-chart-bar {
-  border-radius: 2px 2px 1px 1px;
+  border-radius: 3px 3px 0 0;
 }
 
 .usage-chart.is-dense .usage-chart-day {
-  font-size: 9px;
+  font-size: 9.5px;
 }
 
 .usage-chart-col {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
   min-width: 0;
+  cursor: default;
 }
 
 .usage-chart-bar-wrap {
+  position: relative;
   width: 100%;
-  height: 54px;
+  height: 68px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 0 2px;
+  padding: 0 3px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 100%, #cbd5e1);
+  background-image:
+    linear-gradient(to bottom, color-mix(in srgb, var(--line) 55%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--line) 45%, transparent) 1px, transparent 1px);
+  background-size: 100% 1px, 100% 1px;
+  background-position: 0 0, 0 50%;
+  background-repeat: no-repeat;
 }
 
 .usage-chart-bar {
   width: 100%;
-  max-width: 22px;
-  border-radius: 4px 4px 2px 2px;
-  background: color-mix(in srgb, var(--line) 85%, transparent);
-  transition: height .25s ease, background-color .15s ease;
+  max-width: 24px;
+  border-radius: 5px 5px 0 0;
+  background: color-mix(in srgb, var(--line) 75%, transparent);
+  transition: height .22s ease, filter .15s ease, transform .15s ease;
 }
 
 .usage-chart-bar.has-data {
-  background: #93c5fd;
+  background: linear-gradient(180deg, #60a5fa, #93c5fd);
 }
 
 .usage-chart-col.is-today .usage-chart-bar.has-data {
@@ -2428,10 +2436,13 @@ pre {
 }
 
 .usage-chart-col:hover .usage-chart-bar.has-data {
-  filter: brightness(0.92);
+  filter: brightness(0.9);
 }
 
 .usage-chart-day {
+  height: 18px;
+  line-height: 18px;
+  margin-top: 4px;
   font-size: 10px;
   color: var(--muted);
   font-family: var(--font-mono);

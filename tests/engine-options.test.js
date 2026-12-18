@@ -295,10 +295,10 @@ test('disable and clear serialize after an already-started save storage write', 
 test('chat always saves round and enabled tools while optional prices remain unknown', async () => {
   const previous = savedChat(); Object.assign(previous.modelConfig, { contextMode: 'snapshot', toolCalling: false });
   const page = await settings(previous);
-  assert.equal(page.el('priceCurrency').value, ''); assert.equal(page.el('priceInput').value, '');
+  assert.equal(page.el('priceCurrency').value, 'CNY'); assert.equal(page.el('priceInput').value, '');
   await page.submit();
   assert.equal(page.data.modelConfig.contextMode, 'round'); assert.equal(page.data.modelConfig.toolCalling, true);
-  assert.deepEqual(page.data.modelConfig.pricing, { currency: null, input: null, output: null, cacheRead: null, cacheWrite: null });
+  assert.deepEqual(page.data.modelConfig.pricing, { currency: 'CNY', input: null, output: null, cacheRead: null, cacheWrite: null });
 });
 
 test('chat context, tools and prices survive provider drafts, save and reload while mjai stays unchanged', async () => {
@@ -329,7 +329,7 @@ test('invalid prices are rejected before permission while blank and zero prices 
     assert.equal(page.data.modelConfig.pricing, undefined);
   }
   page.el('priceInput').value = '0'; await page.submit();
-  assert.equal(page.data.modelConfig.pricing.input, 0); assert.equal(page.data.modelConfig.pricing.currency, null);
+  assert.equal(page.data.modelConfig.pricing.input, 0); assert.equal(page.data.modelConfig.pricing.currency, 'CNY');
 });
 
 test('clear data uses the trusted options message, keeps settings and clears both stored session keys', async () => {
@@ -1002,7 +1002,7 @@ test('reference pricing fill, price multiplier, daily budget validation and usag
   assert.match(dashText, /4 次/);
   assert.match(dashText, /66\.7%/);
   assert.match(dashText, /0\.0320 元/);
-  assert.match(dashText, /近 90 天/);
+  assert.match(dashText, /近 7 天/);
   assert.match(dashText, /≤ USD 0\.0100/);
 
   // Clear agent data resets dashboard to zeros

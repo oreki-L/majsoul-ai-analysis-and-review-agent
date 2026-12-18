@@ -232,6 +232,7 @@ function renderModelSuggestions(preset) {
       cancelDiagnostic();
       configStore.invalidate();
       updateThinking();
+      maybeAutofillReferencePricing();
       renderModelSuggestions(activePreset);
       syncHeaderState(true);
     };
@@ -309,6 +310,32 @@ function captureProfile() {
 const configStore = MJModelConfigStore.create({ storage: ext.storage.local, clearAgentData: () => ext?.runtime?.sendMessage?.({ type: 'agent:clear-data' }) });
 const defaults = MJModelConfigStore.defaults;
 const priceFields = { input: 'priceInput', output: 'priceOutput', cacheRead: 'priceCacheRead', cacheWrite: 'priceCacheWrite' };
+function updatePricingUnitLabels() {
+  const unit = formatCurrencyUnit($('priceCurrency')?.value || 'CNY') || '元';
+  const perMillion = `${unit} / 百万 token`;
+  if ($('labelPriceInput')) $('labelPriceInput').textContent = `未缓存输入（${perMillion}）`;
+  if ($('labelPriceOutput')) $('labelPriceOutput').textContent = `输出含思考（${perMillion}）`;
+  if ($('labelPriceCacheRead')) $('labelPriceCacheRead').textContent = `缓存读取（${perMillion}）`;
+  if ($('labelPriceCacheWrite')) $('labelPriceCacheWrite').textContent = `缓存写入（${perMillion}）`;
+  if ($('labelBudgetDailyCost')) $('labelBudgetDailyCost').textContent = `每日费用上限（${unit}）`;
+  if ($('labelBudgetLowBalanceAlert')) $('labelBudgetLowBalanceAlert').textContent = `余额预警阈值（${unit}）`;
+}
+function applyCurrencyValue(value) {
+  const select = $('priceCurrency');
+  if (!select) return;
+  const code = typeof value === 'string' && value.trim() ? value.trim() : 'CNY';
+  if (Array.isArray(select.options) || select.options?.length) {
+    const exists = [...select.options].some(opt => opt.value === code);
+    if (!exists && typeof select.appendChild === 'function') {
+      const opt = document.createElement('option');
+      opt.value = code;
+      opt.textContent = code;
+      select.appendChild(opt);
+    }
+  }
+  select.value = code;
+  updatePricingUnitLabels();
+}
 function pricingFields() {
   const pricing = { currency: $('priceCurrency').value.trim() || null,
     ...Object.fromEntries(Object.entries(priceFields).map(([key, id]) => [key, $(id).value.trim() === '' ? null : Number($(id).value)])) };
@@ -357,7 +384,7 @@ function updateThinking() {
     : '支持 DeepSeek / Claude / OpenAI 推理 / Gemini / Qwen / 智谱 / Kimi / 豆包；其他网关请在网关侧配置。';
 }
 const ENGINE_PROFILE_SUMMARIES = {
-  'yuchen-582500': '推荐 · Mortal v4（192 通道 / 40 残差块 · 582.5k 步续训 · 124.7 MiB），首次需自动准备 Python 运行环境。',
+  'yuchen-582500': '推荐 · Mortal v4（192 通道 / 40 残差块 · 582.5k 步续训 · 124.7 MiB），首次会自动配置 Python 运行环境。',
   'voidshine-298k': 'Mortal v4（192 通道 / 40 残差块 · 298k 步 · 124.7 MiB），同架构步数较少；原作者不推荐用于排位。',
   'akagi-v3-native': '轻量免 Python · 行为克隆 CNN（64 通道 / 3 残差块 / FC 256 · 2.5 MiB），Rust 原生 CPU 推理，启动和响应最快。',
   'akagi-v2': '旧版 Mortal 弱示例（4.9 MiB），仅适合起步体验与基础回归，不建议实战使用。',
@@ -437,7 +464,7 @@ function show(provider) {
   $('thinking').checked = c.thinking === true;
   if ($('thinkingEffort')) $('thinkingEffort').value = ['low', 'medium', 'high'].includes(c.thinkingEffort) ? c.thinkingEffort : 'medium';
   if ($('timeoutSec')) $('timeoutSec').value = Number.isInteger(c.timeoutSec) && c.timeoutSec >= 10 && c.timeoutSec <= 180 ? String(c.timeoutSec) : '';
-  $('priceCurrency').value = typeof c.pricing?.currency === 'string' ? c.pricing.currency : '';
+  applyCurrencyValue(c.pricing?.currency);
   if ($('priceMultiplier')) $('priceMultiplier').value = typeof c.pricing?.multiplier === 'number' && c.pricing.multiplier !== 1 ? String(c.pricing.multiplier) : '';
   for (const [key, id] of Object.entries(priceFields)) $(id).value = typeof c.pricing?.[key] === 'number' ? String(c.pricing[key]) : '';
   if ($('budgetDailyCost')) $('budgetDailyCost').value = typeof c.budget?.dailyCost === 'number' ? String(c.budget.dailyCost) : '';
@@ -515,6 +542,7 @@ if ($('providerPreset')) $('providerPreset').onchange = () => {
   syncModelDirectory();
   updateEndpointHint();
   updateThinking();
+  maybeAutofillReferencePricing();
   renderModelSuggestions(preset);
   syncHeaderState(true);
 };
@@ -576,7 +604,7 @@ $('config').onsubmit = async event => {
         $('key')?.focus?.();
         throw new Error('请填写自备服务的 Bearer Token。');
       }
-      throw new Error('请先点击「连接并管理模型」完成连接并启用模型（或展开「单模型配对」获取本地 Bearer Token）。');
+      throw new Error('请先点击「连接并管理模型」完成连接并启用模型（或展开「切换本地模型」获取本地 Bearer Token）。');
     }
     if (c.provider === 'chat') MJModelProfiles.validateName($('profileName').value);
     // Request inside the submit gesture, before any asynchronous storage work.
@@ -625,6 +653,21 @@ $('disable').onclick = async () => {
     if (generation === configStore.generation) { syncHeaderState(false); status('已停用模型，正在进行的请求将取消。'); }
   } catch (_) { if (generation === configStore.generation) status('停用失败，请重试。'); }
 };
+function maybeAutofillReferencePricing() {
+  if (currentProvider !== 'chat') return false;
+  const anyFilled = Object.values(priceFields).some(id => ($(id)?.value?.trim() || '') !== '');
+  if (anyFilled) return false;
+  const matched = lookupReferencePricing($('model')?.value, $('providerPreset')?.value);
+  if (!matched) return false;
+  const p = matched.pricing;
+  applyCurrencyValue(p.currency || 'CNY');
+  for (const [key, id] of Object.entries(priceFields)) {
+    if ($(id)) $(id).value = typeof p[key] === 'number' ? String(p[key]) : '';
+  }
+  if ($('refPricingHint')) $('refPricingHint').textContent = `已自动预填 ${matched.label} 参考价（可自行修改）。`;
+  if (lastUsageSummary) renderUsageDashboard(lastUsageSummary);
+  return true;
+}
 if ($('fillRefPricing')) $('fillRefPricing').onclick = () => {
   if (currentProvider !== 'chat') return;
   const matched = lookupReferencePricing($('model')?.value, $('providerPreset')?.value);
@@ -633,11 +676,21 @@ if ($('fillRefPricing')) $('fillRefPricing').onclick = () => {
     return;
   }
   const p = matched.pricing;
-  $('priceCurrency').value = p.currency || '';
+  applyCurrencyValue(p.currency || 'CNY');
   for (const [key, id] of Object.entries(priceFields)) $(id).value = typeof p[key] === 'number' ? String(p[key]) : '';
   if ($('refPricingHint')) $('refPricingHint').textContent = `已填入 ${matched.label} 参考价（请以服务商计费页为准，可自行修改）。`;
+  if (lastUsageSummary) renderUsageDashboard(lastUsageSummary);
   cancelDiagnostic(); configStore.invalidate(); syncHeaderState(true);
 };
+if ($('priceCurrency')) {
+  $('priceCurrency').onchange = () => {
+    updatePricingUnitLabels();
+    if (lastUsageSummary) renderUsageDashboard(lastUsageSummary);
+    cancelDiagnostic();
+    configStore.invalidate();
+    syncHeaderState(true);
+  };
+}
 function formatUsageTokens(count) {
   const n = typeof count === 'number' && Number.isFinite(count) && count >= 0 ? count : 0;
   if (n >= 1000000) return (n / 1000000).toFixed(2) + 'M';
@@ -649,11 +702,31 @@ function formatCurrencyUnit(cur) {
   const raw = String(cur || '').trim();
   return raw.toUpperCase() === 'CNY' ? '元' : raw;
 }
+function estimateBucketFallbackCost(bucket) {
+  const inputTok = Number.isFinite(bucket?.inputTokens) ? bucket.inputTokens : 0;
+  const outputTok = Number.isFinite(bucket?.outputTokens) ? bucket.outputTokens : 0;
+  if (inputTok + outputTok <= 0) return null;
+  const p = pricingFields();
+  if (!p?.currency || !Number.isFinite(p.input) || !Number.isFinite(p.output) || p.input < 0 || p.output < 0) return null;
+  const mult = Number.isFinite(p.multiplier) && p.multiplier >= 0 ? p.multiplier : 1;
+  const cacheReadTok = Math.min(inputTok, Number.isFinite(bucket?.cacheReadTokens) ? bucket.cacheReadTokens : 0);
+  const uncachedIn = Math.max(0, inputTok - cacheReadTok);
+  const cacheRate = Number.isFinite(p.cacheRead) && p.cacheRead >= 0 ? p.cacheRead : p.input;
+  const amount = ((uncachedIn * p.input + cacheReadTok * cacheRate + outputTok * p.output) / 1e6) * mult;
+  if (!Number.isFinite(amount)) return null;
+  return { currency: p.currency, amount };
+}
 function formatUsageCost(bucket) {
   const exact = bucket?.costByCurrency || {};
   const approx = bucket?.approxByCurrency || {};
   const currencies = [...new Set([...Object.keys(exact), ...Object.keys(approx)])].sort();
-  if (!currencies.length) return '未计费 / 未配价';
+  if (!currencies.length) {
+    const est = estimateBucketFallbackCost(bucket);
+    if (!est) return '未计费 / 未配价';
+    const formatted = est.amount >= 1 ? est.amount.toFixed(2) : est.amount.toFixed(4);
+    const unit = formatCurrencyUnit(est.currency);
+    return unit === '元' ? `≈ ${formatted} 元` : `≈ ${unit} ${formatted}`;
+  }
   return currencies.map(cur => {
     const exactVal = Number.isFinite(exact[cur]) ? exact[cur] : 0;
     const approxVal = Number.isFinite(approx[cur]) ? approx[cur] : 0;
@@ -732,10 +805,10 @@ function renderUsageDashboard(summary) {
     return out;
   };
   const views = [
-    ['7d', '7天'],
+    ['runs', '最近决策'],
     ['24h', '24小时'],
-    ['30d', '30天'],
-    ['runs', '最近决策']
+    ['7d', '7天'],
+    ['30d', '30天']
   ];
   const switcher = el('div', 'usage-range-bar');
   for (const [id, label] of views) {
@@ -749,16 +822,70 @@ function renderUsageDashboard(summary) {
     };
     switcher.appendChild(btn);
   }
+  // Prepare series for selected dimension first so right summary card stays in sync
+  let series = [], chartTitle = '近 7 天用量（按天）', dense = false;
+  let rightTitle = '近 7 天', rightSub = '7 天汇总', rightBucket = total;
+  if (usageChartRange === '24h') {
+    series = (Array.isArray(summary?.recent24Hours) ? summary.recent24Hours : []).map((h, i, arr) => ({
+      tick: i % 6 === 0 || i === arr.length - 1 ? h.hour.slice(0, 2) + '时' : '',
+      tooltip: `${h.label}\n请求：${h.requests || 0} 次\nToken：${formatUsageTokens((h.inputTokens || 0) + (h.outputTokens || 0))}\n估算费用：${formatUsageCost(h)}`,
+      highlight: i === arr.length - 1,
+      ...h
+    }));
+    chartTitle = '近 24 小时用量（按小时）';
+    dense = true;
+    rightTitle = '近 24 小时';
+    rightSub = '按小时';
+    rightBucket = series.length ? sumBuckets(series) : today;
+  } else if (usageChartRange === '30d') {
+    series = (Array.isArray(summary?.recent30Days) ? summary.recent30Days : []).map((d, i, arr) => ({
+      tick: i === 0 || i === 14 || i === arr.length - 1 ? String(d.date || '').slice(5) : '',
+      tooltip: `${d.date}\n请求：${d.requests || 0} 次\nToken：${formatUsageTokens((d.inputTokens || 0) + (d.outputTokens || 0))}\n估算费用：${formatUsageCost(d)}`,
+      highlight: d.date === summary?.todayKey,
+      ...d
+    }));
+    chartTitle = '近 30 天用量（按天）';
+    dense = true;
+    const activeDays = series.filter(d => (d.requests || 0) > 0 || (d.inputTokens || 0) + (d.outputTokens || 0) > 0).length;
+    rightTitle = '近 30 天';
+    rightSub = activeDays > 0 ? `活跃 ${activeDays} 天` : '30 天汇总';
+    rightBucket = series.length ? sumBuckets(series) : total;
+  } else if (usageChartRange === 'runs') {
+    series = (Array.isArray(summary?.recentRuns) ? summary.recentRuns : []).map((r, i, arr) => ({
+      tick: i === 0 || i === arr.length - 1 || arr.length <= 6 ? r.time : '',
+      tooltip: `${r.time}（${r.mode}）\nToken：${formatUsageTokens((r.inputTokens || 0) + (r.outputTokens || 0))}\n缓存命中：${r.cacheHitRate !== null && r.cacheHitRate !== undefined ? r.cacheHitRate + '%' : '—'}\n估算费用：${formatUsageCost(r)}`,
+      highlight: i === arr.length - 1,
+      ...r
+    }));
+    chartTitle = '最近决策消耗（按次）';
+    rightBucket = sumBuckets(series);
+    const avgTok = series.length > 0 ? Math.round(((rightBucket.inputTokens || 0) + (rightBucket.outputTokens || 0)) / series.length) : 0;
+    rightTitle = '最近决策';
+    rightSub = series.length > 0 ? `均 ${formatUsageTokens(avgTok)}/次` : '暂无记录';
+  } else {
+    series = (Array.isArray(summary?.recentDays) ? summary.recentDays : []).map(d => ({
+      tick: String(d.date || '').slice(5),
+      tooltip: `${d.date}\n请求：${d.requests || 0} 次\nToken：${formatUsageTokens((d.inputTokens || 0) + (d.outputTokens || 0))}\n估算费用：${formatUsageCost(d)}`,
+      highlight: d.date === summary?.todayKey,
+      ...d
+    }));
+    const activeDays = series.filter(d => (d.requests || 0) > 0 || (d.inputTokens || 0) + (d.outputTokens || 0) > 0).length;
+    rightTitle = '近 7 天';
+    rightSub = activeDays > 0 ? `活跃 ${activeDays} 天` : (days > 0 ? `${days} 天` : '7 天汇总');
+    rightBucket = series.length ? sumBuckets(series) : total;
+  }
   const cards = [
     switcher,
     buildCard('今日', summary?.todayKey || '', today),
-    buildCard('近 90 天', days > 0 ? `${days} 天` : '累计', total)
+    buildCard(rightTitle, rightSub, rightBucket)
   ];
   // 1. Optional today budget progress bar
   const b = budgetFields();
   const todayTokens = (today.inputTokens || 0) + (today.outputTokens || 0);
   const priceCur = $('priceCurrency')?.value?.trim() || '';
-  const todayCost = priceCur ? ((today.costByCurrency?.[priceCur] || 0) + (today.approxByCurrency?.[priceCur] || 0)) : 0;
+  const recordedTodayCost = priceCur ? ((today.costByCurrency?.[priceCur] || 0) + (today.approxByCurrency?.[priceCur] || 0)) : 0;
+  const fallbackToday = recordedTodayCost === 0 ? estimateBucketFallbackCost(today) : null;
+  const todayCost = recordedTodayCost > 0 ? recordedTodayCost : (fallbackToday && fallbackToday.currency === priceCur ? fallbackToday.amount : 0);
   const budgetItems = [];
   if (b?.dailyCost > 0 && priceCur) {
     const pct = Math.min(100, Math.round((todayCost / b.dailyCost) * 100));
@@ -789,42 +916,6 @@ function renderUsageDashboard(summary) {
       budgetCard.appendChild(row);
     }
     cards.push(budgetCard);
-  }
-  // Prepare series for selected dimension
-  let series = [], chartTitle = '近 7 天用量（按天）', dense = false;
-  if (usageChartRange === '24h') {
-    series = (Array.isArray(summary?.recent24Hours) ? summary.recent24Hours : []).map((h, i, arr) => ({
-      tick: i % 6 === 0 || i === arr.length - 1 ? h.hour.slice(0, 2) + '时' : '',
-      tooltip: `${h.label}\n请求：${h.requests || 0} 次\nToken：${formatUsageTokens((h.inputTokens || 0) + (h.outputTokens || 0))}\n估算费用：${formatUsageCost(h)}`,
-      highlight: i === arr.length - 1,
-      ...h
-    }));
-    chartTitle = '近 24 小时用量（按小时）';
-    dense = true;
-  } else if (usageChartRange === '30d') {
-    series = (Array.isArray(summary?.recent30Days) ? summary.recent30Days : []).map((d, i, arr) => ({
-      tick: i === 0 || i === 14 || i === arr.length - 1 ? String(d.date || '').slice(5) : '',
-      tooltip: `${d.date}\n请求：${d.requests || 0} 次\nToken：${formatUsageTokens((d.inputTokens || 0) + (d.outputTokens || 0))}\n估算费用：${formatUsageCost(d)}`,
-      highlight: d.date === summary?.todayKey,
-      ...d
-    }));
-    chartTitle = '近 30 天用量（按天）';
-    dense = true;
-  } else if (usageChartRange === 'runs') {
-    series = (Array.isArray(summary?.recentRuns) ? summary.recentRuns : []).map((r, i, arr) => ({
-      tick: i === 0 || i === arr.length - 1 || arr.length <= 6 ? r.time : '',
-      tooltip: `${r.time}（${r.mode}）\nToken：${formatUsageTokens((r.inputTokens || 0) + (r.outputTokens || 0))}\n缓存命中：${r.cacheHitRate !== null && r.cacheHitRate !== undefined ? r.cacheHitRate + '%' : '—'}\n估算费用：${formatUsageCost(r)}`,
-      highlight: i === arr.length - 1,
-      ...r
-    }));
-    chartTitle = '最近决策消耗（按次）';
-  } else {
-    series = (Array.isArray(summary?.recentDays) ? summary.recentDays : []).map(d => ({
-      tick: String(d.date || '').slice(5),
-      tooltip: `${d.date}\n请求：${d.requests || 0} 次\nToken：${formatUsageTokens((d.inputTokens || 0) + (d.outputTokens || 0))}\n估算费用：${formatUsageCost(d)}`,
-      highlight: d.date === summary?.todayKey,
-      ...d
-    }));
   }
   // 2. Token composition stacked bar for current range (fallback to total/today)
   const rangeSum = series.length ? sumBuckets(series) : null;
@@ -987,6 +1078,7 @@ $('discoveredModels').onchange = () => {
     cancelDiagnostic();
     configStore.invalidate();
     updateThinking();
+    maybeAutofillReferencePricing();
     syncProviderPreset();
     syncHeaderState(true);
   }
@@ -1015,7 +1107,7 @@ async function modelOperation(action) {
       const select = $('discoveredModels'); select.replaceChildren(); select.disabled = false;
       const currentVal = $('model')?.value?.trim() || '';
       const hasCurrent = response.models.some(m => m.id === currentVal);
-      const empty = document.createElement('option'); empty.value = ''; empty.textContent = currentVal && !hasCurrent ? `${currentVal}（当前填写 · 点此切换）` : `选择可用模型（共 ${response.models.length} 个）`; select.appendChild(empty);
+      const empty = document.createElement('option'); empty.value = ''; empty.disabled = true; empty.hidden = hasCurrent; empty.textContent = currentVal && !hasCurrent ? `${currentVal}（当前填写 · 点此切换）` : `选择可用模型（共 ${response.models.length} 个）`; select.appendChild(empty);
       for (const model of response.models) { const option = document.createElement('option'); option.value = model.id; option.textContent = model.name ? model.name + ' — ' + model.id : model.id; select.appendChild(option); }
       const manualOpt = document.createElement('option'); manualOpt.value = '__manual__'; manualOpt.textContent = '手动输入其他模型…'; select.appendChild(manualOpt);
       select.value = hasCurrent ? currentVal : '';
